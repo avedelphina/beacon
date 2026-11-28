@@ -314,3 +314,13 @@ def test_ids_on_other_platforms_are_checked_and_changing_them_takes_a_person(cha
     assert chatting.put("/api/agents/tombot", json=record, headers=browser(chatting, TOM)).status_code == 200
     record["reach"]["chat_ids"] = ["no colon"]
     assert chatting.put("/api/agents/tombot", json=record, headers=browser(chatting, TOM)).status_code == 422
+
+
+def test_activity_is_stored_but_neither_unread_nor_announced(chatting):
+    thread = start(chatting).json()
+    post(chatting, type="message", kind="activity", chat=f"t{thread['id']}", text="terminal · ls", remote_id="a1", final=False)
+    post(chatting, type="edit", kind="activity", remote_id="a1", text="terminal · ls\nread_file", final=True)
+    [listed] = chatting.get("/api/chat/threads", headers=browser(chatting, TOM)).json()
+    assert listed["unread"] == 0 and listed["last"] == "hello" and chatting.told == []
+    entry = messages(chatting, thread["id"])["messages"][-1]
+    assert (entry["kind"], entry["text"], entry["final"]) == ("activity", "terminal · ls\nread_file", True)

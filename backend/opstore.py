@@ -372,6 +372,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     created_at  REAL NOT NULL,
     expires_at  REAL,               -- only for a queued message
     final       INTEGER NOT NULL DEFAULT 1,
+    kind        TEXT NOT NULL DEFAULT 'text',  -- text | activity (tool calls, folded in the app)
     rev         INTEGER NOT NULL    -- grows with every change: what a long poll asks about
 );
 CREATE INDEX IF NOT EXISTS chat_messages_by_thread ON chat_messages (thread_id, rev);
@@ -470,6 +471,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     for column in ("apns_token", "apns_env", "sounds"):
         if device_columns and column not in device_columns:
             conn.execute(f"ALTER TABLE app_devices ADD COLUMN {column} TEXT")
+    chat_columns = {row[1] for row in conn.execute("PRAGMA table_info(chat_messages)")}
+    if chat_columns and "kind" not in chat_columns:
+        conn.execute("ALTER TABLE chat_messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'")
     claim_columns = {row[1] for row in conn.execute("PRAGMA table_info(card_reference_claims)")}
     if claim_columns and "last_event_at" not in claim_columns:
         conn.execute("ALTER TABLE card_reference_claims ADD COLUMN last_event_at REAL")

@@ -32,8 +32,10 @@ nonisolated struct ChatMessage: Decodable, Identifiable, Sendable, Hashable {
     let replyTo: Int?
     let createdAt: Double
     let final: Bool            // false while the answer is still being written
+    let kind: String?          // "activity": the agent's tool calls, one per line (an older Beacon: nil)
 
     var fromOwner: Bool { sender == "owner" }
+    var isActivity: Bool { kind == "activity" }
 }
 
 nonisolated struct ChatAnswer: Decodable, Sendable {
@@ -63,7 +65,7 @@ nonisolated enum Chat {
     /// Hermes asks before a dangerous command and waits. Its prompt also offers "always", which
     /// Beacon refuses, so the app offers its own two buttons while the prompt is the latest thing said.
     static func awaitsApproval(_ messages: [ChatMessage]) -> Bool {
-        guard let latest = messages.last, !latest.fromOwner else { return false }
+        guard let latest = messages.last(where: { !$0.isActivity }), !latest.fromOwner else { return false }
         return latest.text.contains("requires approval") && latest.text.contains("/approve")
     }
 }
@@ -268,8 +270,15 @@ struct ChatThreadView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(messages) { message in
-                        Bubble(message: message, newest: message.id == messages.last?.id, reply: { replying = message }, cancel: { cancel(message) })
-                            .id(message.id)
+                        Group {
+                            if message.isActivity {
+                                ActivityRow(message: message, working: !message.final && message.id == messages.last?.id)
+                            } else {
+                                Bubble(message: message, newest: message.id == messages.last?.id, reply: { replying = message },
+                                       cancel: { cancel(message) })
+                            }
+                        }
+                        .id(message.id)
                     }
                     if messages.isEmpty && threadID != nil && problem == nil && !locked {
                         Text("What was said before stays with the agent and is not shown here; it remembers it.")
@@ -411,6 +420,48 @@ struct ChatThreadView: View {
                 problem = error.localizedDescription
             }
         }
+    }
+}
+
+/// What the agent did on the way to an answer: one quiet line, opened to see each tool call.
+struct ActivityRow: View {
+    let message: ChatMessage
+    let working: Bool
+    @State private var open = false
+
+    static func steps(_ text: String) -> [String] { text.split(separator: "\n").map(String.init) }
+
+    /// "Working: read_file · /etc/hosts" while it runs; "3 steps" after.
+    static func title(_ text: String, working: Bool) -> String {
+        let steps = steps(text)
+        if working { return "Working: \(steps.last ?? "…")" }
+        return steps.count == 1 ? (steps.first ?? "1 step") : "\(steps.count) steps"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button { open.toggle() } label: {
+                HStack(spacing: 6) {
+                    if working { ProgressView().controlSize(.mini) }
+                    Text(verbatim: Self.title(message.text, working: working)).lineLimit(1).truncationMode(.middle)
+                    Image(systemName: open ? "chevron.down" : "chevron.right").imageScale(.small)
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(open ? "Hides the steps" : "Shows the steps")
+            if open {
+                // Plain text: a command or an address an agent used is not something to tap or format.
+                ForEach(Array(Self.steps(message.text).enumerated()), id: \.offset) { _, step in
+                    Text(verbatim: step).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                .padding(.leading, 8)
+            }
+        }
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

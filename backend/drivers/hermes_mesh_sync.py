@@ -377,6 +377,8 @@ def install_chat(cfg: dict, state: Path, mesh: dict, managed: dict) -> bool:
         if not managed.get("chat"):
             return False
         run_hermes(cfg, ["plugins", "disable", CHAT_PLUGIN], tolerate="not")
+        if managed["chat"].get("quiet"):
+            run_hermes(cfg, ["config", "unset", "display.platforms.beacon.tool_progress"], tolerate="not set")
         shutil.rmtree(target, ignore_errors=True)
         del managed["chat"]
         save_managed(state, managed)
@@ -424,6 +426,16 @@ def install_chat(cfg: dict, state: Path, mesh: dict, managed: dict) -> bool:
             changed = True
         except subprocess.CalledProcessError as exc:
             log(f"chat: could not turn the a2a tools on, so the agent cannot write first: {exc}")
+    if not managed["chat"].get("quiet"):
+        # Hermes's own tool lines look like messages. Off for this platform only: the plugin reports tool
+        # calls itself, marked, so that the app can fold them.
+        try:
+            run_hermes(cfg, ["config", "set", "display.platforms.beacon.tool_progress", "off"])
+            managed["chat"]["quiet"] = True
+            save_managed(state, managed)
+            changed = True
+        except subprocess.CalledProcessError as exc:
+            log(f"chat: could not turn Hermes's tool lines off: {exc}")
     if changed:
         log("chat plugin installed or updated")
     return changed

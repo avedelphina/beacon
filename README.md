@@ -795,6 +795,11 @@ Beacon's certificate (`SSL_CERT_FILE` for a private CA).
 Scheduled jobs (`deliver: beacon`), `hermes send --to beacon` and Hermes's own
 restart notices arrive in one conversation of their own.
 
+Tool calls made for a chat show as one foldable row (tool name and a short,
+redacted preview). The sync turns Hermes's own tool lines off for this platform
+and the plugin reports calls through the `pre_tool_call` hook, which it never
+uses to block or change one.
+
 **Continuing other conversations.** While the agent is connected, the app lists
 its command-line and desktop conversations, and direct messages from the ids the
 owner put on the agent (`reach.chat_ids`, `platform:user id` as Hermes keeps

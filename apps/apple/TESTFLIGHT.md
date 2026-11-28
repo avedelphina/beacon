@@ -94,6 +94,7 @@ None of this can be checked in the simulator or in CI.
 - [ ] With a value shown, the app switcher shows a blank card; after returning from another app it is gone.
 - [ ] Pause a project from the phone: its agents get the notice; resume it. A "project … is paused"
       notification opens that project.
+- [ ] A task that uses tools shows one "Working: …" row that becomes "N steps" and opens; no "⚙️" messages.
 - [ ] Chats: opening the tab asks for Face ID once; a message to a stopped agent shows "waiting for the
       agent", arrives when it starts, and the answer notifies; the tap opens that conversation.
 - [ ] A streamed answer grows on screen; Stop ends a long task; a dangerous command shows Approve and
