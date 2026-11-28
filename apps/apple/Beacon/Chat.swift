@@ -319,14 +319,19 @@ struct ChatThreadView: View {
                     Button("Not a reply", systemImage: "xmark.circle") { self.replying = nil }.labelStyle(.iconOnly)
                 }
             }
-            HStack(alignment: .bottom) {
+            // One rounded field with the send button inside it.
+            HStack(alignment: .bottom, spacing: 6) {
                 TextField("Message \(target.agent)", text: $text, axis: .vertical)
-                    .lineLimit(1...6).textFieldStyle(.roundedBorder)
+                    .lineLimit(1...6)
+                    .padding(.vertical, 6)
                 Button("Send", systemImage: "arrow.up.circle.fill") { send(text) }
-                    .labelStyle(.iconOnly).font(.title2)
+                    .labelStyle(.iconOnly).font(.title)
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 3)
+            .background(.background, in: RoundedRectangle(cornerRadius: 22))
+            .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(.quaternary))
         }
         .padding(10)
         .background(.bar)
@@ -418,20 +423,23 @@ struct Bubble: View {
     var body: some View {
         VStack(alignment: message.fromOwner ? .trailing : .leading, spacing: 2) {
             Group {
-                // An agent's words: formatted, never a tappable link (AgentText).
-                if message.fromOwner { Text(verbatim: message.text) } else { Text(AgentText.render(message.text)) }
+                // An agent's words: formatted, never a tappable link (AgentText, MarkdownText).
+                if message.fromOwner { Text(verbatim: message.text) } else { MarkdownText(message.text) }
             }
             .textSelection(.enabled)
-            .padding(10)
-            .background(message.fromOwner ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.quaternary),
-                        in: RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal, 13).padding(.vertical, 9)
+            .background(message.fromOwner ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.quaternary.opacity(0.6)),
+                        in: RoundedRectangle(cornerRadius: 18))
             .contextMenu {
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
                 if !message.fromOwner { Button("Reply", systemImage: "arrowshape.turn.up.left", action: reply) }
                 if message.state == "queued" { Button("Do not send", systemImage: "trash", role: .destructive, action: cancel) }
             }
             if let note = Self.note(message, newest: newest) { Text(note).font(.caption2).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: message.fromOwner ? .trailing : .leading)
+        // Room at the other side, so that who is speaking shows at a glance.
+        .padding(message.fromOwner ? .leading : .trailing, 28)
     }
 
     /// Only the newest message can still be growing: Hermes leaves its progress lines open for good.
@@ -515,7 +523,7 @@ struct SessionView: View {
             LazyVStack(alignment: .leading, spacing: 10) {
                 if let history {
                     ForEach(Array(history.messages.enumerated()), id: \.offset) { _, turn in
-                        Text(AgentText.render(turn.text))
+                        MarkdownText(turn.text)
                             .textSelection(.enabled)
                             .padding(10)
                             .background(turn.role == "user" ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.quaternary),
