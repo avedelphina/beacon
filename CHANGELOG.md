@@ -2,6 +2,45 @@
 
 ## [Unreleased]
 
+## [0.48.0] — 2026-11-29
+
+The questions your agent asks can be answered with a tap.
+
+### Upgrading
+
+From 0.46.0 or earlier, also do the steps under the releases in between that apply to you.
+
+1. **Back up the database.** Stop Beacon first, so that the copy is complete, and keep the copy outside
+   the repository folder: it holds your whole fleet and your conversations.
+
+   ```bash
+   docker compose stop beacon mcp
+   cp -a state ../beacon-state-0.47   # may need sudo: the files belong to uid 10001
+   ```
+
+2. **Get 0.48.0 and rebuild.** Columns are added to the database on the first start.
+
+   ```bash
+   git fetch --tags && git checkout v0.48.0
+   docker compose up -d --build
+   ```
+
+3. **Reload open Beacon tabs**, and quit and reopen the installed web app.
+4. **Agents with chat on** get a new plugin on their next sync and their gateway restarts once. Their
+   hosts need nothing else.
+5. **Where "Send its owner the commands Hermes holds" is on**, it now also passes on questions from
+   those conversations; it is called "Send its owner what Hermes waits on". Turn it off if that is
+   more than wanted.
+6. **On Hermes 0.23**, an agent waits for an answer only 90 seconds by default: raise
+   `agent.clarify_timeout` in its config where answers come from a phone.
+7. **For the app:** install a build made from this release. An older app keeps working, but does not
+   list the questions.
+
+No new settings or dependencies.
+
+**To go back to 0.47.0**, stop `beacon` and `mcp`, put the backup back in place of `state/`, check out
+`v0.47.0` and rebuild. Agents with chat get the older plugin on their next sync.
+
 ### Added
 
 - **Hermes's questions can be answered with a tap**: options (or several), your own words, or skip.
@@ -1351,13 +1390,6 @@ minor bump. See [README.md](README.md#limitations) for current limitations
 and [ROADMAP.md](ROADMAP.md) for what's planned.
 
 ## [Unreleased]
-
-### Added
-
-- **Hermes's questions can be answered with a tap**: options (or several), your own words, or skip.
-  In a Beacon chat they appear under the question; with **Send its owner what Hermes waits on** (the
-  renamed command-approvals switch) questions from the agent's other conversations are listed under
-  Requests and notify. Agents with chat on get a new plugin (1.9.0).
 
 ## [0.19.0] — 2026-10-24
 
