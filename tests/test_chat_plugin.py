@@ -223,8 +223,10 @@ def test_only_what_is_the_owners_is_listed(sessions):
     def ids(owner_ids):
         return [s["id"] for s in asyncio.run(sessions.listing(FakeStore(), frozenset(owner_ids), {}))["sessions"]]
 
-    assert ids([]) == ["c1"]
-    assert ids(["telegram:11"]) == ["c1", "t1"]  # not the group, not the stranger, not agents or jobs
+    assert ids([]) == []  # the shell's conversations are not the owner's unless the agent says so
+    assert ids([sessions.LOCAL]) == ["c1"]
+    assert ids(["telegram:11"]) == ["t1"]  # not the group, not the stranger, not agents or jobs
+    assert ids(["telegram:11", sessions.LOCAL]) == ["c1", "t1"]
 
 
 def test_the_only_hint_is_the_agents_own_home_chat(sessions):
@@ -240,7 +242,9 @@ def test_what_is_not_theirs_can_be_neither_read_nor_copied(sessions):
         with pytest.raises(sessions.Unavailable):
             asyncio.run(sessions.copy(store, frozenset({"telegram:11"}), forbidden, "src"))
     assert store.copies == []
-    said = asyncio.run(sessions.read(store, frozenset(), "c1"))["messages"]
+    with pytest.raises(sessions.Unavailable):
+        asyncio.run(sessions.read(store, frozenset(), "c1"))
+    said = asyncio.run(sessions.read(store, frozenset({sessions.LOCAL}), "c1"))["messages"]
     assert said == [{"role": "user", "text": "hello"}, {"role": "assistant", "text": "hi\n[image]"}]
 
 
@@ -311,3 +315,19 @@ def test_other_platforms_and_trouble_report_nothing_and_stop_nothing(working, mo
 def test_without_redaction_only_the_tools_name_is_shown(plugin, monkeypatch):
     monkeypatch.setitem(sys.modules, "agent.redact", None)
     assert plugin.activity.describe("terminal", {"command": "export TOKEN=abc"}) == "terminal"
+
+
+def test_the_shell_setting_decides_and_cannot_be_smuggled_in_as_an_id(plugin, monkeypatch):
+    monkeypatch.setenv("BEACON_CHAT_OWNER_IDS", "local:*, telegram:1")
+    assert plugin.owner_ids() == {"telegram:1"}
+    monkeypatch.setenv("BEACON_CHAT_LOCAL", "true")
+    assert plugin.owner_ids() == {"telegram:1", plugin.sessions.LOCAL}
+
+
+def test_the_sync_writes_the_shell_setting_only_when_offered(host):
+    host.serve({**_mesh(), "chat": _offer()})
+    host.sync.sync(host.state)
+    assert "BEACON_CHAT_LOCAL" not in host.values()
+    host.serve({**_mesh(), "chat": {**_offer(), "local": True}})
+    host.sync.sync(host.state)
+    assert host.values()["BEACON_CHAT_LOCAL"] == "true"

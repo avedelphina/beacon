@@ -7,6 +7,9 @@
 - **Chat in the app shows what agents write**: headings, lists, checkboxes, tables, quotes and code
   blocks with Copy (links still not tappable), a message can be copied whole, and a rounder message field.
 - The keyboard goes away when you drag down, or tap the conversation.
+- **Command-line and desktop conversations are no longer offered** to continue unless the agent has
+  "Chat may continue its command-line and desktop conversations" ticked (a person only): they are
+  whoever used the host's shell, who need not be the owner.
 - **Tool calls fold into one row** in chat, instead of a message per step. The host sync turns
   Hermes's own tool lines off for the chat; gateways with chat on restart once.
 

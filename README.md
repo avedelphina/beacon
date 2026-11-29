@@ -801,15 +801,15 @@ and the plugin reports calls through the `pre_tool_call` hook, which it never
 uses to block or change one.
 
 **Continuing other conversations.** While the agent is connected, the app lists
-its command-line and desktop conversations, and direct messages from the ids the
+its command-line and desktop conversations (only with `reach.chat_local`, off by
+default), and direct messages from the ids the
 owner put on the agent (`reach.chat_ids`, `platform:user id` as Hermes keeps
 them; changing them is CL4). Never group chats, other people's direct messages,
 or what agents said to each other. The app offers the id of the agent's home chat
 as a hint when it is not on the list. A conversation is continued as a **copy**;
 the original is not touched. Beacon passes the list and the messages on and keeps
 none of them. Command-line conversations belong to whoever used the host's shell:
-for an agent owned by someone else than its administrator, that includes the
-administrator's. This part uses Hermes internals (`sessions.py` in the plugin);
+leave `chat_local` off for an agent owned by someone else than its administrator. This part uses Hermes internals (`sessions.py` in the plugin);
 if an update breaks it, only "continue" stops working.
 
 | Route | Who | |
