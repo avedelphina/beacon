@@ -97,6 +97,8 @@ None of this can be checked in the simulator or in CI.
 - [ ] A task that uses tools shows one "Working: …" row that becomes "N steps" and opens; no "⚙️" messages.
 - [ ] Chat files: send a photo, a camera shot and a file, the agent reads each; tap a file the agent
       offered, preview and share it; an HTML file can only be shared.
+- [ ] Long-press a message to make a card; tap a "#12" an agent wrote; a waiting request shows above its
+      chat and approving there works; Discuss on a card opens a chat with only its number.
 - [ ] Chats: opening the tab asks for Face ID once; a message to a stopped agent shows "waiting for the
       agent", arrives when it starts, and the answer notifies; the tap opens that conversation.
 - [ ] A streamed answer grows on screen; Stop ends a long task; a dangerous command shows Approve and

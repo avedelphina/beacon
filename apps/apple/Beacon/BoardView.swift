@@ -135,6 +135,7 @@ struct CardView: View {
                     }
                     if let next = card.nextAction { LabeledContent("Next action", value: next) }
                     if let done = card.doneWhen { LabeledContent("Done when", value: done) }
+                    DiscussButton(agent: card.assignee, draft: ChatCards.draft(card: card.id))
                 }
                 if let body = card.body, !body.isEmpty {
                     Section("Description") { Text(AgentText.render(body)).textSelection(.enabled) }
