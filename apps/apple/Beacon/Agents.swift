@@ -51,6 +51,7 @@ struct AgentsView: View {
                 }
             }
         }
+        .task { await load() }
         .onChange(of: session.openSecrets, initial: true) { if let id = session.openSecrets { selected = id } }
     }
 

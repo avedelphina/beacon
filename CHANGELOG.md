@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **App: the Agents tab loads by itself again.** Since 0.46.0 it showed "No agents" until you pressed
+  Refresh.
+
 ## [0.48.0] — 2026-11-29
 
 The questions your agent asks can be answered with a tap.
