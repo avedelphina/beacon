@@ -2,6 +2,42 @@
 
 ## [Unreleased]
 
+## [0.47.0] — 2026-11-29
+
+The commands your agent's Hermes holds can be answered from your phone.
+
+### Upgrading
+
+From 0.45.0 or earlier, also do the steps under the releases in between that apply to you.
+
+1. **Back up the database.** Stop Beacon first, so that the copy is complete, and keep the copy outside
+   the repository folder: it holds your whole fleet and your conversations.
+
+   ```bash
+   docker compose stop beacon mcp
+   cp -a state ../beacon-state-0.46   # may need sudo: the files belong to uid 10001
+   ```
+
+2. **Get 0.47.0 and rebuild.** A table is added to the database on the first start.
+
+   ```bash
+   git fetch --tags && git checkout v0.47.0
+   docker compose up -d --build
+   ```
+
+3. **Reload open Beacon tabs**, and quit and reopen the installed web app.
+4. **Agents with chat on** get a new plugin on their next sync and their gateway restarts once. Their
+   hosts need nothing else.
+5. **Turn on "Send its owner the commands Hermes holds"** on the agents where that is wanted. Their
+   owner then sees held commands from every conversation of the agent, other people's too.
+6. **For the app:** install a build made from this release. An older app keeps working, but does not
+   list the commands.
+
+No new settings or dependencies.
+
+**To go back to 0.46.0**, stop `beacon` and `mcp`, put the backup back in place of `state/`, check out
+`v0.46.0` and rebuild. Agents with chat get the older plugin on their next sync.
+
 ### Added
 
 - **Hermes command approvals in the app**, per agent and off by default (`reach.chat_approvals`): a
