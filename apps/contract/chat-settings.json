@@ -1,5 +1,6 @@
 {
   "chat": true,
+  "chat_approvals": true,
   "chat_ids": [
     "telegram:1"
   ],

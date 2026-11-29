@@ -878,6 +878,34 @@ plugin, quoting the message.
 | `DELETE /api/chat/messages/{id}`, `…/threads/{id}` | owner | take back a queued message; delete a conversation |
 | `GET`, `POST /mesh/{agent}/chat` | the agent's pull token | the plugin takes what waits and posts what the agent says |
 
+### Hermes command approvals
+
+Hermes holds a dangerous command and asks in whatever conversation it is in. An
+agent with chat on can also send those questions to its owner: **Send its owner
+the commands Hermes holds** in the agent form or the app (`reach.chat_approvals`,
+off by default, CL4). Beacon asks nothing of its own; it relays what Hermes
+already asks, and whoever answers first wins.
+
+- The app lists them under **Requests**, with the command, where it was asked,
+  and how long is left. Hermes refuses an unanswered one after
+  `approvals.timeout` (5 minutes by default).
+- **Approve once** takes Face ID or Touch ID for that command. **Deny** is also on
+  the notification. There is no "session" or "always".
+- Only the owner, never an operator who does not own the agent, nor an AI client.
+- It covers conversations on the agent's gateway (Telegram, Beacon and other
+  platforms), **including other people's conversations with that agent**: turn it
+  on only where its owner may see those commands. Prompts in a terminal session
+  stay in the terminal. The gateway must be the one that runs the chat plugin.
+- Secrets are removed on the host with Hermes's own redaction; a Hermes that
+  cannot do that sends nothing. A command over 8000 characters can only be
+  denied. The notification names the agent, never the command.
+- Who answered, and how, is in the audit (`GET /api/audit`), without the command.
+
+| Route | Who | |
+|---|---|---|
+| `GET /api/hermes-approvals` | owner | waiting ones, and what ended in the last 10 minutes |
+| `POST /api/hermes-approvals/{id}` | owner | `{"choice": "once" \| "deny"}`; `once` from the app needs the device's signature |
+
 ### Names and pictures
 
 An agent may have a display name and a picture. It can say them itself

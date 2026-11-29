@@ -905,6 +905,7 @@ async function fillAgentForm(a) {
   f.reach_chat.checked = !!a?.reach?.chat;
   f.reach_chat_ids.value = (a?.reach?.chat_ids ?? []).join(", ");
   f.reach_chat_local.checked = !!a?.reach?.chat_local;
+  f.reach_chat_approvals.checked = !!a?.reach?.chat_approvals;
   await loadProfiles();
   const profile = (a && agentProfiles[a.id]) || {};
   // Only what was set here is filled in; the agent's own name shows as the placeholder.
@@ -978,6 +979,7 @@ document.getElementById("agent-form").addEventListener("submit", async (e) => {
       board: f.reach_board.checked,
       chat: f.reach_chat.checked,
       chat_local: f.reach_chat_local.checked,
+      chat_approvals: f.reach_chat_approvals.checked,
       chat_ids: f.reach_chat_ids.value.split(",").map((s) => s.trim()).filter(Boolean),
     } : null,
   };

@@ -9,6 +9,8 @@ struct RequestsSplitView: View {
     @Environment(\.horizontalSizeClass) private var width
     @State private var settings = false
     @State private var requests: [WorkflowRequest] = []
+    @State private var approvals: [HermesApproval] = []
+    @State private var approval: HermesApproval?
     @State private var selected: WorkflowRequest.ID?
     @State private var problem: String?
 
@@ -17,6 +19,13 @@ struct RequestsSplitView: View {
             List(selection: $selected) {
                 if let problem {
                     Text(problem).foregroundStyle(.red)
+                }
+                if !approvals.isEmpty {
+                    Section("Commands") {
+                        ForEach(approvals) { held in
+                            Button { approval = held } label: { ApprovalRow(approval: held) }.tint(.primary)
+                        }
+                    }
                 }
                 let split = Self.split(requests, me: session.email)
                 if !split.mine.isEmpty {
@@ -27,7 +36,7 @@ struct RequestsSplitView: View {
                 }
             }
             .overlay {
-                if requests.isEmpty && problem == nil {
+                if requests.isEmpty && approvals.isEmpty && problem == nil {
                     ContentUnavailableView("Nothing waiting", systemImage: "checkmark.circle",
                                            description: Text("Requests that agents send you appear here."))
                 }
@@ -52,7 +61,21 @@ struct RequestsSplitView: View {
             }
         }
         .sheet(isPresented: $settings) { SettingsView(asSheet: true) }
+        .sheet(item: $approval) { ApprovalSheet(approval: $0) }
         .task { await load() }
+        // A held command waits minutes, so look often while this screen is up.
+        .task(id: phase) {
+            while phase == .active && !Task.isCancelled {
+                await loadApprovals()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+        .task(id: session.openApproval) {
+            guard let id = session.openApproval else { return }
+            await loadApprovals()
+            approval = approvals.first { $0.id == id }
+            session.openApproval = nil
+        }
         .onChange(of: phase) { if phase == .active { Task { await load() } } }
         .onChange(of: session.refreshes) { Task { await load() } }
         .task(id: session.openRequest) {
@@ -64,8 +87,16 @@ struct RequestsSplitView: View {
         }
     }
 
+    private func loadApprovals() async {
+        // An older Beacon has none (404).
+        guard let client = session.client, session.loggedIn,
+              let now: [HermesApproval] = try? await client.get("/api/hermes-approvals") else { return }
+        approvals = now
+    }
+
     private func load() async {
         guard let client = session.client else { return }
+        await loadApprovals()
         do {
             requests = try await client.get("/api/workflows")
             problem = nil

@@ -25,6 +25,8 @@ final class Session {
     var incompatible: String?
     /// A request to show, from a tapped notification.
     var openRequest: Int?
+    /// A held command to show, from a tapped notification.
+    var openApproval: Int?
     /// An agent whose secrets to show, from a tapped notification ("alpha has a secret for you").
     var openSecrets: String?
     /// A project to show, from a tapped notification.
@@ -158,6 +160,7 @@ struct MainView: View {
         }
         // A tapped notification is about a request, whichever tab was open.
         .onChange(of: session.openRequest, initial: true) { if session.openRequest != nil { tab = .requests } }
+        .onChange(of: session.openApproval, initial: true) { if session.openApproval != nil { tab = .requests } }
         .onChange(of: session.openSecrets, initial: true) { if session.openSecrets != nil { tab = .agents } }
         .onChange(of: session.openProject, initial: true) { if session.openProject != nil { tab = .projects } }
         .onChange(of: session.openChat, initial: true) { if session.openChat != nil { tab = .chats } }

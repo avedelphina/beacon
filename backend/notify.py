@@ -360,7 +360,7 @@ def _consult_line(request: dict) -> str:
 
 
 def _tell(recipients: set[str], subject: str, body: str, urgent: bool = False, about: dict | None = None,
-          email: bool = True, preview: str = "") -> None:
+          email: bool = True, preview: str = "", bucket: str = "") -> None:
     """Push the subject to every browser and app device these people have, and email
     the whole message when a mail server is configured; all in the background. Push
     (browsers and the app together, so having both does not double the room) and email
@@ -372,7 +372,7 @@ def _tell(recipients: set[str], subject: str, body: str, urgent: bool = False, a
     reachable = {s["email"] for s in push.subscriptions(recipients)}  # the limit counts only notices someone gets
     if apns.configured():
         reachable |= {d["email"] for d in app_devices.apns_targets(recipients)}
-    kind = "urgent " if urgent else ""
+    kind = bucket + " " if bucket else "urgent " if urgent else ""
     pushed = {r for r in reachable if _within_limit(kind + "push " + r)}
     title = subject.removeprefix("Beacon: ")
     push.send(pushed, title, **({"urgent": True} if urgent else {}))
@@ -385,12 +385,20 @@ def _tell(recipients: set[str], subject: str, body: str, urgent: bool = False, a
         threading.Thread(target=_deliver, args=(allowed, subject, body), daemon=True).start()
 
 
+def hermes_approval(agent_id: str, owner: str, approval_id: int) -> None:
+    """Their agent's Hermes holds a command until they answer (backend/hermes_approvals.py): the fact
+    only. It waits minutes, so it is urgent, with its own room so that it cannot use up urgent notices'."""
+    _tell({owner}, f"{agent_id} asks to run a command", "", urgent=True, about={"approval": approval_id},
+          email=False, bucket="approval")
+
+
 def waiting_for(email: str) -> dict:
     """What waits on this person, for the app's badge: pending requests they may answer, and
     conversations where their agent wrote something they have not read. Counts only."""
-    from . import chat, workflow  # chat imports this module
+    from . import chat, hermes_approvals, workflow  # chat imports this module
     email = email.casefold()
     requests = sum(email in _people_to_ask(r) for r in workflow.list_requests(state="pending"))
+    requests += hermes_approvals.pending_count(email)
     return {"requests": requests, "chats": sum(t["unread"] > 0 for t in chat.threads(email))}
 
 

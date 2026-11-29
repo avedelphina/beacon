@@ -22,6 +22,7 @@ nonisolated struct Agent: Decodable, Identifiable, Sendable, Hashable {
         let chat: Bool?
         let chatLocal: Bool?
         let chatIds: [String]?
+        let chatApprovals: Bool?
     }
 }
 

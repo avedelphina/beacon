@@ -13,11 +13,18 @@ ON = {"chat": True, "chat_local": True, "chat_ids": ["telegram:1"], "confirm": T
 def test_an_operator_turns_chat_on_and_nothing_else_changes(secured):
     before = store.get_agent("worker")
     answer = secured.put(PATH, json=ON, headers=browser(secured, TOM))
-    assert answer.json() == {"chat": True, "chat_local": True, "chat_ids": ["telegram:1"]}
+    assert answer.json() == {"chat": True, "chat_local": True, "chat_ids": ["telegram:1"], "chat_approvals": False}
     after = store.get_agent("worker")
     assert after.reach.chat and after.reach.chat_local and after.reach.board == before.reach.board
     assert after.model_dump() | {"reach": None} == before.model_dump() | {"reach": None}
     assert audit.recent()[0]["capability"] == "set_agent_access"
+
+
+def test_command_approvals_are_kept_by_a_client_that_does_not_send_them(secured):
+    tom = browser(secured, TOM)
+    assert secured.put(PATH, json=ON | {"chat_approvals": True}, headers=tom).json()["chat_approvals"] is True
+    assert secured.put(PATH, json=ON, headers=tom).json()["chat_approvals"] is True  # an older app
+    assert secured.put(PATH, json=ON | {"chat_approvals": False}, headers=tom).json()["chat_approvals"] is False
 
 
 def test_without_confirm_it_only_says_what_it_would_do(secured):

@@ -47,6 +47,19 @@
       "thread": 5
     }
   },
+  "hermes": {
+    "aps": {
+      "alert": {
+        "title": "alpha asks to run a command"
+      },
+      "category": "HERMES",
+      "interruption-level": "time-sensitive",
+      "sound": "default"
+    },
+    "beacon": {
+      "approval": 6
+    }
+  },
   "human": {
     "aps": {
       "alert": {

@@ -15,7 +15,7 @@ from pydantic import AliasChoices, BaseModel, Field, field_validator, Validation
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import app_devices, audit, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, intake, mailbox, members, mesh, notify, onboarding, opstore, policy, profiles, projects, push, scheduler, secret_pipe, store, templates, workflow, workhours
+from . import app_devices, audit, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, hermes_approvals, intake, mailbox, members, mesh, notify, onboarding, opstore, policy, profiles, projects, push, scheduler, secret_pipe, store, templates, workflow, workhours
 from .board_mcp import board_app
 from .drivers import NoSSH, for_agent
 from .schemas import Agent, AgentClient, CronJob, Host, SecretError
@@ -166,6 +166,7 @@ app.include_router(auth.router)
 app.include_router(app_devices.router)
 app.include_router(chat.router)
 app.include_router(profiles.router)
+app.include_router(hermes_approvals.router)
 app.add_middleware(auth.CSRFMiddleware)
 app.add_middleware(auth.AuthMiddleware)
 # Outermost — added last, so it runs first, request.session exists by
@@ -1356,13 +1357,15 @@ def _access_fields(agent: Agent | None) -> tuple:
     reach = agent.reach if agent else None
     return (sorted(agent.tags) if agent else [], sorted(reach.callers) if reach and reach.callers is not None else None,
             bool(reach and reach.board), agent.owner if agent else None, bool(agent and agent.member_logs),
-            bool(reach and reach.chat), sorted(reach.chat_ids) if reach else [], bool(reach and reach.chat_local))
+            bool(reach and reach.chat), sorted(reach.chat_ids) if reach else [], bool(reach and reach.chat_local),
+            bool(reach and reach.chat_approvals))
 
 
 class ChatSettings(BaseModel):
     chat: bool
     chat_local: bool = False
     chat_ids: list[str] = []
+    chat_approvals: bool | None = None  # None: as it is (an app that does not know it)
     confirm: bool = False
 
 
@@ -1374,7 +1377,7 @@ def set_chat(id_: str, body: ChatSettings, request: Request) -> dict:
     agent = store.get_agent(id_)
     if agent.reach is None:
         raise HTTPException(400, f"{id_} is not in the mesh: it has nothing to chat through")
-    reach = agent.reach.model_dump() | body.model_dump(exclude={"confirm"})
+    reach = agent.reach.model_dump() | body.model_dump(exclude={"confirm"}, exclude_none=True)
     try:
         changed = Agent.model_validate(agent.model_dump() | {"reach": reach})
     except ValidationError as exc:
@@ -1384,7 +1387,8 @@ def set_chat(id_: str, body: ChatSettings, request: Request) -> dict:
     if gate:
         return gate
     store.upsert_agent(changed)
-    return {"chat": changed.reach.chat, "chat_local": changed.reach.chat_local, "chat_ids": changed.reach.chat_ids}
+    return {"chat": changed.reach.chat, "chat_local": changed.reach.chat_local, "chat_ids": changed.reach.chat_ids,
+            "chat_approvals": changed.reach.chat_approvals}
 
 
 @app.put("/api/agents/{id_}")
