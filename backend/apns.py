@@ -76,7 +76,9 @@ def category(about: dict | None) -> str | None:
     Approvals and reviews up to CL3 can be answered from the lock screen. Other requests need words
     or a choice, so they open the app. CHAT has no actions: it keeps the title on a locked screen.
     HERMES (a command Hermes holds) can be denied from the lock screen; approving takes Face ID, so
-    it opens the app."""
+    it opens the app. HERMES_Q (a question of its clarify tool) only opens it: options differ each time."""
+    if about and about.get("question") is not None:
+        return "HERMES_Q"
     if about and about.get("approval") is not None:
         return "HERMES"
     if about and about.get("thread") is not None:
@@ -109,7 +111,7 @@ def payload(subject: str, urgent: bool = False, about: dict | None = None, sound
     if cat:
         aps["category"] = cat
         # Time Sensitive breaks through Focus: for what needs a person now, not for every notice.
-        aps["interruption-level"] = "time-sensitive" if urgent or cat in ("WF_HUMAN", "HERMES") else "active"
+        aps["interruption-level"] = "time-sensitive" if urgent or cat in ("WF_HUMAN", "HERMES", "HERMES_Q") else "active"
     if about and about.get("card") is not None:
         aps["thread-id"] = f"card-{about['card']}"
     if cat == "CHAT":
@@ -117,7 +119,7 @@ def payload(subject: str, urgent: bool = False, about: dict | None = None, sound
         aps["mutable-content"] = 1  # the app's extension adds the agent's name and picture, and any preview
     body = {"aps": aps}
     if about:
-        body["beacon"] = {k: about[k] for k in ("workflow", "clearance", "kind", "card", "cards", "agent", "project", "thread", "from", "approval")
+        body["beacon"] = {k: about[k] for k in ("workflow", "clearance", "kind", "card", "cards", "agent", "project", "thread", "from", "approval", "question")
                           if about.get(k) is not None}
     return body
 
@@ -131,7 +133,9 @@ def seal(key: str, text: str, thread: int) -> str:
 def deliver(device: dict, body: dict, priority: int) -> int | str:
     """Send one notice now. APNs's HTTP status, or the error text."""
     # A held command is refused after minutes: telling of it tomorrow helps nobody.
-    ttl = 300 if (body.get("beacon") or {}).get("approval") is not None else TTL_SECONDS
+    # (A question is skipped after an hour at the latest, by Hermes's default.)
+    about = body.get("beacon") or {}
+    ttl = 300 if about.get("approval") is not None else 3600 if about.get("question") is not None else TTL_SECONDS
     global _token
     host = HOSTS.get(device["apns_env"], HOSTS["production"])
     try:

@@ -1,0 +1,18 @@
+[
+  {
+    "agent": "alpha",
+    "asked_by": "",
+    "choices": [
+      "Yes",
+      "No"
+    ],
+    "created_at": 1795000000.0,
+    "expires_at": 1795003600.0,
+    "id": 2,
+    "multi": false,
+    "platform": "beacon",
+    "question": "Stop the services?",
+    "state": "pending",
+    "thread_id": 1
+  }
+]

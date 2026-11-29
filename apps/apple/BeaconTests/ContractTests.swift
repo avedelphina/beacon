@@ -255,6 +255,21 @@ struct FleetDecodingTests {
         #expect(Notices.approvalID(sent["chat"]!) == nil)
     }
 
+    @Test func aQuestionDecodesShowsInItsConversationAndItsNoticeOpensIt() throws {
+        let all = try decode([HermesQuestion].self, "hermes-questions.json")
+        let asked = try #require(all.first)
+        let now = Date(timeIntervalSince1970: asked.createdAt)
+        #expect(asked.choices == ["Yes", "No"] && asked.threadId != nil && asked.platform == "beacon")
+        #expect(HermesQuestion.waiting(in: asked.threadId, all, now: now) == asked)
+        #expect(HermesQuestion.waiting(in: 999, all, now: now) == nil && HermesQuestion.waiting(in: nil, all, now: now) == nil)
+        #expect(HermesQuestion.waiting(in: asked.threadId, all, now: Date(timeIntervalSince1970: asked.expiresAt + 1)) == nil)
+        let sent = try JSONSerialization.jsonObject(with: contract("apns.json")) as! [String: [String: Any]]
+        let userInfo: [AnyHashable: Any] = sent["question"]!
+        #expect(Notices.questionID(userInfo) == 8 && Notices.approvalID(userInfo) == nil && Notices.secretsAgent(userInfo) == nil)
+        let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(QuestionReply(picked: [1]))) as! [String: Any]
+        #expect(body["picked"] as? [Int] == [1] && body["skip"] as? Bool == false)
+    }
+
     @Test func agentsAreFoundByNameHostOrTag() throws {
         let agents = try decode([Agent].self, "agents.json")
         #expect(AgentsView.matching(agents, "FAMILY").count == 1 && AgentsView.matching(agents, "h1").count == 1)

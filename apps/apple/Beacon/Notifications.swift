@@ -13,12 +13,13 @@ import UserNotifications
 /// - `WF_OPEN` (decision, question, handoff): an answer needs a choice or words, so it opens the app.
 /// - `HERMES` (a command an agent's Hermes holds): Deny on the notification; approving takes Face ID, so
 ///   it opens the app.
+/// - `HERMES_Q` (a question of an agent's Hermes): only "Open", since the options differ each time.
 /// - `CHAT`: no actions. With iOS's "Show Previews: When Unlocked" a locked screen still names who
 ///   wrote, and says "New message" instead of the words.
 ///
 /// The names must be the ones Beacon sends; apps/contract/apns.json pins them for the tests.
 nonisolated enum Notices {
-    static let approveCategory = "WF_APPROVE", humanCategory = "WF_HUMAN", openCategory = "WF_OPEN", chatCategory = "CHAT", hermesCategory = "HERMES"
+    static let approveCategory = "WF_APPROVE", humanCategory = "WF_HUMAN", openCategory = "WF_OPEN", chatCategory = "CHAT", hermesCategory = "HERMES", questionCategory = "HERMES_Q"
     static let approveAction = "APPROVE", rejectAction = "REJECT", openAction = "OPEN", denyAction = "DENY"
 
     static func categories() -> Set<UNNotificationCategory> {
@@ -33,6 +34,7 @@ nonisolated enum Notices {
                                         icon: UNNotificationActionIcon(systemImageName: "xmark"))
         return [
             UNNotificationCategory(identifier: hermesCategory, actions: [deny, review], intentIdentifiers: []),
+            UNNotificationCategory(identifier: questionCategory, actions: [open], intentIdentifiers: []),
             UNNotificationCategory(identifier: approveCategory, actions: [approve, reject, open], intentIdentifiers: []),
             UNNotificationCategory(identifier: humanCategory, actions: [review], intentIdentifiers: []),
             UNNotificationCategory(identifier: openCategory, actions: [open], intentIdentifiers: []),
@@ -49,6 +51,11 @@ nonisolated enum Notices {
     /// The held command a notice is about, if it is one.
     static func approvalID(_ userInfo: [AnyHashable: Any]) -> Int? {
         (userInfo["beacon"] as? [String: Any])?["approval"] as? Int
+    }
+
+    /// The question a notice is about, if it is one.
+    static func questionID(_ userInfo: [AnyHashable: Any]) -> Int? {
+        (userInfo["beacon"] as? [String: Any])?["question"] as? Int
     }
 
     /// The agent whose secrets a notice is about, if it is one.
@@ -127,6 +134,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 note.title = "Not denied: \(error.localizedDescription)"
             }
             try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "approval-\(held)", content: note, trigger: nil))
+            return
+        }
+        if let asked = Notices.questionID(content.userInfo) {
+            session.openQuestion = asked
             return
         }
         guard let id = Notices.workflowID(content.userInfo) else {

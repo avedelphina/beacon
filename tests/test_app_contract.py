@@ -155,6 +155,11 @@ def answers(fleet, fake_ssh, monkeypatch):
         "type": "approval", "remote_id": "h1", "text": "rm -rf /tmp/build",
         "data": {"reason": "recursive delete", "platform": "telegram", "asked_by": "Sam", "seconds": 300}})
     answers["hermes-approvals.json"] = member.get("/api/hermes-approvals")
+    client.post("/mesh/alpha/chat", headers=plugin, json={
+        "type": "question", "remote_id": "q1", "text": "Stop the services?",
+        "data": {"platform": "beacon", "asked_by": "", "chat": f"t{thread['id']}", "choices": ["Yes", "No"],
+                 "multi": False, "seconds": 3600}})
+    answers["hermes-questions.json"] = member.get("/api/hermes-questions")
     assert all(r.status_code == 200 for r in answers.values()), {k: r.text for k, r in answers.items()}
     return {k: r.json() for k, r in answers.items()}
 
@@ -174,6 +179,7 @@ def test_the_notification_payloads_match_what_beacon_sends():
         "project": apns.payload("project infra is paused", about={"project": 3}),
         "chat": apns.payload("alpha sent you a message", about={"agent": "alpha", "thread": 5}),
         "hermes": apns.payload("alpha asks to run a command", urgent=True, about={"approval": 6}),
+        "question": apns.payload("alpha has a question for you", urgent=True, about={"question": 8}),
         "cards": apns.payload("2 board cards not moving", about={"cards": [4, 7]}, badge=3),
     }
     path = CONTRACT / "apns.json"
@@ -188,7 +194,8 @@ def test_the_notification_payloads_match_what_beacon_sends():
     "secrets.json", "secret-put.json", "secret-reveal.json", "projects.json", "project.json", "card-member.json",
     "availability-member.json", "status-member.json", "chat-agents.json", "chat-threads.json", "chat-thread.json",
     "chat-sent.json", "chat-sessions.json", "chat-history.json", "chat-continued.json", "badge.json", "chat-settings.json",
-    "profiles.json", "hermes-approvals.json"])
+    "profiles.json", "hermes-approvals.json",
+    "hermes-questions.json"])
 def test_the_apps_contract_files_match_the_api(answers, name):
     path = CONTRACT / name
     if os.environ.get("BEACON_UPDATE_CONTRACT"):

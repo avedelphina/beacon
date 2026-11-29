@@ -713,7 +713,7 @@ def remove_thread(thread_id: int, request: Request) -> dict:
 
 
 class AgentEvent(BaseModel):
-    type: str  # message | edit | receipt | answer | profile | approval | approval_settled
+    type: str  # message | edit | receipt | answer | profile | approval | question | approval_settled
     chat: str = Field(HOME, max_length=40)
     text: str = Field("", max_length=4 * MAX_BODY)
     remote_id: str = Field("", max_length=100)
@@ -751,9 +751,9 @@ async def agent_poll(agent_id: str, authorization: str | None = Header(None),
     while True:
         messages = await asyncio.to_thread(waiting, agent)
         requests = pending_requests(agent)
-        approvals = await asyncio.to_thread(hermes_approvals.answers, agent)
-        if messages or requests or approvals or time.monotonic() >= deadline:
-            return {"messages": messages, "requests": requests, "approvals": approvals,
+        approvals, questions = await asyncio.to_thread(hermes_approvals.answers, agent)
+        if messages or requests or approvals or questions or time.monotonic() >= deadline:
+            return {"messages": messages, "requests": requests, "approvals": approvals, "questions": questions,
                     "relay_approvals": hermes_approvals.enabled(agent)}
         await asyncio.sleep(POLL_STEP)
 
@@ -773,7 +773,7 @@ def agent_event(agent_id: str, event: AgentEvent, background: BackgroundTasks,
         except ValueError:
             picture = b""
         profiles.from_agent(agent.id, str(about.get("name") or ""), picture or None)
-    elif event.type == "approval":
+    elif event.type in ("approval", "question"):
         from . import hermes_approvals
         about = event.data if isinstance(event.data, dict) else {}
         try:
@@ -781,12 +781,16 @@ def agent_event(agent_id: str, event: AgentEvent, background: BackgroundTasks,
         except (TypeError, ValueError):
             seconds = 300.0
         platform = str(about.get("platform") or "")
+        kind = "question" if event.type == "question" else "command"
+        choices = about.get("choices") if isinstance(about.get("choices"), list) else None
         new = _answer(lambda: hermes_approvals.raised(
             agent, event.remote_id, event.text, str(about.get("reason") or ""), platform,
-            str(about.get("asked_by") or ""), seconds))
+            str(about.get("asked_by") or ""), seconds, kind, choices, about.get("multi") is True,
+            str(about.get("chat") or "")))
         # In a Beacon conversation the agent's question is a message there, which notifies already.
         if new and platform != "beacon":
-            background.add_task(notify.hermes_approval, agent.id, new[1], new[0])
+            background.add_task(notify.hermes_question if kind == "question" else notify.hermes_approval,
+                                agent.id, new[1], new[0])
     elif event.type == "approval_settled":
         from . import hermes_approvals
         hermes_approvals.settled(agent, event.remote_id, event.text)

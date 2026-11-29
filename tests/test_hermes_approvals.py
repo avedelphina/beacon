@@ -106,3 +106,89 @@ def test_the_notification_offers_the_command_nowhere():
     body = apns.payload("alpha asks to run a command", urgent=True, about={"approval": 7})
     assert body["aps"]["category"] == "HERMES" and body["aps"]["interruption-level"] == "time-sensitive"
     assert body["beacon"] == {"approval": 7}
+
+
+# --- questions of its clarify tool ------------------------------------------------
+
+def question(client, request_id="c1", platform="telegram", multi=False, choices=("Stop them (Recommended)", "Leave them"),
+             chat_id=""):
+    return post(client, "annsbot", type="question", remote_id=request_id, text="Stop the services?",
+                data={"platform": platform, "asked_by": "Sam", "chat": chat_id, "choices": list(choices) or None,
+                      "multi": multi, "seconds": 3600})
+
+
+def questions(client, email=ANN):
+    return client.get("/api/hermes-questions", headers=browser(client, email))
+
+
+def reply(client, question_id, email=ANN, **body):
+    return client.post(f"/api/hermes-questions/{question_id}", json=body, headers=browser(client, email))
+
+
+def test_a_question_is_answered_by_number_words_or_skip_and_only_once(held):
+    assert question(held).status_code == 200
+    [item] = questions(held).json()
+    assert item["question"] == "Stop the services?" and item["choices"] == ["Stop them (Recommended)", "Leave them"]
+    assert listed(held).json() == []  # not a command: an app that knows only those must not see it
+    args, kwargs = held.told[0]
+    assert args[1] == "annsbot has a question for you" and "services" not in str(held.told)
+    assert kwargs["about"] == {"question": item["id"]}
+    assert notify.waiting_for(ANN)["requests"] == 1
+    for wrong in ({}, {"picked": [2]}, {"picked": [0, 1]}, {"picked": [0], "skip": True}, {"text": "   "}):
+        assert reply(held, item["id"], **wrong).status_code == 400, wrong
+    assert respond(held, item["id"], "once").status_code == 404  # not an approval
+    assert reply(held, item["id"], picked=[1]).json()["state"] == "answering"
+    assert reply(held, item["id"], skip=True).status_code == 409
+    assert poll(held)["questions"] == [{"request_id": "c1", "picked": [1]}] and poll(held)["questions"] == []
+    post(held, "annsbot", type="approval_settled", remote_id="c1", text="answered")
+    assert questions(held).json()[0]["state"] == "answered"
+    question(held, "c2", multi=True), question(held, "c3", choices=())
+    two = {q["multi"]: q["id"] for q in questions(held).json() if q["state"] == "pending"}
+    assert reply(held, two[True], picked=[0, 1]).status_code == 200
+    assert reply(held, two[False], text="after six").status_code == 200
+    assert {"request_id": "c3", "text": "after six"} in poll(held)["questions"]
+
+
+def test_a_beacon_chats_question_needs_no_opt_in_and_names_its_conversation(held):
+    thread = held.post("/api/chat/threads", json={"agent": "annsbot", "text": "deploy"}, headers=browser(held, ANN)).json()
+    store.upsert_agent(store.get_agent("annsbot").model_copy(update={
+        "reach": store.get_agent("annsbot").reach.model_copy(update={"chat_approvals": False})}))
+    assert question(held, "t1", platform="telegram").status_code == 409
+    assert question(held, "b1", platform="beacon", chat_id=f"t{thread['id']}").status_code == 200
+    [item] = questions(held).json()
+    assert item["thread_id"] == thread["id"]
+    assert held.told == [] and notify.waiting_for(ANN)["requests"] == 0  # the chat message says it already
+    assert questions(held, TOM).json() == [] and reply(held, item["id"], TOM, skip=True).status_code == 404
+    assert reply(held, item["id"], skip=True).status_code == 200
+    assert poll(held)["questions"] == [{"request_id": "b1", "skip": True}]
+
+
+def test_from_a_phone_an_answer_takes_the_chats_face_id_grant(held):
+    phone = logged_in(held, email=ANN)
+    question(held)
+    [item] = held.get("/api/hermes-questions", headers=phone.headers()).json()
+    path = f"/api/hermes-questions/{item['id']}"
+    assert held.post(path, json={"picked": [0]}, headers=phone.headers()).status_code == 423
+    unlock = phone.headers("POST", "/api/chat/unlock", b"")
+    assert held.post("/api/chat/unlock", headers=unlock).status_code == 200
+    assert held.post(path, json={"picked": [0]}, headers=phone.headers()).status_code == 200
+    mcp = {"Authorization": "Bearer mcp-secret"}
+    assert held.get("/api/hermes-questions", headers=mcp).status_code == 403
+
+
+def test_a_question_notice_has_no_answers_on_it():
+    body = apns.payload("alpha has a question for you", urgent=True, about={"question": 3})
+    assert body["aps"]["category"] == "HERMES_Q" and body["beacon"] == {"question": 3}
+
+
+def test_a_database_from_0_47_gains_the_question_columns(fleet):
+    with opstore.connect() as db:
+        db.execute("DROP TABLE hermes_approvals")
+        db.execute("CREATE TABLE hermes_approvals (id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL,"
+                   " owner TEXT NOT NULL, request_id TEXT NOT NULL, command TEXT NOT NULL, cut INTEGER NOT NULL,"
+                   " reason TEXT NOT NULL, platform TEXT NOT NULL, asked_by TEXT NOT NULL, created_at REAL NOT NULL,"
+                   " expires_at REAL NOT NULL, choice TEXT, sent INTEGER NOT NULL DEFAULT 0, outcome TEXT,"
+                   " UNIQUE (agent, request_id))")
+    with opstore.connect() as db:
+        assert {"kind", "choices", "multi", "thread_id", "answer"} <= {
+            r[1] for r in db.execute("PRAGMA table_info(hermes_approvals)")}

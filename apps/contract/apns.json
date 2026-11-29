@@ -113,6 +113,19 @@
       "project": 3
     }
   },
+  "question": {
+    "aps": {
+      "alert": {
+        "title": "alpha has a question for you"
+      },
+      "category": "HERMES_Q",
+      "interruption-level": "time-sensitive",
+      "sound": "default"
+    },
+    "beacon": {
+      "question": 8
+    }
+  },
   "secret": {
     "aps": {
       "alert": {

@@ -392,6 +392,12 @@ def hermes_approval(agent_id: str, owner: str, approval_id: int) -> None:
           email=False, bucket="approval")
 
 
+def hermes_question(agent_id: str, owner: str, question_id: int) -> None:
+    """As hermes_approval, for a question of its clarify tool: the fact only."""
+    _tell({owner}, f"{agent_id} has a question for you", "", urgent=True, about={"question": question_id},
+          email=False, bucket="approval")
+
+
 def waiting_for(email: str) -> dict:
     """What waits on this person, for the app's badge: pending requests they may answer, and
     conversations where their agent wrote something they have not read. Counts only."""

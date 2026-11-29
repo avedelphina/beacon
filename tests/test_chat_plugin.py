@@ -514,3 +514,52 @@ def test_answered_where_it_was_asked_beacon_hears_that_and_without_redaction_not
     h.ask()
     time.sleep(0.05)
     assert h.sent == [] and not h.relay.pending
+
+
+def test_a_clarify_question_reaches_beacon_and_the_picked_number_answers_it(plugin, monkeypatch):
+    entry = types.SimpleNamespace(clarify_id="c1", question="Stop TOKEN=hunter2?", choices=["Yes (Recommended)", "No"],
+                                  multi_select=False, event=types.SimpleNamespace(is_set=lambda: False))
+    waiting, resolved = [entry], []
+
+    def resolve(clarify_id, response):
+        resolved.append((clarify_id, response))
+        waiting.clear()
+        return True
+
+    gateway = types.ModuleType("tools.clarify_gateway")
+    gateway.get_pending_for_session = lambda key, include_choice_prompts=False: waiting[0] if waiting else None
+    gateway.resolve_gateway_clarify, gateway.get_clarify_timeout = resolve, lambda: 600
+    approval = types.ModuleType("tools.approval")
+    approval.get_current_session_key = lambda default="": "agent:main:beacon:dm:t4"
+    redact = types.ModuleType("agent.redact")
+    redact.redact_sensitive_text = lambda text, force=False: text.replace("hunter2", "***")
+    agent = types.ModuleType("agent")
+    agent.redact = redact
+    context = types.ModuleType("gateway.session_context")
+    context.get_session_env = lambda name, default="": {"HERMES_SESSION_PLATFORM": "beacon",
+                                                        "HERMES_SESSION_CHAT_ID": "t4"}.get(name, default)
+    tools = types.ModuleType("tools")
+    tools.clarify_gateway, tools.approval = gateway, approval
+    for name, module in (("tools", tools), ("tools.approval", approval), ("tools.approval_context", None),
+                         ("tools.clarify_gateway", gateway), ("agent", agent), ("agent.redact", redact),
+                         ("gateway.session_context", context)):
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr(plugin.approvals, "STEP", 0.01)
+    monkeypatch.setattr(plugin.approvals, "IDLE", 0.2)
+    relay, sent = plugin.QUESTIONS, []
+    relay.post = sent.append
+    relay.asked(tool_name="terminal")
+    relay.asked(tool_name="clarify")  # their own chat: passed on without the opt-in
+    _until(lambda: sent)
+    assert sent[0]["type"] == "question" and sent[0]["text"] == "Stop TOKEN=***?"
+    assert sent[0]["data"]["chat"] == "t4" and sent[0]["data"]["choices"] == ["Yes (Recommended)", "No"]
+    relay.answer({"request_id": "c1", "picked": [1]})
+    _until(lambda: len(sent) == 2)
+    assert resolved == [("c1", "No")] and sent[1] == {"type": "approval_settled", "remote_id": "c1", "text": "answered"}
+    _until(lambda: not relay.watching)
+    sent.clear()
+    context.get_session_env = lambda name, default="": {"HERMES_SESSION_PLATFORM": "telegram"}.get(name, default)
+    waiting.append(entry)
+    relay.asked(tool_name="clarify")  # someone else's conversation, and not asked for
+    time.sleep(0.05)
+    assert sent == []

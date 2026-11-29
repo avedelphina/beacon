@@ -105,9 +105,12 @@ None of this can be checked in the simulator or in CI.
 - [ ] An agent with a name and picture shows both on its chat notification. With **Show message text**
       on, the start of the message is there when unlocked; locked, with Show Previews "When Unlocked",
       only the name and "New message". With it off, "Sent you a message". A tap opens the conversation.
-- [ ] With "commands Hermes holds" on, ask the agent in Telegram to do something Hermes holds: a notification
+- [ ] With "what Hermes waits on" on, ask the agent in Telegram to do something Hermes holds: a notification
       without the command; **Deny** on it, from a locked phone, refuses it in Telegram too. Ask again: open,
       **Approve once** takes Face ID, the command runs. Answered in Telegram instead, it leaves Requests.
+- [ ] Make the agent ask with options in a Beacon chat: buttons appear under it, one tap answers, the agent goes on.
+      The same in Telegram: a notification without the question; it opens it; answering asks for Face ID if
+      chat was locked; answered in Telegram instead, it leaves Requests.
 - [ ] "@" offers your agents; the one named answers under its name and knows what was said; the first
       agent, asked next, knows what the other said.
 - [ ] Chats: opening the tab asks for Face ID once; a message to a stopped agent shows "waiting for the
