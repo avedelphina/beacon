@@ -142,6 +142,8 @@ def answers(fleet, fake_ssh, monkeypatch):
     monkeypatch.setattr(chat.asyncio, "sleep", answer_then_sleep)
     answers |= {
         "badge.json": member.get("/api/app/badge"),
+        "chat-settings.json": client.put("/api/agents/alpha/chat",
+                                         json={"chat": True, "chat_local": False, "chat_ids": ["telegram:1"], "confirm": True}),
         "chat-sessions.json": member.get("/api/chat/agents/alpha/sessions"),
         "chat-history.json": member.get("/api/chat/agents/alpha/sessions/s1"),
         "chat-continued.json": member.post("/api/chat/agents/alpha/sessions/s1/continue", json={"title": "Otter plans"}),
@@ -177,7 +179,7 @@ def test_the_notification_payloads_match_what_beacon_sends():
     "health-events.json", "status.json", "logs.json", "restart-gate.json", "restart.json", "agents-member.json",
     "secrets.json", "secret-put.json", "secret-reveal.json", "projects.json", "project.json", "card-member.json",
     "availability-member.json", "status-member.json", "chat-agents.json", "chat-threads.json", "chat-thread.json",
-    "chat-sent.json", "chat-sessions.json", "chat-history.json", "chat-continued.json", "badge.json"])
+    "chat-sent.json", "chat-sessions.json", "chat-history.json", "chat-continued.json", "badge.json", "chat-settings.json"])
 def test_the_apps_contract_files_match_the_api(answers, name):
     path = CONTRACT / name
     if os.environ.get("BEACON_UPDATE_CONTRACT"):

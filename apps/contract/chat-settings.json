@@ -1,0 +1,7 @@
+{
+  "chat": true,
+  "chat_ids": [
+    "telegram:1"
+  ],
+  "chat_local": false
+}

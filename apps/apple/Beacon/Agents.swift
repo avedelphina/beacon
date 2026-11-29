@@ -163,6 +163,10 @@ struct AgentDetailView: View {
                     Button("Secrets…") { showSecrets = true }
                 }
             }
+            // Operators only: turning chat on installs Beacon's plugin on the agent's host.
+            if isOperator, let reach = agent.reach, agent.type != "client" {
+                ChatSettingsSection(agent: agent, reach: reach)
+            }
             if !events.isEmpty {
                 Section("Health events") {
                     ForEach(Array(events.enumerated()), id: \.offset) { _, event in
@@ -259,6 +263,102 @@ struct LogsView: View {
         } catch {
             text = nil
             problem = error.localizedDescription
+        }
+    }
+}
+
+/// What the page's agent form has for chat (PUT /api/agents/{id}/chat): CL4, so saved after Face ID.
+nonisolated struct ChatSettings: Codable, Sendable, Equatable {
+    var chat: Bool
+    var chatLocal: Bool
+    var chatIds: [String]
+    var confirm = true  // the person confirmed here
+
+    enum CodingKeys: String, CodingKey { case chat, chatLocal = "chat_local", chatIds = "chat_ids", confirm }
+
+    static func ids(from text: String) -> [String] {
+        text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+}
+
+/// Beacon's answer: what the agent has now (keys as the app's decoder reads them).
+nonisolated struct ChatSaved: Decodable, Sendable {
+    let chat: Bool
+    let chatLocal: Bool
+    let chatIds: [String]
+}
+
+struct ChatSettingsSection: View {
+    @Environment(Session.self) private var session
+    let agent: Agent
+    let reach: Agent.Reach
+
+    @State private var chat = false
+    @State private var local = false
+    @State private var ids = ""
+    @State private var saved: ChatSettings?
+    @State private var working = false
+    @State private var problem: String?
+
+    private var now: ChatSettings { ChatSettings(chat: chat, chatLocal: local, chatIds: ChatSettings.ids(from: ids)) }
+
+    var body: some View {
+        Section {
+            Toggle("Its owner may chat with it", isOn: $chat)
+            if chat {
+                Toggle("Offer its command-line and desktop conversations", isOn: $local)
+                TextField("Owner's ids elsewhere, e.g. telegram:123", text: $ids)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            }
+            if let saved, saved != now {
+                Button("Save with \(Biometry.name)", action: save).disabled(working)
+            }
+            if let problem { Text(verbatim: problem).foregroundStyle(.red) }
+        } header: {
+            Text("Chat")
+        } footer: {
+            if chat && agent.owner == nil {
+                Text("This agent has no owner, so nobody can chat with it yet.")
+            } else if chat && local {
+                Text("Command-line conversations are whoever used the host's shell: leave this off where that is not the owner.")
+            } else {
+                Text("On the next sync the host installs or removes Beacon's chat plugin and restarts the gateway.")
+            }
+        }
+        .onAppear {
+            guard saved == nil else { return }
+            chat = reach.chat ?? false
+            local = reach.chatLocal ?? false
+            ids = (reach.chatIds ?? []).joined(separator: ", ")
+            saved = now
+        }
+    }
+
+    private func save() {
+        guard let client = session.client, !working else { return }
+        guard let key = DeviceKey.load() else {
+            problem = "This device has no signing key any more. Log out and log in again."
+            return
+        }
+        let wanted = now
+        working = true
+        problem = nil
+        Task {
+            defer { working = false }
+            do {
+                let done: ChatSaved = try await client.send("PUT", "/api/agents/\(agent.id)/chat", json: wanted,
+                                                            signedBy: key, reason: "Change who may chat with \(agent.id)")
+                saved = ChatSettings(chat: done.chat, chatLocal: done.chatLocal, chatIds: done.chatIds)
+                chat = done.chat
+                local = done.chatLocal
+                ids = done.chatIds.joined(separator: ", ")
+            } catch APIError.loggedOut {
+                session.forget()
+            } catch APIError.refused(404, _), APIError.refused(405, _) {
+                problem = "This Beacon cannot do this yet: update it."
+            } catch {
+                problem = error.localizedDescription
+            }
         }
     }
 }

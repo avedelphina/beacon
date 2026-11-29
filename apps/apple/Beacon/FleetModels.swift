@@ -18,6 +18,10 @@ nonisolated struct Agent: Decodable, Identifiable, Sendable, Hashable {
         let network: String?
         let board: Bool?
         let endpoint: String?  // operators only
+        // Chat settings (operators only; an older Beacon has none).
+        let chat: Bool?
+        let chatLocal: Bool?
+        let chatIds: [String]?
     }
 }
 
