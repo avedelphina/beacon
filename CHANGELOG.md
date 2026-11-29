@@ -1,6 +1,46 @@
 # Changelog
 
-## [Unreleased]
+## [0.45.0] — 2026-11-29
+
+Chat grows up: formatting, files both ways, your other agents by "@name", cards and requests in
+the conversation, and the chat settings in the app.
+
+### Upgrading
+
+From 0.43.0 or earlier, also do the steps under the releases in between that apply to you.
+
+1. **Back up the database.** Stop Beacon first, so that the copy is complete, and keep the copy outside
+   the repository folder: it holds your whole fleet and your conversations.
+
+   ```bash
+   docker compose stop beacon mcp
+   cp -a state ../beacon-state-0.44   # may need sudo: the files belong to uid 10001
+   ```
+
+2. **Get 0.45.0 and rebuild.** Columns are added to the database on the first start.
+
+   ```bash
+   git fetch --tags && git checkout v0.45.0
+   docker compose up -d --build
+   ```
+
+3. **Reload open Beacon tabs**, and quit and reopen the installed web app.
+4. **Agents with chat on** get a new plugin on their next sync and their gateway restarts once. Their
+   hosts need this release's sync: those with `update_sync` fetch it themselves, others need the
+   install command again.
+5. **Tick "command-line and desktop conversations"** on the agents where those are yours, or
+   "Continue another conversation" no longer lists them.
+6. **For the app:** install a build made from this release. An older app keeps working.
+
+No new settings or dependencies.
+
+**To go back to 0.44.0**, stop `beacon` and `mcp`, put the backup back in place of `state/`, check out
+`v0.44.0` and rebuild. Agents with chat get the older plugin on their next sync.
+
+### Fixed
+
+- Choosing an option of a decision request shows the whole option before you confirm; a long one was
+  squeezed into the confirm button, too small to read.
 
 ### Added
 
@@ -12,8 +52,6 @@
 - **"@name" in a chat** brings another of your agents into the conversation. It gets what was said,
   quoted as information and only as far as the access policy lets the author reach it; its answers
   appear under its name. Only you can mention.
-- Choosing an option of a decision request shows the whole option before you confirm; a long one was
-  squeezed into the confirm button, too small to read.
 - **Turn chat on from the app**: an agent's screen has the chat settings (operators, confirmed with
   Face ID).
 - **Your own notification tone**: import a sound file of up to 30 seconds in the app's Settings.
