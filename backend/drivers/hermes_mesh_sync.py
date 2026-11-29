@@ -66,7 +66,7 @@ BOARD_TOKEN_KEY = "BEACON_BOARD_TOKEN"
 BOARD_SERVER = "beacon-board"
 CHAT_PLUGIN = "beacon-chat"
 CHAT_KEYS = ("BEACON_CHAT_URL", "BEACON_CHAT_TOKEN", "BEACON_CHAT_ALLOWED_USERS", "BEACON_CHAT_HOME_CHANNEL",
-             "BEACON_CHAT_OWNER_IDS")
+             "BEACON_CHAT_OWNER_IDS", "BEACON_CHAT_LOCAL")
 MAX_LOG_BYTES = 1_000_000
 MAX_SYNC_BYTES = 1_000_000
 UPDATE_RETRY_SECONDS = 3600
@@ -143,6 +143,8 @@ def env_settings(mesh: dict, pull_token: str, managed: dict, current: dict) -> d
         ids = [i for i in mesh["chat"].get("owner_ids") or [] if re.fullmatch(r"[a-z0-9_-]+:[^,\s]+", i)]
         if ids:
             settings["BEACON_CHAT_OWNER_IDS"] = ",".join(ids)
+        if mesh["chat"].get("local"):
+            settings["BEACON_CHAT_LOCAL"] = "true"
     return settings
 
 

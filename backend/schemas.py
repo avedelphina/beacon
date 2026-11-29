@@ -97,6 +97,9 @@ class AgentReach(BaseModel):
     # The owner's own user ids on other platforms ("platform:user id", as Hermes keeps them): their
     # direct messages there may be continued in the app. Without any, none are shown.
     chat_ids: list[str] = Field(default_factory=list, max_length=20)
+    # Whether the host's command-line and desktop conversations may be continued too. Off by default:
+    # they are whoever used the host's shell, who need not be the owner.
+    chat_local: bool = False
 
     @field_validator("chat_ids")
     @classmethod

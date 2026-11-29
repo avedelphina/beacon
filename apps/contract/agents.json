@@ -16,6 +16,7 @@
       "capabilities": [],
       "chat": false,
       "chat_ids": [],
+      "chat_local": false,
       "endpoint": "http://alpha.test:9900",
       "network": null,
       "transport": "a2a"

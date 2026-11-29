@@ -26,7 +26,7 @@ except ImportError:
     def _secret(name, default=""):
         return _environ.get(name, default)
 
-PLUGIN_VERSION = "1.2.0"
+PLUGIN_VERSION = "1.3.0"
 OWNER = "owner"              # the only user there is; also the home channel's name
 HOME = "home"                # Beacon's name for the conversation scheduled results go to
 MAX_LENGTH = 32000           # Beacon keeps 32 KB
@@ -47,7 +47,10 @@ def _configured() -> bool:
 
 
 def owner_ids() -> frozenset:
-    return frozenset(i.strip() for i in _setting("BEACON_CHAT_OWNER_IDS").split(",") if i.strip())
+    ids = {i.strip() for i in _setting("BEACON_CHAT_OWNER_IDS").split(",") if i.strip()} - {sessions.LOCAL}
+    if _setting("BEACON_CHAT_LOCAL").lower() == "true":
+        ids.add(sessions.LOCAL)
+    return frozenset(ids)
 
 
 def home_chats() -> dict:

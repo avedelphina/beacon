@@ -4,7 +4,8 @@ The one part that relies on Hermes internals: the session store is not a plugin 
 differs before and after Hermes 0.23. Everything of it is here; if a Hermes update breaks it, these
 requests answer with an error and chat keeps working.
 
-What is listed: command-line and desktop conversations, and direct messages from the platform user
+What is listed: command-line and desktop conversations where the agent is set to offer them (they are
+whoever used the host's shell), and direct messages from the platform user
 ids the owner entered in Beacon ("platform:user id"). Never group chats, other people's direct
 messages, or what agents said to each other: an agent may hold conversations that are not its
 owner's. A conversation is continued as a **copy**; the original is never written to or switched to.
@@ -14,6 +15,7 @@ import asyncio
 import uuid
 
 OWN_SOURCES = frozenset({"cli", "desktop", "local", "oneshot", "tui"})
+LOCAL = "local:*"  # among the owner's ids when this agent offers its command-line and desktop conversations
 SCAN = 300       # newest conversations looked at
 LISTED = 50
 TURNS = 60       # messages shown of one
@@ -27,7 +29,7 @@ class Unavailable(Exception):
 def allowed(row: dict, owner_ids: frozenset) -> bool:
     source = row.get("source")
     if source in OWN_SOURCES:
-        return True
+        return LOCAL in owner_ids
     return row.get("chat_type") == "dm" and bool(row.get("user_id")) and f"{source}:{row['user_id']}" in owner_ids
 
 
