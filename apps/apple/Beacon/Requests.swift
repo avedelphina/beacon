@@ -181,6 +181,13 @@ struct RequestDetailView: View {
             card = try? await session.client?.get("/api/board/cards/\(request.cardId)")
             if let old = request.replacesId { replaced = try? await session.client?.get("/api/workflows/\(old)") }
         }
+        // On the screen, not on the button: a row scrolled out of sight would take its sheet with it.
+        .sheet(isPresented: $choosing) {
+            ChooseOption(title: request.title, option: option, confirm: faceID("Choose this option")) {
+                choosing = false
+                send(.choose_option)
+            }
+        }
         // The requester changed the plan while a dialog was open: ask again, over what is on screen now.
         .onChange(of: request.planHash) {
             asking = nil
@@ -286,12 +293,6 @@ struct RequestDetailView: View {
                         .pickerStyle(.inline)
                     // Not a pop-up like the others: an option can be a paragraph, which a button cannot hold.
                     Button(faceID("Choose this option")) { choosing = true }
-                        .sheet(isPresented: $choosing) {
-                            ChooseOption(title: request.title, option: option, confirm: faceID("Choose this option")) {
-                                choosing = false
-                                send(.choose_option)
-                            }
-                        }
                     Button("Request changes") { note = ""; askingChanges = true }
                     answerButton("Reject", .rejected, role: .destructive)
                 default:
