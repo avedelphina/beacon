@@ -76,10 +76,10 @@ struct SecretsView: View {
                 .disabled(working || revealed != nil)  // one at a time: a second would replace the first, for good
                 Section {
                     TextField("Name, for example api-key", text: $name)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .literalInput()
                     // Not a SecureField: that takes one line, and keys have many.
                     TextField("Value", text: $value, axis: .vertical).lineLimit(1...6)
-                        .font(.body.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .font(.body.monospaced()).literalInput()
                         .privacySensitive()
                     PasteButton(payloadType: String.self) { value = $0.first ?? value }
                     Button("Give to \(agent) with \(Biometry.name)", action: put)
@@ -97,7 +97,7 @@ struct SecretsView: View {
                 if let problem { Section { Text(verbatim: problem).foregroundStyle(.red) } }
             }
             .navigationTitle("Secrets of \(agent)")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineTitle()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { if revealed == nil { dismiss() } else { confirmClose = true } }
@@ -179,9 +179,5 @@ struct SecretsView: View {
         }
     }
 
-    /// Not to other devices (Universal Clipboard), and not for long.
-    private func copy(_ text: String) {
-        UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: text]],
-                                      options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(Secrets.clipboardSeconds)])
-    }
+    private func copy(_ text: String) { Platform.copySecret(text, for: Secrets.clipboardSeconds) }
 }

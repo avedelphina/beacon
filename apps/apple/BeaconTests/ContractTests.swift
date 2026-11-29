@@ -2,7 +2,7 @@ import AVFoundation
 import CryptoKit
 import Foundation
 import Testing
-import UIKit
+import ImageIO
 import UserNotifications
 @testable import Beacon
 
@@ -215,11 +215,21 @@ struct FleetDecodingTests {
     }
 
     @Test func aPickedPictureIsCutToASmallSquare() throws {
-        let format = UIGraphicsImageRendererFormat.default()
-        format.scale = 1
-        let wide = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 400), format: format).image { $0.fill(CGRect(x: 0, y: 0, width: 800, height: 400)) }
-        let small = try #require(Profiles.square(wide).flatMap(UIImage.init(data:)))
-        #expect(small.size == CGSize(width: 256, height: 256))
+        let canvas = try #require(CGContext(data: nil, width: 800, height: 400, bitsPerComponent: 8, bytesPerRow: 0,
+                                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let png = NSMutableData()
+        let writer = try #require(CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(writer, try #require(canvas.makeImage()), nil)
+        #expect(CGImageDestinationFinalize(writer))
+        func size(_ data: Data?) throws -> [Int] {
+            let bytes = try #require(data)
+            let source = try #require(CGImageSourceCreateWithData(bytes as CFData, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            return [image.width, image.height]
+        }
+        #expect(try size(Profiles.square(png as Data)) == [256, 256])
+        #expect(try size(Pictures.jpeg(png as Data)) == [800, 400])
+        #expect(Profiles.square(Data("not a picture".utf8)) == nil)
     }
 
     @Test func aPreviewBeaconSealedOpensOnlyWithThisPhonesKeyAndConversation() throws {

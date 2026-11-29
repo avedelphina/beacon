@@ -10,7 +10,7 @@ nonisolated enum Keychain {
 
     static func set(_ data: Data, for account: String) throws {
         delete(account)
-        let status = SecItemAdd([kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account,
+        let status = SecItemAdd([kSecClass: kSecClassGenericPassword, kSecUseDataProtectionKeychain: true, kSecAttrService: service, kSecAttrAccount: account,
                                  kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly, kSecValueData: data] as CFDictionary, nil)
         guard status == errSecSuccess else {
             throw APIError.unreadable("The Keychain refused to keep the login (\(status)).")
@@ -19,13 +19,13 @@ nonisolated enum Keychain {
 
     static func get(_ account: String) -> Data? {
         var item: CFTypeRef?
-        let status = SecItemCopyMatching([kSecClass: kSecClassGenericPassword, kSecAttrService: service,
+        let status = SecItemCopyMatching([kSecClass: kSecClassGenericPassword, kSecUseDataProtectionKeychain: true, kSecAttrService: service,
                                           kSecAttrAccount: account, kSecReturnData: true] as CFDictionary, &item)
         return status == errSecSuccess ? item as? Data : nil
     }
 
     static func delete(_ account: String) {
-        SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account] as CFDictionary)
+        SecItemDelete([kSecClass: kSecClassGenericPassword, kSecUseDataProtectionKeychain: true, kSecAttrService: service, kSecAttrAccount: account] as CFDictionary)
     }
 }
 

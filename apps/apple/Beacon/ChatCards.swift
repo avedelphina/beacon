@@ -83,7 +83,7 @@ struct MakeCardSheet: View {
                 if let problem { Section { Text(verbatim: problem).foregroundStyle(.red) } }
             }
             .navigationTitle("New card")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

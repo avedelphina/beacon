@@ -336,9 +336,9 @@ struct ChatThreadView: View {
             .onChange(of: messages) { scroll.scrollTo("end", anchor: .bottom) }
         }
         .safeAreaInset(edge: .bottom) { composer }
-        .toolbar(.hidden, for: .tabBar)
+        .hidesTabBar()
         .navigationTitle(Profiles.name(target.agent, session.profiles))
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .toolbar {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 8) {
@@ -385,7 +385,7 @@ struct ChatThreadView: View {
     }
 
     private struct Poll: Equatable { let thread: Int?; let active: Bool; let locked: Bool }
-    private var poll: Poll { Poll(thread: threadID ?? target.thread, active: phase == .active, locked: locked) }
+    private var poll: Poll { Poll(thread: threadID ?? target.thread, active: phase.shows, locked: locked) }
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -465,7 +465,7 @@ struct ChatThreadView: View {
     }
 
     private func follow() async {
-        guard phase == .active, !locked, let client = session.client, let thread = threadID ?? target.thread else { return }
+        guard phase.shows, !locked, let client = session.client, let thread = threadID ?? target.thread else { return }
         var revision: Int?
         while !Task.isCancelled {
             do {
@@ -489,7 +489,7 @@ struct ChatThreadView: View {
     }
 
     private func followQuestions() async {
-        while phase == .active && !locked && !Task.isCancelled {
+        while phase.shows && !locked && !Task.isCancelled {
             // An older Beacon has none (404).
             if let client = session.client, let now: [HermesQuestion] = try? await client.get("/api/hermes-questions") {
                 questions = now
@@ -639,7 +639,7 @@ struct Bubble: View {
             .background(message.fromOwner ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.quaternary.opacity(0.6)),
                         in: RoundedRectangle(cornerRadius: 18))
             .contextMenu {
-                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
+                Button("Copy", systemImage: "doc.on.doc") { Platform.copy(message.text) }
                 if message.file == nil { Button("Make a card…", systemImage: "rectangle.badge.plus", action: makeCard) }
                 Button("Reply", systemImage: "arrowshape.turn.up.left", action: reply)
                 if message.state == "queued" { Button("Do not send", systemImage: "trash", role: .destructive, action: cancel) }
@@ -787,8 +787,8 @@ struct SessionView: View {
             .background(.bar)
         }
         .navigationTitle(target.session.source)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .inlineTitle()
+        .hidesTabBar()
         .task {
             guard let client = session.client else { return }
             do {
@@ -819,6 +819,10 @@ struct SessionView: View {
 extension View {
     /// Nothing of a conversation in the app switcher.
     func privacyBlank(_ hidden: Bool) -> some View {
+        #if os(macOS)
+        self  // no app switcher snapshot here, and an unfocused window is still being read
+        #else
         overlay { if hidden { Rectangle().fill(.background).ignoresSafeArea() } }
+        #endif
     }
 }

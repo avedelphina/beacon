@@ -255,7 +255,7 @@ struct LogsView: View {
         }
         .defaultScrollAnchor(.bottomLeading)  // the newest lines are at the end
         .navigationTitle("Logs")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .toolbar { ToolbarItem { Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }.keyboardShortcut("r") } }
         .task { await load() }
     }
@@ -320,7 +320,7 @@ struct ChatSettingsSection: View {
             if chat {
                 Toggle("Offer its command-line and desktop conversations", isOn: $local)
                 TextField("Owner's ids elsewhere, e.g. telegram:123", text: $ids)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .literalInput()
                 Toggle("Send its owner what Hermes waits on", isOn: $approvals)
             }
             if let saved, saved != now {

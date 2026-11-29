@@ -229,7 +229,7 @@ struct ProjectView: View {
             if let problem { Section { Text(verbatim: problem).foregroundStyle(.red) } }
         }
         .navigationTitle("Project")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .task { await load() }
         .refreshable { await load() }
     }

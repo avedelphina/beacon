@@ -173,7 +173,7 @@ struct QuestionSheet: View {
                 }
             }
             .navigationTitle("Question")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
     }

@@ -16,8 +16,7 @@ struct LoginView: View {
             Form {
                 Section {
                     TextField("https://beacon.example.com", text: $address)
-                        .keyboardType(.URL).textContentType(.URL)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .addressInput()
                         .onSubmit(login)
                 } header: {
                     Text("Beacon address")
@@ -112,7 +111,7 @@ struct LoginView: View {
         let signature = try await Task.detached { try key.sign(message, reason: "Log this device in to Beacon") }.value
         let login: LoginResult = try await anonymous.send("POST", "/auth/app/login", json: [
             "id_token": idToken, "public_key": key.publicKeyX963.base64EncodedString(),
-            "name": UIDevice.current.name, "signature": signature.base64EncodedString(),
+            "name": Platform.deviceName, "signature": signature.base64EncodedString(),
         ])
         return (login, key)
     }

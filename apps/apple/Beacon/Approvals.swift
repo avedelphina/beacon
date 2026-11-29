@@ -108,7 +108,7 @@ struct ApprovalSheet: View {
                 }
             }
             .navigationTitle("Command")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
     }

@@ -54,7 +54,7 @@ struct RequestsSplitView: View {
             .toolbar {
                 ToolbarItem { Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }.keyboardShortcut("r") }
                 if width == .compact {
-                    ToolbarItem(placement: .topBarLeading) { Button("Settings", systemImage: "gearshape") { settings = true } }
+                    ToolbarItem(placement: .leading) { Button("Settings", systemImage: "gearshape") { settings = true } }
                 }
             }
             .refreshable { await load() }
@@ -75,7 +75,7 @@ struct RequestsSplitView: View {
         .task { await load() }
         // A held command or question waits minutes, so look often while this screen is up.
         .task(id: phase) {
-            while phase == .active && !Task.isCancelled {
+            while phase.shows && !Task.isCancelled {
                 await loadApprovals()
                 try? await Task.sleep(for: .seconds(5))
             }
@@ -227,7 +227,7 @@ struct RequestDetailView: View {
             if let problem { Section { Text(problem).foregroundStyle(.red) } }
         }
         .navigationTitle(request.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .task {
             option = request.options.first ?? ""
             card = try? await session.client?.get("/api/board/cards/\(request.cardId)")
@@ -475,7 +475,7 @@ struct ChooseOption: View {
                     .background(.bar)
             }
             .navigationTitle("Your choice")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])

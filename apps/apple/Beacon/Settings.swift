@@ -36,7 +36,7 @@ struct SettingsView: View {
                 }
                 Section {
                     LabeledContent("Notifications", value: Self.describe(notifications))
-                    if notifications == .denied, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                    if notifications == .denied, let url = Platform.notificationSettings {
                         Button("Open notification settings") { openURL(url) }
                     }
                     if let pushProblem = session.pushProblem { Text(pushProblem).foregroundStyle(.red) }

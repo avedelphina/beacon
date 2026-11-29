@@ -164,7 +164,7 @@ struct CardView: View {
             if let problem { Section { Text(problem).foregroundStyle(.red) } }
         }
         .navigationTitle("Card #\(id)")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .task { await load() }
         .refreshable { await load() }
         .sheet(isPresented: $blocking) {

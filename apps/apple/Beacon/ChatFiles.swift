@@ -79,9 +79,11 @@ struct AttachButton: View {
     var body: some View {
         Menu("Attach", systemImage: "plus.circle.fill") {
             Button("Photo", systemImage: "photo") { choosingPhoto = true }
+            #if os(iOS)
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button("Camera", systemImage: "camera") { camera = true }
             }
+            #endif
             Button("File", systemImage: "doc") { choosingFile = true }
         }
         .labelStyle(.iconOnly)
@@ -92,10 +94,10 @@ struct AttachButton: View {
             guard let item = photo else { return }
             photo = nil
             Task {
-                guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
+                guard let data = try? await item.loadTransferable(type: Data.self) else {
                     return failed("That photo could not be read.")
                 }
-                take(image)
+                take(data)
             }
         }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.item]) { result in
@@ -105,12 +107,18 @@ struct AttachButton: View {
             guard let data = try? Data(contentsOf: url) else { return failed("That file could not be read.") }
             offer(Attachment(name: url.lastPathComponent, data: data))
         }
-        .fullScreenCover(isPresented: $camera) { CameraView(taken: take).ignoresSafeArea() }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $camera) {
+            CameraView(taken: { image in
+                if let data = image.jpegData(compressionQuality: 0.95) { take(data) } else { failed("That photo could not be read.") }
+            }).ignoresSafeArea()
+        }
+        #endif
     }
 
     /// As JPEG, which every agent can look at (a phone takes HEIC).
-    private func take(_ image: UIImage) {
-        guard let data = image.jpegData(compressionQuality: 0.85) else { return failed("That photo could not be read.") }
+    private func take(_ picture: Data) {
+        guard let data = Pictures.jpeg(picture) else { return failed("That photo could not be read.") }
         offer(Attachment(name: "photo.jpg", data: data))
     }
 
@@ -119,6 +127,7 @@ struct AttachButton: View {
     }
 }
 
+#if os(iOS)
 struct CameraView: UIViewControllerRepresentable {
     let taken: (UIImage) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -146,6 +155,7 @@ struct CameraView: UIViewControllerRepresentable {
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { view.dismiss() }
     }
 }
+#endif
 
 /// A file in a conversation. The agent's is fetched when tapped.
 struct FileCard: View {
