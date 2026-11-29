@@ -827,8 +827,9 @@ only if `may_call(author, reader)` allows, else it is told something was withhel
 
 **Files**, 10 MB at most.
 
-- *From the agent:* Hermes asks the plugin to send any file path an answer
-  mentions. Nothing is uploaded: Beacon gets the name and size, and the file
+- *From the agent:* it writes `MEDIA:/path` in its answer (the plugin's platform
+  hint says so; where Hermes does not stream, any file path it mentions counts
+  too). Nothing is uploaded: Beacon gets the name and size, and the file
   stays on the agent's host. When the owner taps it, the plugin checks it with
   Hermes's delivery rules again and passes it through Beacon, which keeps none of
   it. Only offered files can be asked for.

@@ -5,7 +5,7 @@
 ### Added
 
 - **Files in chat**, 10 MB at most. Send a photo, a camera shot or a file; an agent's file shows as a
-  card and is fetched only when you tap it. Before, every file path an answer mentioned ended in
+  card and is fetched only when you tap it. Before, a file an agent tried to send ended in
   "Couldn't deliver the file attachment".
 - **Cards and requests in chat**: make a card from a message, tap "#12" to open that card, answer the
   agent's waiting requests from the top of its conversation, and "Discuss" a card or request.
