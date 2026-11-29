@@ -34,6 +34,8 @@ nonisolated struct ChatMessage: Decodable, Identifiable, Sendable, Hashable {
     let final: Bool            // false while the answer is still being written
     let kind: String?          // "activity": the agent's tool calls, one per line (an older Beacon: nil)
 
+    let file: ChatFile?
+
     var fromOwner: Bool { sender == "owner" }
     var isActivity: Bool { kind == "activity" }
 }
@@ -260,6 +262,7 @@ struct ChatThreadView: View {
     @State private var threadID: Int?
     @State private var messages: [ChatMessage] = []
     @State private var text = ""
+    @State private var attachment: Attachment?
     @State private var replying: ChatMessage?
     @State private var sending = false
     @State private var locked = false
@@ -312,6 +315,7 @@ struct ChatThreadView: View {
         .onAppear { if threadID == nil { threadID = target.thread } }
         // Asks again and again while this conversation is in front; leaving it or the app ends that.
         .task(id: poll) { await follow() }
+        .onDisappear { ChatFiles.clear() }  // what was fetched to look at
         .privacyBlank(phase != .active)
     }
 
@@ -334,8 +338,21 @@ struct ChatThreadView: View {
                     Button("Not a reply", systemImage: "xmark.circle") { self.replying = nil }.labelStyle(.iconOnly)
                 }
             }
+            if let attachment {
+                HStack {
+                    Label {
+                        Text(verbatim: "\(attachment.name) · " + ByteCountFormatter.string(fromByteCount: Int64(attachment.data.count), countStyle: .file))
+                            .lineLimit(1).truncationMode(.middle)
+                    } icon: { Image(systemName: "paperclip") }
+                    .font(.footnote)
+                    Spacer()
+                    Button("Do not attach", systemImage: "xmark.circle") { self.attachment = nil }.labelStyle(.iconOnly)
+                }
+            }
             // One rounded field with the send button inside it.
             HStack(alignment: .bottom, spacing: 6) {
+                AttachButton(picked: { attachment = $0; problem = nil }, failed: { problem = $0 })
+                    .disabled(sending)
                 TextField("Message \(target.agent)", text: $text, axis: .vertical)
                     .lineLimit(1...6)
                     .padding(.vertical, 6)
@@ -343,9 +360,9 @@ struct ChatThreadView: View {
                 Button("Send", systemImage: "arrow.up.circle.fill") { send(text) }
                     .labelStyle(.iconOnly).font(.title)
                     .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(sending || (attachment == nil && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
             }
-            .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 3)
+            .padding(.leading, 4).padding(.trailing, 4).padding(.vertical, 3)
             .background(.background, in: RoundedRectangle(cornerRadius: 22))
             .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(.quaternary))
         }
@@ -390,15 +407,22 @@ struct ChatThreadView: View {
 
     private func send(_ words: String) {
         let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let client = session.client, !words.isEmpty, !sending else { return }
+        let command = words.hasPrefix("/")
+        let file = command ? nil : attachment  // a command goes alone; the file stays picked
+        guard let client = session.client, !words.isEmpty || file != nil, !sending else { return }
         sending = true
         problem = nil
-        let command = words.hasPrefix("/")
         let reply = command ? nil : replying?.id
         Task {
             defer { sending = false }
             do {
-                if let thread = threadID ?? target.thread {
+                if let file {
+                    let into: ChatThread = try await client.send(
+                        "POST", ChatFiles.uploadPath(agent: target.agent, thread: threadID ?? target.thread, name: file.name, text: words),
+                        body: file.data, contentType: "application/octet-stream", timeout: 120)
+                    threadID = into.id
+                    attachment = nil
+                } else if let thread = threadID ?? target.thread {
                     let _: ChatMessage = try await client.send("POST", "/api/chat/threads/\(thread)/messages",
                                                               json: ChatSend(text: words, replyTo: reply))
                 } else {
@@ -482,7 +506,17 @@ struct Bubble: View {
         VStack(alignment: message.fromOwner ? .trailing : .leading, spacing: 2) {
             Group {
                 // An agent's words: formatted, never a tappable link (AgentText, MarkdownText).
-                if message.fromOwner { Text(verbatim: message.text) } else { MarkdownText(message.text) }
+                if let file = message.file {
+                    VStack(alignment: .leading, spacing: 6) {
+                        FileCard(message: message, file: file)
+                        // Your words with the file; an agent's file carries only its name.
+                        if message.fromOwner && !message.text.isEmpty { Text(verbatim: message.text) }
+                    }
+                } else if message.fromOwner {
+                    Text(verbatim: message.text)
+                } else {
+                    MarkdownText(message.text)
+                }
             }
             .textSelection(.enabled)
             .padding(.horizontal, 13).padding(.vertical, 9)

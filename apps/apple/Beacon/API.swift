@@ -211,13 +211,28 @@ nonisolated struct Client: Sendable {
         try await send(method, path, body: try JSONEncoder().encode(json), signedBy: key, reason: reason)
     }
 
-    func send<T: Decodable>(_ method: String, _ path: String, body: Data?,
+    func send<T: Decodable>(_ method: String, _ path: String, body: Data?, contentType: String = "application/json",
                             signedBy key: DeviceKey? = nil, reason: String = "", timeout: TimeInterval = 60) async throws -> T {
+        let data = try await raw(method, path, body: body, contentType: contentType, signedBy: key, reason: reason, timeout: timeout)
+        do {
+            return try Self.decoder.decode(T.self, from: data)
+        } catch {
+            throw APIError.unreadable("Beacon's answer to \(path) was not what this app expects. Is the app up to date?")
+        }
+    }
+
+    /// An answer as it is: a file.
+    func data(_ path: String, timeout: TimeInterval = 60) async throws -> Data {
+        try await raw("GET", path, body: nil, timeout: timeout)
+    }
+
+    private func raw(_ method: String, _ path: String, body: Data?, contentType: String = "application/json",
+                     signedBy key: DeviceKey? = nil, reason: String = "", timeout: TimeInterval = 60) async throws -> Data {
         guard let url = URL(string: path, relativeTo: server) else { throw APIError.unreadable("bad path \(path)") }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = method
         request.httpBody = body
-        if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        if body != nil { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let key {
             let signedAt = String(Date().timeIntervalSince1970)
@@ -241,11 +256,7 @@ nonisolated struct Client: Sendable {
             let detail = (try? JSONDecoder().decode(Detail.self, from: data))?.detail.text
             throw APIError.refused(status, detail ?? "Beacon answered \(status).")
         }
-        do {
-            return try Self.decoder.decode(T.self, from: data)
-        } catch {
-            throw APIError.unreadable("Beacon's answer to \(path) was not what this app expects. Is the app up to date?")
-        }
+        return data
     }
 
     /// `{"detail": "..."}`, or FastAPI's validation list.

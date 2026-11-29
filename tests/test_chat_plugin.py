@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import importlib
 import json
+import os
 import sys
 import types
 
@@ -132,7 +133,22 @@ def plugin(monkeypatch):
 
     base = types.ModuleType("gateway.platforms.base")
     base.BasePlatformAdapter, base.MessageEvent, base.SendResult = Base, Event, Result
-    base.MessageType = types.SimpleNamespace(TEXT="text")
+    base.MessageType = types.SimpleNamespace(TEXT="text", PHOTO="photo", DOCUMENT="document")
+    def validate(path):  # as Hermes: judged on where the path really leads
+        real = os.path.realpath(path)
+        return None if real.endswith(".env") or not os.path.isfile(real) else real
+
+    Base.validate_media_delivery_path = staticmethod(validate)
+
+    async def cache_image(data, ext):
+        if not data.startswith(b"\x89PNG"):
+            raise ValueError("not an image")
+        return f"/cache/img{ext}"
+
+    async def cache_document(data, name):
+        return f"/cache/{name}"
+
+    base.cache_image_from_bytes_async, base.cache_document_from_bytes_async = cache_image, cache_document
     config = types.ModuleType("gateway.config")
     config.Platform, config.PlatformConfig = (lambda name: name), object
     for name, module in (("gateway", types.ModuleType("gateway")), ("gateway.platforms", types.ModuleType("gateway.platforms")),
@@ -331,3 +347,50 @@ def test_the_sync_writes_the_shell_setting_only_when_offered(host):
     host.serve({**_mesh(), "chat": {**_offer(), "local": True}})
     host.sync.sync(host.state)
     assert host.values()["BEACON_CHAT_LOCAL"] == "true"
+
+
+# --- files ----------------------------------------------------------------------
+
+@pytest.fixture
+def home(plugin, tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    return tmp_path
+
+
+def test_sending_a_file_offers_it_and_uploads_nothing(plugin, home):
+    report = home / "report.pdf"
+    report.write_bytes(b"PDF-bytes")
+    adapter = plugin.BeaconChatAdapter(None)
+    assert asyncio.run(adapter.send_document("t3", str(report), caption="Here it is")).success
+    offered, caption = plugin.posted
+    assert offered["kind"] == "file" and offered["text"] == "report.pdf" and offered["size"] == 9 and caption["text"] == "Here it is"
+    assert str(home) not in json.dumps(offered) and "PDF-bytes" not in json.dumps(plugin.posted)
+    assert plugin.files.read(offered["offer"]) == b"PDF-bytes"
+    assert (home / "beacon-chat-offers.json").stat().st_mode & 0o077 == 0
+
+
+def test_only_an_offered_file_that_hermes_still_allows_is_read(plugin, home, monkeypatch):
+    secret = home / "secret.env"
+    secret.write_text("k=v")
+    assert not asyncio.run(plugin.BeaconChatAdapter(None).send_document("t3", str(secret))).success and plugin.posted == []
+    note = home / "note.txt"
+    note.write_text("x")
+    offer = plugin.files.offer(str(note))["offer"]
+    for wrong in ("not-an-offer", str(note), "../note.txt"):
+        with pytest.raises(plugin.files.Refused):
+            plugin.files.read(wrong)
+    note.unlink()
+    note.symlink_to(secret)  # swapped after it was offered: checked again, as it is now
+    with pytest.raises(plugin.files.Refused):
+        plugin.files.read(offer)
+    big = home / "big.bin"
+    big.write_bytes(b"x" * 20)
+    monkeypatch.setattr(plugin.files, "MAX_BYTES", 10)
+    with pytest.raises(plugin.files.Refused, match="larger"):
+        plugin.files.read(plugin.files.offer(str(big))["offer"])
+
+
+def test_a_picture_goes_to_the_image_cache_and_a_fake_one_does_not(plugin):
+    assert asyncio.run(plugin.files.keep(b"\x89PNG...", "a.png")) == "/cache/img.png"
+    assert asyncio.run(plugin.files.keep(b"hello", "a.png")) == "/cache/a.png"
+    assert asyncio.run(plugin.files.keep(b"hello", "a.txt")) == "/cache/a.txt"

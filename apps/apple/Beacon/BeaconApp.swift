@@ -40,6 +40,7 @@ final class Session {
     var pushProblem: String?
 
     init() {
+        ChatFiles.clear()  // nothing fetched to look at outlives the app's last run
         let defaults = UserDefaults.standard
         server = defaults.string(forKey: "server").flatMap(URL.init(string:))
         email = defaults.string(forKey: "email")

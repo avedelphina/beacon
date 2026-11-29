@@ -470,3 +470,34 @@ struct ActivityTests {
         #expect(!Chat.awaitsApproval([prompt, try message(3, "/approve", sender: "owner")]))
     }
 }
+
+struct FileTests {
+    @Test func aFileMessageDecodes() throws {
+        let json: [String: Any] = ["id": 1, "sender": "agent", "text": "r.pdf", "state": "delivered", "created_at": 1.0,
+                                   "final": true, "rev": 1, "kind": "file",
+                                   "file": ["name": "r.pdf", "size": 2048, "mime": "application/pdf"]]
+        let message = try Client.decoder.decode(ChatMessage.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(message.file?.name == "r.pdf" && message.file?.size == 2048 && !message.isActivity)
+    }
+
+    @Test func whatCanLoadSomethingIsNeverPreviewed() {
+        for name in ["a.html", "b.SVG", "c.xml", "noextension"] { #expect(!ChatFiles.previewable(name)) }
+        for name in ["a.pdf", "b.jpg", "c.txt", "d.docx"] { #expect(ChatFiles.previewable(name)) }
+    }
+
+    @Test func aNameCannotLeaveItsFolderAndAKeptFileCanBeCleared() throws {
+        #expect(ChatFiles.safeName("../../x/passwd") == "passwd" && ChatFiles.safeName("..") == "file")
+        let url = try ChatFiles.keep(Data("hi".utf8), name: "../note.txt")
+        #expect(url.path().hasPrefix(ChatFiles.folder.path()) && url.lastPathComponent == "note.txt")
+        ChatFiles.clear()
+        #expect(!FileManager.default.fileExists(atPath: url.path()))
+    }
+
+    @Test func theUploadAddressSurvivesAnyNameAndText() throws {
+        let path = ChatFiles.uploadPath(agent: "alpha", thread: 7, name: "a+b & c.pdf", text: "1+1=2?")
+        let parts = try #require(URLComponents(string: path))
+        #expect(parts.path == "/api/chat/files" && path.contains("a%2Bb%20%26%20c.pdf"))
+        #expect(parts.queryItems?.first { $0.name == "text" }?.value == "1+1=2?")
+        #expect(ChatFiles.tooLarge(Data(count: ChatFiles.maxBytes + 1)) != nil && ChatFiles.tooLarge(Data(count: 10)) == nil)
+    }
+}

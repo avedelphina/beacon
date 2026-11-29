@@ -817,6 +817,23 @@ if an update breaks it, only "continue" stops working.
 | `GET /api/chat/agents/{agent}/sessions[/{id}]` | owner | the agent's other conversations; one of them |
 | `POST …/sessions/{id}/continue` | owner | a new thread holding a copy of it |
 
+**Files**, 10 MB at most.
+
+- *From the agent:* Hermes asks the plugin to send any file path an answer
+  mentions. Nothing is uploaded: Beacon gets the name and size, and the file
+  stays on the agent's host. When the owner taps it, the plugin checks it with
+  Hermes's delivery rules again and passes it through Beacon, which keeps none of
+  it. Only offered files can be asked for.
+- *To the agent:* a photo, camera shot or file waits in `state/chat-files/`
+  (readable by Beacon only) until the agent has taken it, is taken back, expires
+  or its conversation is deleted. Backups made meanwhile hold it.
+
+| Route | Who | |
+|---|---|---|
+| `POST /api/chat/files?agent=&name=&text=&thread=` | owner | the body is the file |
+| `GET /api/chat/messages/{id}/file` | owner | fetch the agent's file now (always as a download) |
+| `GET /mesh/{agent}/chat/file/{message}`, `POST …/file/{request}` | the agent's pull token | take the owner's file; send one asked for |
+
 **The agent writes first.** An agent with chat on also gets a mailbox peer named
 `owner` (`/a2a/owner`): an ordinary `a2a_call` to it lands in that same
 conversation and notifies. It reaches only the agent's own owner, at most 20
