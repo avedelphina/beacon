@@ -393,9 +393,11 @@ def waiting_for(email: str) -> dict:
     return {"requests": requests, "chats": sum(t["unread"] > 0 for t in chat.threads(email))}
 
 
-def chat_message(agent_id: str, owner: str, thread_id: int) -> None:
+def chat_message(agent_id: str, owner: str, thread_id: int, thread_agent: str | None = None) -> None:
     """Their agent wrote to them (backend/chat.py): the fact only, never the words, and no email."""
-    _tell({owner}, f"{agent_id} sent you a message", "", about={"agent": agent_id, "thread": thread_id}, email=False)
+    # `agent` in `about` is the conversation's, which the app opens; the words name who wrote.
+    _tell({owner}, f"{agent_id} sent you a message", "", about={"agent": thread_agent or agent_id, "thread": thread_id},
+          email=False)
 
 
 def _within_limit(address: str) -> bool:

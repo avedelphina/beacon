@@ -817,6 +817,14 @@ if an update breaks it, only "continue" stops working.
 | `GET /api/chat/agents/{agent}/sessions[/{id}]` | owner | the agent's other conversations; one of them |
 | `POST …/sessions/{id}/continue` | owner | a new thread holding a copy of it |
 
+**"@name"** in the owner's message sends it to that agent instead of the
+conversation's own (name both to ask both). Only the owner can: an agent's "@" does
+nothing, so there are no chains. Only agents the same person owns, with chat on.
+The agent called in gets up to ten earlier messages it has not seen, quoted as
+information in its own session for this thread; another agent's words are included
+only if `may_call(author, reader)` allows, else it is told something was withheld.
+`/stop` reaches everyone in the thread, `/approve` and `/deny` whoever spoke last.
+
 **Files**, 10 MB at most.
 
 - *From the agent:* Hermes asks the plugin to send any file path an answer

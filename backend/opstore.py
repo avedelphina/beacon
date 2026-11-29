@@ -374,6 +374,8 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     final       INTEGER NOT NULL DEFAULT 1,
     kind        TEXT NOT NULL DEFAULT 'text',  -- text | activity (tool calls, folded) | file
     file        TEXT,               -- JSON {name, size, mime}; an agent's file also {offer}, its plugin's id
+    agent       TEXT,               -- agent's message: who, if not the thread's; owner's: "@" mentioned ids, comma separated
+    pending     TEXT,               -- owner's message to several or others: ",a,b," still to take it
     rev         INTEGER NOT NULL    -- grows with every change: what a long poll asks about
 );
 CREATE INDEX IF NOT EXISTS chat_messages_by_thread ON chat_messages (thread_id, rev);
@@ -477,6 +479,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE chat_messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'")
     if chat_columns and "file" not in chat_columns:
         conn.execute("ALTER TABLE chat_messages ADD COLUMN file TEXT")
+    for column in ("agent", "pending"):
+        if chat_columns and column not in chat_columns:
+            conn.execute(f"ALTER TABLE chat_messages ADD COLUMN {column} TEXT")
     claim_columns = {row[1] for row in conn.execute("PRAGMA table_info(card_reference_claims)")}
     if claim_columns and "last_event_at" not in claim_columns:
         conn.execute("ALTER TABLE card_reference_claims ADD COLUMN last_event_at REAL")

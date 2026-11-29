@@ -526,3 +526,14 @@ struct ChatCardTests {
         #expect(ChatCards.draft(request: 9, card: 4) == "About your request 9 on card #4: ")
     }
 }
+
+struct MentionTests {
+    @Test func namesAreOfferedWhileAnAtWordIsTyped() {
+        let agents = ["alpha", "bravo", "alpine"]
+        #expect(Chat.suggestions("@al", agents: agents) == ["alpha", "alpine"])
+        #expect(Chat.suggestions("ask @", agents: agents) == agents)
+        #expect(Chat.suggestions("mail me@al", agents: agents) == [])
+        #expect(Chat.suggestions("@alpha ", agents: agents) == [] && Chat.suggestions("@bravo", agents: agents) == [])
+        #expect(Chat.completing("ask @al", with: "alpha") == "ask @alpha ")
+    }
+}
