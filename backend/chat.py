@@ -66,6 +66,69 @@ def _agent_for(email: str, agent_id: str):
     return agent
 
 
+# --- other agents in a conversation ("@name") ------------------------------------
+# Only the owner brings one in, only one of their own, and only by a message of theirs: an agent
+# writing "@name" does nothing, so there are no chains or loops. What another agent said goes along
+# as quoted information, and only where the access policy lets that agent reach this one.
+
+MENTION_RE = re.compile(r"(?<![\w@./-])@([A-Za-z0-9_-]{1,64})")
+CONTEXT_MESSAGES = 10
+CONTEXT_CHARS = 1500
+
+
+def _chat_agents(email: str) -> dict:
+    return {a.id: a for a in store.list_agents() if members.owns(email, a) and enabled(a)}
+
+
+def _recipients(db, email: str, thread, text: str) -> list[str]:
+    """Who a message of the owner's is for."""
+    if text in COMMANDS:
+        authors = [r["who"] for r in db.execute(
+            "SELECT COALESCE(agent, ?) AS who FROM chat_messages WHERE thread_id = ? AND sender = 'agent'"
+            " AND kind != 'activity' ORDER BY id DESC", (thread["agent"], thread["id"]))]
+        if text == "/stop":  # everyone who may be working here
+            return list(dict.fromkeys([thread["agent"], *authors]))
+        return authors[:1] or [thread["agent"]]  # approve or deny whoever spoke last
+    mine = _chat_agents(email)
+    named = [n for n in dict.fromkeys(MENTION_RE.findall(text)) if n in mine]
+    return named or [thread["agent"]]
+
+
+def _to(thread_agent: str, recipients: list[str]) -> tuple[str | None, str | None]:
+    """(agent, pending) columns; both empty for the plain case, the thread's own agent alone."""
+    if recipients == [thread_agent]:
+        return None, None
+    return ",".join(recipients), "," + ",".join(recipients) + ","
+
+
+def _context(db, agent, thread, before: int) -> list[dict]:
+    """What was said since this agent last took part, for it to read. Others' words only where the
+    policy lets their author reach it."""
+    rows = db.execute("SELECT sender, body, agent, kind, file FROM chat_messages WHERE thread_id = ? AND id < ?"
+                      " AND kind != 'activity' AND state NOT IN ('cancelled', 'expired') ORDER BY id DESC LIMIT ?",
+                      (thread["id"], before, 4 * CONTEXT_MESSAGES)).fetchall()
+    missed = []
+    for row in rows:  # newest first, back to the last thing this agent saw
+        if row["sender"] == "agent":
+            who = row["agent"] or thread["agent"]
+            if who == agent.id:
+                break
+        elif agent.id in (row["agent"] or thread["agent"]).split(","):
+            break
+        else:
+            who = "owner"
+        missed.append((who, row["body"]))
+    fleet = store.list_agents()
+    out, withheld = [], set()
+    for who, body in reversed(missed[:CONTEXT_MESSAGES]):
+        if who == "owner" or mesh.may_call(who, agent, fleet):
+            out.append({"who": who, "text": body[:CONTEXT_CHARS]})
+        elif who not in withheld:
+            withheld.add(who)
+            out.append({"who": who, "text": None})
+    return out
+
+
 # --- files ----------------------------------------------------------------------
 # The owner's files wait on disk until the agent has taken them, and no longer. An agent's files stay
 # on its host: Beacon keeps their name and size, and passes the bytes through when the owner asks.
@@ -117,8 +180,10 @@ def send_file(email: str, agent_id: str, thread_id: int | None, name: str, text:
             thread_id = _thread(db, agent.id, email, " ".join((text or info["name"]).split())[:60], "app")
         elif _own_thread(db, email, thread_id)["agent"] != agent.id:
             raise ChatError(400, "that conversation is with another agent")
+        thread = db.execute("SELECT * FROM chat_threads WHERE id = ?", (thread_id,)).fetchone()
+        who, pending = _to(thread["agent"], _recipients(db, email, thread, text))
         message_id = _message(db, thread_id, "owner", text, "queued", expires_at=time.time() + _wait_seconds(agent),
-                              kind="file", file=info)
+                              kind="file", file=info, who=who, pending=pending)
         folder = _files_dir()
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = folder / str(message_id)
@@ -186,14 +251,14 @@ def _thread(db, agent: str, owner: str, title: str, origin: str) -> int:
 
 def _message(db, thread_id: int, sender: str, body: str, state: str, remote_id: str | None = None,
              reply_to: int | None = None, expires_at: float | None = None, final: bool = True, kind: str = "text",
-             file: dict | None = None) -> int:
+             file: dict | None = None, who: str | None = None, pending: str | None = None) -> int:
     now = time.time()
     db.execute("UPDATE chat_threads SET updated_at = ? WHERE id = ?", (now, thread_id))
     return db.execute(
         "INSERT INTO chat_messages (thread_id, sender, body, state, remote_id, reply_to, created_at, expires_at,"
-        " final, kind, file, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " final, kind, file, agent, pending, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (thread_id, sender, body, state, remote_id, reply_to, now, expires_at, int(final), kind,
-         json.dumps(file) if file else None, _rev(db))).lastrowid
+         json.dumps(file) if file else None, who, pending, _rev(db))).lastrowid
 
 
 def _file_view(row) -> dict | None:
@@ -205,7 +270,7 @@ def _file_view(row) -> dict | None:
 def _view(row) -> dict:
     return {"id": row["id"], "sender": row["sender"], "text": row["body"], "state": row["state"],
             "reply_to": row["reply_to"], "created_at": row["created_at"], "final": bool(row["final"]), "rev": row["rev"],
-            "kind": row["kind"], "file": _file_view(row)}
+            "kind": row["kind"], "file": _file_view(row), "agent": row["agent"]}
 
 
 def _preview(last) -> str:
@@ -248,12 +313,14 @@ def check_text(text: str) -> str:
     return text
 
 
-def _queue(db, agent, thread_id: int, text: str, reply_to: int | None) -> int:
+def _queue(db, agent, thread_id: int, text: str, reply_to: int | None, email: str) -> int:
     if reply_to is not None and db.execute("SELECT 1 FROM chat_messages WHERE id = ? AND thread_id = ?",
                                            (reply_to, thread_id)).fetchone() is None:
         raise ChatError(400, "the message replied to is not in this conversation")
+    thread = db.execute("SELECT * FROM chat_threads WHERE id = ?", (thread_id,)).fetchone()
+    who, pending = _to(thread["agent"], _recipients(db, email, thread, text))
     return _message(db, thread_id, "owner", text, "queued", reply_to=reply_to,
-                    expires_at=time.time() + _wait_seconds(agent))
+                    expires_at=time.time() + _wait_seconds(agent), who=who, pending=pending)
 
 
 def _wait_seconds(agent) -> float:
@@ -266,7 +333,7 @@ def start(email: str, agent_id: str, text: str) -> dict:
     agent, text = _agent_for(email, agent_id), check_text(text)
     with opstore.connect() as db:
         thread_id = _thread(db, agent.id, email, " ".join(text.split())[:60], "app")
-        _queue(db, agent, thread_id, text, None)
+        _queue(db, agent, thread_id, text, None, email)
         return _thread_view(db, db.execute("SELECT * FROM chat_threads WHERE id = ?", (thread_id,)).fetchone())
 
 
@@ -274,7 +341,7 @@ def say(email: str, thread_id: int, text: str, reply_to: int | None = None) -> d
     text = check_text(text)
     with opstore.connect() as db:
         row = _own_thread(db, email, thread_id)
-        message_id = _queue(db, _agent_for(email, row["agent"]), thread_id, text, reply_to)
+        message_id = _queue(db, _agent_for(email, row["agent"]), thread_id, text, reply_to, email)
         return _view(db.execute("SELECT * FROM chat_messages WHERE id = ?", (message_id,)).fetchone())
 
 
@@ -348,11 +415,21 @@ def waiting(agent) -> list[dict]:
             "SELECT m.id, m.body, m.file, m.created_at, m.reply_to, t.id AS thread_id, t.origin, r.body AS quoted"
             " FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id"
             " LEFT JOIN chat_messages r ON r.id = m.reply_to"
-            " WHERE t.agent = ? AND t.owner = ? AND m.sender = 'owner' AND m.state = 'queued' ORDER BY m.id",
-            (agent.id, agent.owner.casefold())).fetchall()
-    return [{"id": r["id"], "chat": HOME if r["origin"] == HOME else f"t{r['thread_id']}", "text": r["body"],
-             "written_at": r["created_at"], "quoted": r["quoted"][:1000] if r["quoted"] else None,
-             "file": json.loads(r["file"]) if r["file"] else None} for r in rows]
+            " WHERE t.owner = ? AND m.sender = 'owner' AND m.state = 'queued'"
+            " AND ((m.pending IS NULL AND t.agent = ?) OR instr(m.pending, ?) > 0) ORDER BY m.id",
+            (agent.owner.casefold(), agent.id, f",{agent.id},")).fetchall()
+        out = []
+        for r in rows:
+            thread = db.execute("SELECT * FROM chat_threads WHERE id = ?", (r["thread_id"],)).fetchone()
+            command = r["body"] in COMMANDS
+            out.append({
+                # A guest has its own session for the thread, under the thread's number.
+                "id": r["id"], "chat": HOME if r["origin"] == HOME and thread["agent"] == agent.id else f"t{r['thread_id']}",
+                "text": r["body"], "written_at": r["created_at"],
+                "quoted": r["quoted"][:1000] if r["quoted"] else None,
+                "file": json.loads(r["file"]) if r["file"] else None,
+                "context": [] if command else _context(db, agent, thread, r["id"])})
+    return out
 
 
 def seen(agent_id: str, plugin: str | None, hermes: str | None) -> None:
@@ -363,10 +440,16 @@ def seen(agent_id: str, plugin: str | None, hermes: str | None) -> None:
 
 
 def receipt(agent, ids: list[int]) -> None:
+    mine = f",{agent.id},"
     with opstore.connect() as db:
         for message_id in ids:
-            db.execute("UPDATE chat_messages SET state = 'delivered', rev = ? WHERE id = ? AND state = 'queued'"
-                       " AND thread_id IN (SELECT id FROM chat_threads WHERE agent = ?)", (_rev(db), message_id, agent.id))
+            row = db.execute("SELECT m.pending, t.agent FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id"
+                             " WHERE m.id = ? AND m.state = 'queued' AND m.sender = 'owner'", (message_id,)).fetchone()
+            if row is None or (mine not in row["pending"] if row["pending"] else row["agent"] != agent.id):
+                continue
+            left = row["pending"].replace(mine, ",") if row["pending"] else ""
+            db.execute("UPDATE chat_messages SET pending = ?, state = ?, rev = ? WHERE id = ?",
+                       (left if left.strip(",") else None, "queued" if left.strip(",") else "delivered", _rev(db), message_id))
     sweep_files()
 
 
@@ -374,8 +457,11 @@ def _agent_thread(db, agent, chat: str):
     """The owner's thread the plugin means; anything it does not know goes to the home thread."""
     owner = agent.owner.casefold()
     if chat.startswith("t") and chat[1:].isdigit():
-        row = db.execute("SELECT * FROM chat_threads WHERE id = ? AND agent = ? AND owner = ?",
-                         (int(chat[1:]), agent.id, owner)).fetchone()
+        # Its own conversation, or one its owner brought it into.
+        row = db.execute(
+            "SELECT * FROM chat_threads WHERE id = ? AND owner = ? AND (agent = ? OR EXISTS (SELECT 1 FROM chat_messages m"
+            " WHERE m.thread_id = chat_threads.id AND m.sender = 'owner' AND instr(',' || m.agent || ',', ?) > 0))",
+            (int(chat[1:]), owner, agent.id, f",{agent.id},")).fetchone()
         if row is not None:
             return row
     row = db.execute("SELECT * FROM chat_threads WHERE agent = ? AND owner = ? AND origin = ?",
@@ -388,12 +474,12 @@ def _agent_thread(db, agent, chat: str):
 
 
 def agent_says(agent, chat: str, text: str, remote_id: str, final: bool, kind: str = "text",
-               file: dict | None = None) -> tuple[int, str] | None:
+               file: dict | None = None) -> tuple[int, str, str] | None:
     """Store a new message from the agent; (thread, owner) when the owner should be told."""
     text = text[:MAX_BODY]
     with opstore.connect() as db:
         count = db.execute("SELECT COUNT(*) FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id"
-                           " WHERE t.agent = ? AND m.sender = 'agent' AND m.created_at > ?",
+                           " WHERE COALESCE(m.agent, t.agent) = ? AND m.sender = 'agent' AND m.created_at > ?",
                            (agent.id, time.time() - 3600)).fetchone()[0]
         if count >= MAX_AGENT_MESSAGES_PER_HOUR:
             raise ChatError(429, "too many messages in an hour")
@@ -401,20 +487,22 @@ def agent_says(agent, chat: str, text: str, remote_id: str, final: bool, kind: s
         if db.execute("SELECT 1 FROM chat_messages WHERE thread_id = ? AND remote_id = ?",
                       (thread["id"], remote_id)).fetchone():
             return None  # sent again after a lost answer
-        _message(db, thread["id"], "agent", text, "delivered", remote_id=remote_id, final=final, kind=kind, file=file)
+        _message(db, thread["id"], "agent", text, "delivered", remote_id=remote_id, final=final, kind=kind, file=file,
+                 who=agent.id if agent.id != thread["agent"] else None)
         # Once per thread until the owner reads it, and not while they are looking at it; never for activity.
         if kind == "activity" or thread["notified"] or time.time() - thread["read_at"] < READING_SECONDS:
             return None
         db.execute("UPDATE chat_threads SET notified = 1 WHERE id = ?", (thread["id"],))
-        return thread["id"], agent.owner.casefold()
+        return thread["id"], agent.owner.casefold(), thread["agent"]
 
 
 def agent_edits(agent, remote_id: str, text: str, final: bool) -> None:
     """A streamed answer: the same message, longer."""
     with opstore.connect() as db:
         db.execute("UPDATE chat_messages SET body = ?, final = ?, rev = ? WHERE sender = 'agent' AND remote_id = ?"
-                   " AND thread_id IN (SELECT id FROM chat_threads WHERE agent = ? AND owner = ?)",
-                   (text[:MAX_BODY], int(final), _rev(db), remote_id, agent.id, agent.owner.casefold()))
+                   " AND thread_id IN (SELECT id FROM chat_threads t WHERE t.owner = ?"
+                   " AND COALESCE(chat_messages.agent, t.agent) = ?)",
+                   (text[:MAX_BODY], int(final), _rev(db), remote_id, agent.owner.casefold(), agent.id))
 
 
 # --- the agent writes first -----------------------------------------------------
@@ -425,7 +513,7 @@ def may_call_owner(agent) -> bool:
     return enabled(agent)
 
 
-def from_peer_call(agent, text: str, message_id: str) -> tuple[int, str] | None:
+def from_peer_call(agent, text: str, message_id: str) -> tuple[int, str, str] | None:
     """What the agent sent to `owner`: it joins the thread of what the agent says on its own.
     (thread, owner) when the owner should be told."""
     remote_id = f"a2a-{message_id}"[:100]
@@ -676,7 +764,7 @@ def agent_event(agent_id: str, event: AgentEvent, background: BackgroundTasks,
             tell = _answer(lambda: agent_says(agent, event.chat, file["name"] if file else event.text, event.remote_id,
                                               event.final, event.kind, file))
             if tell:
-                background.add_task(notify.chat_message, agent.id, tell[1], tell[0])
+                background.add_task(notify.chat_message, agent.id, tell[1], tell[0], tell[2])
     else:
         raise HTTPException(400, f"unknown event {event.type!r}")
     return {"ok": True}

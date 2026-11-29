@@ -1183,7 +1183,7 @@ def _a2a_to_owner(caller: str, req: dict, background: BackgroundTasks):
     except chat.ChatError as exc:
         return _a2a_error(req_id, -32003, exc.detail, 200)
     if tell:
-        background.add_task(notify.chat_message, agent.id, tell[1], tell[0])
+        background.add_task(notify.chat_message, agent.id, tell[1], tell[0], tell[2])
     said = "Delivered to your owner. A reply, if there is one, arrives in your chat with them, not here."
     status = {"state": "TASK_STATE_COMPLETED",
               "message": {"role": "ROLE_AGENT", "parts": [{"text": said}], "messageId": uuid.uuid4().hex}}

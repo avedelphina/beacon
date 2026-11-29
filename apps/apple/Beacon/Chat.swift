@@ -35,6 +35,8 @@ nonisolated struct ChatMessage: Decodable, Identifiable, Sendable, Hashable {
     let kind: String?          // "activity": the agent's tool calls, one per line (an older Beacon: nil)
 
     let file: ChatFile?
+    /// An agent's message: who, when it is not the conversation's own agent. Yours: whom you named with "@".
+    let agent: String?
 
     var fromOwner: Bool { sender == "owner" }
     var isActivity: Bool { kind == "activity" }
@@ -56,6 +58,19 @@ nonisolated struct ChatSend: Encodable, Sendable {
 nonisolated enum Chat {
     /// A long poll waits up to 25 s on Beacon; give it room.
     static let pollTimeout: TimeInterval = 40
+
+    /// The agents to offer while an "@name" is being typed at the end of `text`.
+    static func suggestions(_ text: String, agents: [String]) -> [String] {
+        guard let at = text.lastIndex(of: "@"), at == text.startIndex || text[text.index(before: at)].isWhitespace else { return [] }
+        let typed = text[text.index(after: at)...]
+        guard !typed.contains(where: \.isWhitespace) else { return [] }
+        return agents.filter { $0.lowercased().hasPrefix(typed.lowercased()) && $0 != String(typed) }
+    }
+
+    static func completing(_ text: String, with agent: String) -> String {
+        guard let at = text.lastIndex(of: "@") else { return text }
+        return text[...at] + agent + " "
+    }
 
     /// Changed and new messages, in order.
     static func merge(_ known: [ChatMessage], _ changed: [ChatMessage]) -> [ChatMessage] {
@@ -372,6 +387,16 @@ struct ChatThreadView: View {
                     Button("Do not attach", systemImage: "xmark.circle") { self.attachment = nil }.labelStyle(.iconOnly)
                 }
             }
+            let named = Chat.suggestions(text, agents: session.chatAgents)
+            if !named.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(named, id: \.self) { agent in
+                            Button("@\(agent)") { text = Chat.completing(text, with: agent) }.buttonStyle(.bordered)
+                        }
+                    }
+                }
+            }
             // One rounded field with the send button inside it.
             HStack(alignment: .bottom, spacing: 6) {
                 AttachButton(picked: { attachment = $0; problem = nil }, failed: { problem = $0 })
@@ -528,6 +553,11 @@ struct Bubble: View {
 
     var body: some View {
         VStack(alignment: message.fromOwner ? .trailing : .leading, spacing: 2) {
+            if let who = message.agent {
+                // Another of your agents, brought into this conversation.
+                Text(verbatim: message.fromOwner ? "to " + who.replacingOccurrences(of: ",", with: ", ") : who)
+                    .font(.caption.bold()).foregroundStyle(.secondary)
+            }
             Group {
                 // An agent's words: formatted, never a tappable link (AgentText, MarkdownText).
                 if let file = message.file {

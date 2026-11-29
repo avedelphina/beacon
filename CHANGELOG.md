@@ -9,6 +9,9 @@
   "Couldn't deliver the file attachment".
 - **Cards and requests in chat**: make a card from a message, tap "#12" to open that card, answer the
   agent's waiting requests from the top of its conversation, and "Discuss" a card or request.
+- **"@name" in a chat** brings another of your agents into the conversation. It gets what was said,
+  quoted as information and only as far as the access policy lets the author reach it; its answers
+  appear under its name. Only you can mention.
 
 ### Changed
 
