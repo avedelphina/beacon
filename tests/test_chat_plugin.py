@@ -7,6 +7,7 @@ import importlib
 import json
 import os
 import sys
+import time
 import types
 
 import pytest
@@ -424,3 +425,92 @@ def test_the_profile_is_sent_once_until_it_changes(plugin, monkeypatch):
     monkeypatch.setenv("BEACON_PROFILE_NAME", "Alfa Two")
     asyncio.run(adapter._tell_profile())
     assert [e["data"]["name"] for e in plugin.posted] == ["Alfa", "Alfa Two"]
+
+
+# --- Hermes's command approvals ---------------------------------------------------
+
+@pytest.fixture
+def hermes_waits(plugin, monkeypatch):
+    """A stand-in for Hermes's queue of waiting approvals."""
+    waiting = {"agent:main:telegram:dm:11": [{"request_id": "r1", "command": "rm -rf /tmp/x TOKEN=hunter2"}]}
+    resolved = []
+
+    def resolve(session_key, choice, request_id=None):
+        queue = waiting.get(session_key, [])
+        found = [e for e in queue if e["request_id"] == request_id]
+        queue[:] = [e for e in queue if e not in found]
+        resolved.extend((session_key, choice, e["request_id"]) for e in found)
+        return len(found)
+
+    approval = types.ModuleType("tools.approval")
+    approval.list_gateway_approvals = lambda key: [dict(e) for e in waiting.get(key, [])]
+    approval.resolve_gateway_approval = resolve
+    approval._get_approval_timeout = lambda: 300
+    redact = types.ModuleType("agent.redact")
+    redact.redact_sensitive_text = lambda text, force=False: text.replace("hunter2", "***")
+    context = types.ModuleType("gateway.session_context")
+    context.get_session_env = lambda name, default="": {"HERMES_SESSION_PLATFORM": "telegram",
+                                                        "HERMES_SESSION_USER_NAME": "Sam"}.get(name, default)
+    for name, module in (("tools", types.ModuleType("tools")), ("tools.approval", approval),
+                         ("tools.approval_context", None), ("agent", types.ModuleType("agent")),
+                         ("agent.redact", redact), ("gateway.session_context", context)):
+        monkeypatch.setitem(sys.modules, name, module)
+    sys.modules["agent"].redact = redact
+    monkeypatch.setattr(plugin.approvals, "STEP", 0.01)
+    relay, sent = plugin.APPROVALS, []
+    relay.post = sent.append
+    return types.SimpleNamespace(relay=relay, sent=sent, waiting=waiting, resolved=resolved, redact=redact,
+                                 ask=lambda **kw: relay.asked(**({"command": "rm -rf /tmp/x TOKEN=hunter2",
+                                                                 "description": "recursive delete", "surface": "gateway",
+                                                                 "session_key": "agent:main:telegram:dm:11"} | kw)))
+
+
+def _until(condition):
+    for _ in range(300):
+        if condition():
+            return
+        time.sleep(0.01)
+    raise AssertionError("did not happen")
+
+
+def test_a_held_command_reaches_beacon_without_its_secrets_and_the_answer_settles_it(hermes_waits):
+    h = hermes_waits
+    h.ask()
+    assert h.sent == []  # not asked for by Beacon: nothing leaves
+    h.relay.on = True
+    h.ask(surface="cli")
+    h.ask(surface="smart")
+    assert h.sent == []
+    h.ask()
+    h.ask()  # an identical one waiting on the same answer
+    _until(lambda: h.sent)
+    [event] = h.sent
+    assert event["type"] == "approval" and event["remote_id"] == "r1" and event["text"] == "rm -rf /tmp/x TOKEN=***"
+    assert event["data"] == {"reason": "recursive delete", "platform": "telegram", "asked_by": "Sam", "seconds": 300.0}
+    h.relay.answer("r1", "always")  # only once or deny, ever
+    assert h.resolved == []
+    h.sent.clear()
+    h.relay.answer("r1", "once")
+    _until(lambda: h.sent)
+    assert h.resolved == [("agent:main:telegram:dm:11", "once", "r1")]
+    assert h.sent == [{"type": "approval_settled", "remote_id": "r1", "text": "approved"}]
+
+
+def test_answered_where_it_was_asked_beacon_hears_that_and_without_redaction_nothing_leaves(hermes_waits):
+    h = hermes_waits
+    h.relay.on = True
+    h.ask()
+    _until(lambda: h.sent)
+    h.waiting.clear()  # /approve in Telegram
+    _until(lambda: len(h.sent) == 2)
+    assert h.sent[1]["text"] == "elsewhere"
+    _until(lambda: not h.relay.pending)
+    h.sent.clear()
+    h.relay.answer("r1", "deny")
+    assert h.sent == [{"type": "approval_settled", "remote_id": "r1", "text": "elsewhere"}] and h.resolved == []
+    h.sent.clear()
+    h.waiting["agent:main:telegram:dm:11"] = [{"request_id": "r2", "command": "rm -rf /tmp/x TOKEN=hunter2"}]
+    del h.redact.redact_sensitive_text
+    h.ask()
+    time.sleep(0.05)
+    assert h.sent == [] and not h.relay.pending

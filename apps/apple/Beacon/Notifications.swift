@@ -11,13 +11,15 @@ import UserNotifications
 /// - `WF_HUMAN` (CL4/CL5): only "Review…", which opens the app: Face ID cannot be asked for from a
 ///   notification action, and Beacon refuses those answers without its signature anyway.
 /// - `WF_OPEN` (decision, question, handoff): an answer needs a choice or words, so it opens the app.
+/// - `HERMES` (a command an agent's Hermes holds): Deny on the notification; approving takes Face ID, so
+///   it opens the app.
 /// - `CHAT`: no actions. With iOS's "Show Previews: When Unlocked" a locked screen still names who
 ///   wrote, and says "New message" instead of the words.
 ///
 /// The names must be the ones Beacon sends; apps/contract/apns.json pins them for the tests.
 nonisolated enum Notices {
-    static let approveCategory = "WF_APPROVE", humanCategory = "WF_HUMAN", openCategory = "WF_OPEN", chatCategory = "CHAT"
-    static let approveAction = "APPROVE", rejectAction = "REJECT", openAction = "OPEN"
+    static let approveCategory = "WF_APPROVE", humanCategory = "WF_HUMAN", openCategory = "WF_OPEN", chatCategory = "CHAT", hermesCategory = "HERMES"
+    static let approveAction = "APPROVE", rejectAction = "REJECT", openAction = "OPEN", denyAction = "DENY"
 
     static func categories() -> Set<UNNotificationCategory> {
         let open = UNNotificationAction(identifier: openAction, title: "Open", options: [.foreground])
@@ -27,7 +29,10 @@ nonisolated enum Notices {
                                           icon: UNNotificationActionIcon(systemImageName: "xmark"))
         let review = UNNotificationAction(identifier: openAction, title: "Review with \(Biometry.name)…", options: [.foreground],
                                           icon: UNNotificationActionIcon(systemImageName: Biometry.name == "Touch ID" ? "touchid" : "faceid"))
+        let deny = UNNotificationAction(identifier: denyAction, title: "Deny", options: [.authenticationRequired, .destructive],
+                                        icon: UNNotificationActionIcon(systemImageName: "xmark"))
         return [
+            UNNotificationCategory(identifier: hermesCategory, actions: [deny, review], intentIdentifiers: []),
             UNNotificationCategory(identifier: approveCategory, actions: [approve, reject, open], intentIdentifiers: []),
             UNNotificationCategory(identifier: humanCategory, actions: [review], intentIdentifiers: []),
             UNNotificationCategory(identifier: openCategory, actions: [open], intentIdentifiers: []),
@@ -39,6 +44,11 @@ nonisolated enum Notices {
     /// The workflow request a notification is about, if any.
     static func workflowID(_ userInfo: [AnyHashable: Any]) -> Int? {
         (userInfo["beacon"] as? [String: Any])?["workflow"] as? Int
+    }
+
+    /// The held command a notice is about, if it is one.
+    static func approvalID(_ userInfo: [AnyHashable: Any]) -> Int? {
+        (userInfo["beacon"] as? [String: Any])?["approval"] as? Int
     }
 
     /// The agent whose secrets a notice is about, if it is one.
@@ -104,6 +114,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let content = response.notification.request.content
+        if let held = Notices.approvalID(content.userInfo) {
+            guard response.actionIdentifier == Notices.denyAction else {
+                session.openApproval = held
+                return
+            }
+            let note = UNMutableNotificationContent()
+            do {
+                try await session.answerApproval(held, approve: false)
+                note.title = "Denied"
+            } catch {
+                note.title = "Not denied: \(error.localizedDescription)"
+            }
+            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "approval-\(held)", content: note, trigger: nil))
+            return
+        }
         guard let id = Notices.workflowID(content.userInfo) else {
             // Any other notice: the app opens, at what it is about if Beacon said.
             session.openSecrets = Notices.secretsAgent(content.userInfo)

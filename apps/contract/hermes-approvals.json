@@ -1,0 +1,14 @@
+[
+  {
+    "agent": "alpha",
+    "asked_by": "Sam",
+    "command": "rm -rf /tmp/build",
+    "created_at": 1795000000.0,
+    "cut": false,
+    "expires_at": 1795000300.0,
+    "id": 1,
+    "platform": "telegram",
+    "reason": "recursive delete",
+    "state": "pending"
+  }
+]

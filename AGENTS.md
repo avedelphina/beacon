@@ -63,6 +63,8 @@ backend/
                   BEACON_A2A_SECRET); sends only to known push-service hosts
   profiles.py     agents' display names and pictures: the agent's own beside a person's choice;
                   presentation only, the id stays what everything goes by
+  hermes_approvals.py  commands an agent's Hermes holds, relayed to its owner (opt-in
+                  reach.chat_approvals): once or deny, Face ID to approve from the app
   chat.py         an owner talking with their own agent: queue both ways, 30 days, Face ID
                   grant for the app; only the owner, and never an approval (docs/chat-plan.md)
   apns.py         notifications to the native app (APNs, HTTP/2 via httpx[http2]):

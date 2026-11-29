@@ -100,6 +100,9 @@ class AgentReach(BaseModel):
     # Whether the host's command-line and desktop conversations may be continued too. Off by default:
     # they are whoever used the host's shell, who need not be the owner.
     chat_local: bool = False
+    # Whether its Hermes's command approvals go to the owner too (backend/hermes_approvals.py), from
+    # whatever conversation they arise in. Off by default: that may be someone else's.
+    chat_approvals: bool = False
 
     @field_validator("chat_ids")
     @classmethod

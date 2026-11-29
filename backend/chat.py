@@ -234,6 +234,7 @@ def purge(now: float | None = None) -> None:
         db.execute("DELETE FROM chat_threads WHERE updated_at < ? AND NOT EXISTS"
                    " (SELECT 1 FROM chat_messages m WHERE m.thread_id = chat_threads.id)", (now - KEEP_SECONDS,))
         db.execute("DELETE FROM chat_grants WHERE expires_at < ?", (now,))
+        db.execute("DELETE FROM hermes_approvals WHERE created_at < ?", (now - KEEP_SECONDS,))
     sweep_files()
 
 
@@ -712,7 +713,7 @@ def remove_thread(thread_id: int, request: Request) -> dict:
 
 
 class AgentEvent(BaseModel):
-    type: str  # message | edit | receipt | answer | profile
+    type: str  # message | edit | receipt | answer | profile | approval | approval_settled
     chat: str = Field(HOME, max_length=40)
     text: str = Field("", max_length=4 * MAX_BODY)
     remote_id: str = Field("", max_length=100)
@@ -740,7 +741,9 @@ def _plugin_agent(agent_id: str, authorization: str | None):
 async def agent_poll(agent_id: str, authorization: str | None = Header(None),
                      x_beacon_chat_plugin: str | None = Header(None, max_length=40),
                      x_hermes_version: str | None = Header(None, max_length=40)) -> dict:
-    """The plugin's long poll: what its owner wrote. Async, so that a waiting agent holds no thread."""
+    """The plugin's long poll: what its owner wrote, and answers to Hermes's approvals. Async, so that
+    a waiting agent holds no thread."""
+    from . import hermes_approvals  # it imports this module
     agent = await asyncio.to_thread(_plugin_agent, agent_id, authorization)
     await asyncio.to_thread(seen, agent.id, x_beacon_chat_plugin, x_hermes_version)
     await asyncio.to_thread(purge)
@@ -748,8 +751,10 @@ async def agent_poll(agent_id: str, authorization: str | None = Header(None),
     while True:
         messages = await asyncio.to_thread(waiting, agent)
         requests = pending_requests(agent)
-        if messages or requests or time.monotonic() >= deadline:
-            return {"messages": messages, "requests": requests}
+        approvals = await asyncio.to_thread(hermes_approvals.answers, agent)
+        if messages or requests or approvals or time.monotonic() >= deadline:
+            return {"messages": messages, "requests": requests, "approvals": approvals,
+                    "relay_approvals": hermes_approvals.enabled(agent)}
         await asyncio.sleep(POLL_STEP)
 
 
@@ -768,6 +773,23 @@ def agent_event(agent_id: str, event: AgentEvent, background: BackgroundTasks,
         except ValueError:
             picture = b""
         profiles.from_agent(agent.id, str(about.get("name") or ""), picture or None)
+    elif event.type == "approval":
+        from . import hermes_approvals
+        about = event.data if isinstance(event.data, dict) else {}
+        try:
+            seconds = float(about.get("seconds") or 300)
+        except (TypeError, ValueError):
+            seconds = 300.0
+        platform = str(about.get("platform") or "")
+        new = _answer(lambda: hermes_approvals.raised(
+            agent, event.remote_id, event.text, str(about.get("reason") or ""), platform,
+            str(about.get("asked_by") or ""), seconds))
+        # In a Beacon conversation the agent's question is a message there, which notifies already.
+        if new and platform != "beacon":
+            background.add_task(notify.hermes_approval, agent.id, new[1], new[0])
+    elif event.type == "approval_settled":
+        from . import hermes_approvals
+        hermes_approvals.settled(agent, event.remote_id, event.text)
     elif event.type == "answer":
         if len(json.dumps(event.data)) > MAX_ANSWER:
             raise HTTPException(413, "the answer is too long")

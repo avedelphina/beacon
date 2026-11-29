@@ -16,7 +16,7 @@ import httpx
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.base import BasePlatformAdapter, MessageEvent, MessageType, SendResult
 
-from . import activity, files, profile, sessions
+from . import activity, approvals, files, profile, sessions
 
 try:  # how a profile's secrets are read where one gateway serves several
     from agent.secret_scope import get_secret as _secret
@@ -26,7 +26,7 @@ except ImportError:
     def _secret(name, default=""):
         return _environ.get(name, default)
 
-PLUGIN_VERSION = "1.7.0"
+PLUGIN_VERSION = "1.8.0"
 OWNER = "owner"              # the only user there is; also the home channel's name
 HOME = "home"                # Beacon's name for the conversation scheduled results go to
 MAX_LENGTH = 32000           # Beacon keeps 32 KB
@@ -91,6 +91,7 @@ def _post_now(event: dict) -> None:
 
 
 ACTIVITY = activity.Activity(_post_now)
+APPROVALS = approvals.Approvals(_post_now)
 
 
 def _on_tool(tool_name: str = "", args=None, **_) -> None:
@@ -151,6 +152,7 @@ class BeaconChatAdapter(BasePlatformAdapter):
 
     async def disconnect(self) -> None:
         self._running = False
+        APPROVALS.on = False
         self._mark_disconnected()
         if self._task:
             self._task.cancel()
@@ -178,6 +180,9 @@ class BeaconChatAdapter(BasePlatformAdapter):
                 async with _client(POLL_TIMEOUT) as client:
                     response = await client.get(_setting("BEACON_CHAT_URL"))
                     response.raise_for_status()
+                APPROVALS.on = bool(response.json().get("relay_approvals"))
+                for given in response.json().get("approvals", []):
+                    await asyncio.to_thread(APPROVALS.answer, given["request_id"], given["choice"])
                 for message in response.json()["messages"]:
                     await self._deliver(message)
                 for request in response.json().get("requests", []):
@@ -314,6 +319,7 @@ def _env_enablement() -> dict | None:
 
 def register(ctx) -> None:
     ctx.register_hook("pre_tool_call", _on_tool)
+    ctx.register_hook("pre_approval_request", APPROVALS.asked)
     ctx.register_platform(
         name="beacon",
         label="Beacon",

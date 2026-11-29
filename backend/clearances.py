@@ -131,6 +131,12 @@ CAPABILITY_CLEARANCES: dict[str, tuple[Clearance, str]] = {
         "AI client or agent, and the app only after Face ID. Turning chat on is `set_agent_access` (CL4). "
         "Nothing said in a chat is an approval.",
     ),
+    "answer_hermes_approval": (
+        Clearance.CL3,
+        "The owner lets their agent run one command its Hermes held back, or denies it. Only the owner, "
+        "never a token of an AI client or agent; approving from the app takes Face ID. Recorded, without "
+        "the command.",
+    ),
     "set_agent_access": (
         Clearance.CL4,
         "Tags, `reach.callers`, `reach.board` and `reach.chat` decide who may reach whom and who may use "

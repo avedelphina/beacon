@@ -276,9 +276,12 @@ nonisolated struct ChatSettings: Codable, Sendable, Equatable {
     var chat: Bool
     var chatLocal: Bool
     var chatIds: [String]
+    var chatApprovals = false
     var confirm = true  // the person confirmed here
 
-    enum CodingKeys: String, CodingKey { case chat, chatLocal = "chat_local", chatIds = "chat_ids", confirm }
+    enum CodingKeys: String, CodingKey {
+        case chat, chatLocal = "chat_local", chatIds = "chat_ids", chatApprovals = "chat_approvals", confirm
+    }
 
     static func ids(from text: String) -> [String] {
         text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -290,6 +293,7 @@ nonisolated struct ChatSaved: Decodable, Sendable {
     let chat: Bool
     let chatLocal: Bool
     let chatIds: [String]
+    let chatApprovals: Bool?  // an older Beacon has none
 }
 
 struct ChatSettingsSection: View {
@@ -300,11 +304,14 @@ struct ChatSettingsSection: View {
     @State private var chat = false
     @State private var local = false
     @State private var ids = ""
+    @State private var approvals = false
     @State private var saved: ChatSettings?
     @State private var working = false
     @State private var problem: String?
 
-    private var now: ChatSettings { ChatSettings(chat: chat, chatLocal: local, chatIds: ChatSettings.ids(from: ids)) }
+    private var now: ChatSettings {
+        ChatSettings(chat: chat, chatLocal: local, chatIds: ChatSettings.ids(from: ids), chatApprovals: approvals)
+    }
 
     var body: some View {
         Section {
@@ -313,6 +320,7 @@ struct ChatSettingsSection: View {
                 Toggle("Offer its command-line and desktop conversations", isOn: $local)
                 TextField("Owner's ids elsewhere, e.g. telegram:123", text: $ids)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Toggle("Send its owner the commands Hermes holds", isOn: $approvals)
             }
             if let saved, saved != now {
                 Button("Save with \(Biometry.name)", action: save).disabled(working)
@@ -323,6 +331,8 @@ struct ChatSettingsSection: View {
         } footer: {
             if chat && agent.owner == nil {
                 Text("This agent has no owner, so nobody can chat with it yet.")
+            } else if chat && approvals {
+                Text("Commands from any of its conversations, other people's too, reach the owner, who can approve once or deny.")
             } else if chat && local {
                 Text("Command-line conversations are whoever used the host's shell: leave this off where that is not the owner.")
             } else {
@@ -334,6 +344,7 @@ struct ChatSettingsSection: View {
             chat = reach.chat ?? false
             local = reach.chatLocal ?? false
             ids = (reach.chatIds ?? []).joined(separator: ", ")
+            approvals = reach.chatApprovals ?? false
             saved = now
         }
     }
@@ -352,7 +363,9 @@ struct ChatSettingsSection: View {
             do {
                 let done: ChatSaved = try await client.send("PUT", "/api/agents/\(agent.id)/chat", json: wanted,
                                                             signedBy: key, reason: "Change who may chat with \(agent.id)")
-                saved = ChatSettings(chat: done.chat, chatLocal: done.chatLocal, chatIds: done.chatIds)
+                saved = ChatSettings(chat: done.chat, chatLocal: done.chatLocal, chatIds: done.chatIds,
+                                     chatApprovals: done.chatApprovals ?? false)
+                approvals = done.chatApprovals ?? false
                 chat = done.chat
                 local = done.chatLocal
                 ids = done.chatIds.joined(separator: ", ")

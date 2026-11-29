@@ -145,11 +145,16 @@ def answers(fleet, fake_ssh, monkeypatch):
     answers |= {
         "badge.json": member.get("/api/app/badge"),
         "chat-settings.json": client.put("/api/agents/alpha/chat",
-                                         json={"chat": True, "chat_local": False, "chat_ids": ["telegram:1"], "confirm": True}),
+                                         json={"chat": True, "chat_local": False, "chat_ids": ["telegram:1"],
+                                               "chat_approvals": True, "confirm": True}),
         "chat-sessions.json": member.get("/api/chat/agents/alpha/sessions"),
         "chat-history.json": member.get("/api/chat/agents/alpha/sessions/s1"),
         "chat-continued.json": member.post("/api/chat/agents/alpha/sessions/s1/continue", json={"title": "Otter plans"}),
     }
+    client.post("/mesh/alpha/chat", headers=plugin, json={
+        "type": "approval", "remote_id": "h1", "text": "rm -rf /tmp/build",
+        "data": {"reason": "recursive delete", "platform": "telegram", "asked_by": "Sam", "seconds": 300}})
+    answers["hermes-approvals.json"] = member.get("/api/hermes-approvals")
     assert all(r.status_code == 200 for r in answers.values()), {k: r.text for k, r in answers.items()}
     return {k: r.json() for k, r in answers.items()}
 
@@ -168,6 +173,7 @@ def test_the_notification_payloads_match_what_beacon_sends():
         "secret": apns.payload("alpha has a secret for you", about={"agent": "alpha"}),
         "project": apns.payload("project infra is paused", about={"project": 3}),
         "chat": apns.payload("alpha sent you a message", about={"agent": "alpha", "thread": 5}),
+        "hermes": apns.payload("alpha asks to run a command", urgent=True, about={"approval": 6}),
         "cards": apns.payload("2 board cards not moving", about={"cards": [4, 7]}, badge=3),
     }
     path = CONTRACT / "apns.json"
@@ -182,7 +188,7 @@ def test_the_notification_payloads_match_what_beacon_sends():
     "secrets.json", "secret-put.json", "secret-reveal.json", "projects.json", "project.json", "card-member.json",
     "availability-member.json", "status-member.json", "chat-agents.json", "chat-threads.json", "chat-thread.json",
     "chat-sent.json", "chat-sessions.json", "chat-history.json", "chat-continued.json", "badge.json", "chat-settings.json",
-    "profiles.json"])
+    "profiles.json", "hermes-approvals.json"])
 def test_the_apps_contract_files_match_the_api(answers, name):
     path = CONTRACT / name
     if os.environ.get("BEACON_UPDATE_CONTRACT"):

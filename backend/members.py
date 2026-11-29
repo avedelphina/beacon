@@ -96,6 +96,8 @@ _ROUTES = [(method, re.compile(pattern), subject) for method, pattern, subject i
     ("DELETE", r"/api/profiles/[^/]+/avatar", None),
     ("DELETE", r"/api/app/devices/[^/]+", None),
     # Talking with their own agents; backend/chat.py keeps every person, operators too, to their own.
+    ("GET", r"/api/hermes-approvals", None),       # their own agents' only (backend/hermes_approvals.py)
+    ("POST", r"/api/hermes-approvals/\d+", None),
     ("POST", r"/api/chat/unlock", None),
     ("GET", r"/api/chat/agents", None),
     ("GET", r"/api/chat/threads", None),

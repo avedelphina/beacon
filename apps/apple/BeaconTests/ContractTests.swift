@@ -244,6 +244,17 @@ struct FleetDecodingTests {
         #expect(Shared.name("alpha", in: folder) == "Aster" && Shared.name("beta", in: folder) == nil)
     }
 
+    @Test func aHeldCommandDecodesAndItsNoticeOpensIt() throws {
+        let held = try #require(try decode([HermesApproval].self, "hermes-approvals.json").first)
+        #expect(held.agent == "alpha" && held.command == "rm -rf /tmp/build" && held.origin == "telegram · Sam")
+        #expect(held.isPending(now: Date(timeIntervalSince1970: held.createdAt)))
+        #expect(!held.isPending(now: Date(timeIntervalSince1970: held.expiresAt + 1)))
+        let sent = try JSONSerialization.jsonObject(with: contract("apns.json")) as! [String: [String: Any]]
+        let userInfo: [AnyHashable: Any] = sent["hermes"]!
+        #expect(Notices.approvalID(userInfo) == 6 && Notices.secretsAgent(userInfo) == nil && Notices.chat(userInfo) == nil)
+        #expect(Notices.approvalID(sent["chat"]!) == nil)
+    }
+
     @Test func agentsAreFoundByNameHostOrTag() throws {
         let agents = try decode([Agent].self, "agents.json")
         #expect(AgentsView.matching(agents, "FAMILY").count == 1 && AgentsView.matching(agents, "h1").count == 1)

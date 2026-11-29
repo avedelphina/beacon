@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Hermes command approvals in the app**, per agent and off by default (`reach.chat_approvals`): a
+  command Hermes holds, in any of the agent's gateway conversations, also appears under Requests for
+  its owner. Approve once with Face ID, or Deny (also from the notification). Needs chat on; agents
+  get a new chat plugin (1.8.0).
+
 ## [0.46.0] — 2026-11-29
 
 Agents get a name and a face, and a phone may ask to see what a chat notification says.

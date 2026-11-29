@@ -384,6 +384,25 @@ CREATE TABLE IF NOT EXISTS chat_rev (id INTEGER PRIMARY KEY AUTOINCREMENT);
 CREATE TABLE IF NOT EXISTS chat_grants (device_id TEXT PRIMARY KEY, expires_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS chat_seen (agent TEXT PRIMARY KEY, at REAL NOT NULL, plugin TEXT, hermes TEXT);
 
+-- Command approvals an agent's Hermes asks, answered by its owner (backend/hermes_approvals.py).
+CREATE TABLE IF NOT EXISTS hermes_approvals (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent       TEXT NOT NULL,
+    owner       TEXT NOT NULL,
+    request_id  TEXT NOT NULL,        -- Hermes's own
+    command     TEXT NOT NULL,        -- as shown: secrets removed on the host
+    cut         INTEGER NOT NULL,     -- too long to show whole: deny only
+    reason      TEXT NOT NULL,
+    platform    TEXT NOT NULL,        -- where it was asked: telegram, beacon, ...
+    asked_by    TEXT NOT NULL,
+    created_at  REAL NOT NULL,
+    expires_at  REAL NOT NULL,
+    choice      TEXT,                 -- the owner's: once | deny
+    sent        INTEGER NOT NULL DEFAULT 0,
+    outcome     TEXT,                 -- how it ended, as the agent says
+    UNIQUE (agent, request_id)
+);
+
 -- An agent's display name and picture (backend/profiles.py): a person's choice beside the agent's own.
 CREATE TABLE IF NOT EXISTS agent_profiles (
     agent             TEXT PRIMARY KEY,

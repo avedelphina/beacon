@@ -14,6 +14,9 @@ history is kept 30 days, and conversations started elsewhere can be continued.
 Not in it: model pickers, prompt libraries, file browsers, voice, attachments,
 group chats, agent-to-agent chat, and the web page (later, same API).
 
+Since added, apart from chat: the owner may answer Hermes's command approvals
+(`backend/hermes_approvals.py`).
+
 **Chat is never an approval.** Nothing said in a conversation answers a workflow
 request or satisfies a clearance.
 
