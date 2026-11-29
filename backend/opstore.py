@@ -384,7 +384,8 @@ CREATE TABLE IF NOT EXISTS chat_rev (id INTEGER PRIMARY KEY AUTOINCREMENT);
 CREATE TABLE IF NOT EXISTS chat_grants (device_id TEXT PRIMARY KEY, expires_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS chat_seen (agent TEXT PRIMARY KEY, at REAL NOT NULL, plugin TEXT, hermes TEXT);
 
--- Command approvals an agent's Hermes asks, answered by its owner (backend/hermes_approvals.py).
+-- What an agent's Hermes waits on, answered by its owner (backend/hermes_approvals.py): command
+-- approvals, and questions of its `clarify` tool.
 CREATE TABLE IF NOT EXISTS hermes_approvals (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     agent       TEXT NOT NULL,
@@ -400,6 +401,11 @@ CREATE TABLE IF NOT EXISTS hermes_approvals (
     choice      TEXT,                 -- the owner's: once | deny
     sent        INTEGER NOT NULL DEFAULT 0,
     outcome     TEXT,                 -- how it ended, as the agent says
+    kind        TEXT NOT NULL DEFAULT 'command',  -- command | question (then `command` is its text)
+    choices     TEXT,                 -- a question's options, JSON; null: open
+    multi       INTEGER NOT NULL DEFAULT 0,
+    thread_id   INTEGER,              -- the Beacon conversation it was asked in, if one
+    answer      TEXT,                 -- a question's answer, JSON {picked | text | skip}
     UNIQUE (agent, request_id)
 );
 
@@ -503,6 +509,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if delivery_columns and "claim_token" not in delivery_columns:
         conn.execute("ALTER TABLE intake_deliveries ADD COLUMN claim_token TEXT")
     device_columns = {row[1] for row in conn.execute("PRAGMA table_info(app_devices)")}
+    approval_columns = {row[1] for row in conn.execute("PRAGMA table_info(hermes_approvals)")}
+    for column, declared in (("kind", "TEXT NOT NULL DEFAULT 'command'"), ("choices", "TEXT"),
+                             ("multi", "INTEGER NOT NULL DEFAULT 0"), ("thread_id", "INTEGER"), ("answer", "TEXT")):
+        if approval_columns and column not in approval_columns:
+            conn.execute(f"ALTER TABLE hermes_approvals ADD COLUMN {column} {declared}")
     for column in ("apns_token", "apns_env", "sounds", "preview_key"):
         if device_columns and column not in device_columns:
             conn.execute(f"ALTER TABLE app_devices ADD COLUMN {column} TEXT")

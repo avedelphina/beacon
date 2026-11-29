@@ -878,13 +878,15 @@ plugin, quoting the message.
 | `DELETE /api/chat/messages/{id}`, `…/threads/{id}` | owner | take back a queued message; delete a conversation |
 | `GET`, `POST /mesh/{agent}/chat` | the agent's pull token | the plugin takes what waits and posts what the agent says |
 
-### Hermes command approvals
+### Hermes command approvals and questions
 
-Hermes holds a dangerous command and asks in whatever conversation it is in. An
-agent with chat on can also send those questions to its owner: **Send its owner
-the commands Hermes holds** in the agent form or the app (`reach.chat_approvals`,
-off by default, CL4). Beacon asks nothing of its own; it relays what Hermes
-already asks, and whoever answers first wins.
+Hermes holds a dangerous command and asks in whatever conversation it is in; its
+`clarify` tool asks a question the same way. An agent with chat on can also send
+both to its owner: **Send its owner what Hermes waits on** in the agent form or
+the app (`reach.chat_approvals`, off by default, CL4). Beacon asks nothing of its
+own; it relays what Hermes already asks, and whoever answers first wins.
+
+Commands:
 
 - The app lists them under **Requests**, with the command, where it was asked,
   and how long is left. Hermes refuses an unanswered one after
@@ -901,10 +903,24 @@ already asks, and whoever answers first wins.
   denied. The notification names the agent, never the command.
 - Who answered, and how, is in the audit (`GET /api/audit`), without the command.
 
+Questions:
+
+- A question asked **in a Beacon conversation** gets buttons under it there, with
+  or without the switch: it is the owner's own chat. Typing answers it too.
+- With the switch on, questions from the agent's other gateway conversations are
+  listed under **Requests**: pick an option (or several), write another answer, or
+  skip. The notification names the agent, never the question.
+- Answering takes the same Face ID unlock as writing in a chat. Options are
+  answered by number, so Hermes gets its own wording back.
+- Hermes stops waiting after `agent.clarify_timeout` (1 hour by default on 0.21,
+  90 seconds on 0.23: raise it there if answers from a phone arrive too late).
+
 | Route | Who | |
 |---|---|---|
 | `GET /api/hermes-approvals` | owner | waiting ones, and what ended in the last 10 minutes |
 | `POST /api/hermes-approvals/{id}` | owner | `{"choice": "once" \| "deny"}`; `once` from the app needs the device's signature |
+| `GET /api/hermes-questions` | owner | as above, for questions |
+| `POST /api/hermes-questions/{id}` | owner | `{picked: [n]}`, `{text}` or `{skip: true}`; from the app needs the chat unlock |
 
 ### Names and pictures
 

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Hermes's questions can be answered with a tap**: options (or several), your own words, or skip.
+  In a Beacon chat they appear under the question; with **Send its owner what Hermes waits on** (the
+  renamed command-approvals switch) questions from the agent's other conversations are listed under
+  Requests and notify. Agents with chat on get a new plugin (1.9.0).
+
 ## [0.47.0] — 2026-11-29
 
 The commands your agent's Hermes holds can be answered from your phone.
@@ -1344,6 +1351,13 @@ minor bump. See [README.md](README.md#limitations) for current limitations
 and [ROADMAP.md](ROADMAP.md) for what's planned.
 
 ## [Unreleased]
+
+### Added
+
+- **Hermes's questions can be answered with a tap**: options (or several), your own words, or skip.
+  In a Beacon chat they appear under the question; with **Send its owner what Hermes waits on** (the
+  renamed command-approvals switch) questions from the agent's other conversations are listed under
+  Requests and notify. Agents with chat on get a new plugin (1.9.0).
 
 ## [0.19.0] — 2026-10-24
 

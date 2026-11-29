@@ -320,7 +320,7 @@ struct ChatSettingsSection: View {
                 Toggle("Offer its command-line and desktop conversations", isOn: $local)
                 TextField("Owner's ids elsewhere, e.g. telegram:123", text: $ids)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Toggle("Send its owner the commands Hermes holds", isOn: $approvals)
+                Toggle("Send its owner what Hermes waits on", isOn: $approvals)
             }
             if let saved, saved != now {
                 Button("Save with \(Biometry.name)", action: save).disabled(working)
@@ -332,7 +332,7 @@ struct ChatSettingsSection: View {
             if chat && agent.owner == nil {
                 Text("This agent has no owner, so nobody can chat with it yet.")
             } else if chat && approvals {
-                Text("Commands from any of its conversations, other people's too, reach the owner, who can approve once or deny.")
+                Text("Held commands and questions from any of its conversations, other people's too, reach the owner, who can answer them.")
             } else if chat && local {
                 Text("Command-line conversations are whoever used the host's shell: leave this off where that is not the owner.")
             } else {

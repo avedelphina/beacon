@@ -11,6 +11,8 @@ struct RequestsSplitView: View {
     @State private var requests: [WorkflowRequest] = []
     @State private var approvals: [HermesApproval] = []
     @State private var approval: HermesApproval?
+    @State private var questions: [HermesQuestion] = []
+    @State private var question: HermesQuestion?
     @State private var selected: WorkflowRequest.ID?
     @State private var problem: String?
 
@@ -19,6 +21,13 @@ struct RequestsSplitView: View {
             List(selection: $selected) {
                 if let problem {
                     Text(problem).foregroundStyle(.red)
+                }
+                if !questions.isEmpty {
+                    Section("Questions") {
+                        ForEach(questions) { asked in
+                            Button { question = asked } label: { QuestionRow(question: asked) }.tint(.primary)
+                        }
+                    }
                 }
                 if !approvals.isEmpty {
                     Section("Commands") {
@@ -36,7 +45,7 @@ struct RequestsSplitView: View {
                 }
             }
             .overlay {
-                if requests.isEmpty && approvals.isEmpty && problem == nil {
+                if requests.isEmpty && approvals.isEmpty && questions.isEmpty && problem == nil {
                     ContentUnavailableView("Nothing waiting", systemImage: "checkmark.circle",
                                            description: Text("Requests that agents send you appear here."))
                 }
@@ -62,8 +71,9 @@ struct RequestsSplitView: View {
         }
         .sheet(isPresented: $settings) { SettingsView(asSheet: true) }
         .sheet(item: $approval) { ApprovalSheet(approval: $0) }
+        .sheet(item: $question) { QuestionSheet(question: $0) }
         .task { await load() }
-        // A held command waits minutes, so look often while this screen is up.
+        // A held command or question waits minutes, so look often while this screen is up.
         .task(id: phase) {
             while phase == .active && !Task.isCancelled {
                 await loadApprovals()
@@ -75,6 +85,12 @@ struct RequestsSplitView: View {
             await loadApprovals()
             approval = approvals.first { $0.id == id }
             session.openApproval = nil
+        }
+        .task(id: session.openQuestion) {
+            guard let id = session.openQuestion else { return }
+            await loadApprovals()
+            question = questions.first { $0.id == id }
+            session.openQuestion = nil
         }
         .onChange(of: phase) { if phase == .active { Task { await load() } } }
         .onChange(of: session.refreshes) { Task { await load() } }
@@ -89,9 +105,9 @@ struct RequestsSplitView: View {
 
     private func loadApprovals() async {
         // An older Beacon has none (404).
-        guard let client = session.client, session.loggedIn,
-              let now: [HermesApproval] = try? await client.get("/api/hermes-approvals") else { return }
-        approvals = now
+        guard let client = session.client, session.loggedIn else { return }
+        if let now: [HermesApproval] = try? await client.get("/api/hermes-approvals") { approvals = now }
+        if let now: [HermesQuestion] = try? await client.get("/api/hermes-questions") { questions = now }
     }
 
     private func load() async {

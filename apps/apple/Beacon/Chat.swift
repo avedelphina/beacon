@@ -122,7 +122,7 @@ nonisolated struct SessionsTarget: Hashable, Sendable { let agent: String }
 nonisolated struct SessionTarget: Hashable, Sendable { let agent: String; let session: ChatSession }
 
 /// Face ID, then Beacon opens chat for this device.
-private func unlockChat(_ client: Client) async throws {
+func unlockChat(_ client: Client) async throws {
     guard let key = DeviceKey.load() else {
         throw APIError.unreadable("This device has no signing key any more. Log out and log in again.")
     }
@@ -293,6 +293,7 @@ struct ChatThreadView: View {
     @State private var sending = false
     @State private var locked = false
     @State private var problem: String?
+    @State private var questions: [HermesQuestion] = []
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -372,6 +373,7 @@ struct ChatThreadView: View {
         .sheet(item: $carding) { message in MakeCardSheet(agent: target.agent, message: message.text) }
         // Asks again and again while this conversation is in front; leaving it or the app ends that.
         .task(id: poll) { await follow() }
+        .task(id: poll) { await followQuestions() }
         .onDisappear { ChatFiles.clear() }  // what was fetched to look at
         .privacyBlank(phase != .active)
     }
@@ -381,6 +383,14 @@ struct ChatThreadView: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // Hermes's question is a message above; these are its answers. Typing answers it too.
+            if let question = HermesQuestion.waiting(in: threadID ?? target.thread, questions) {
+                ScrollView {
+                    QuestionChoices(question: question, ownWords: false) { questions.removeAll { $0.id == question.id } }
+                        .id(question.id)
+                }
+                .frame(maxHeight: 260).fixedSize(horizontal: false, vertical: true)
+            }
             if Chat.awaitsApproval(messages) {
                 HStack {
                     Button("Approve the command") { send("/approve") }.buttonStyle(.borderedProminent)
@@ -460,6 +470,16 @@ struct ChatThreadView: View {
                 problem = error.localizedDescription
                 try? await Task.sleep(for: .seconds(5))
             }
+        }
+    }
+
+    private func followQuestions() async {
+        while phase == .active && !locked && !Task.isCancelled {
+            // An older Beacon has none (404).
+            if let client = session.client, let now: [HermesQuestion] = try? await client.get("/api/hermes-questions") {
+                questions = now
+            }
+            try? await Task.sleep(for: .seconds(3))
         }
     }
 
