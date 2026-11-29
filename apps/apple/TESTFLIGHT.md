@@ -6,7 +6,10 @@
 
 1. Identifiers: add an App ID with your bundle id. Turn on **Push Notifications**
    and **Time Sensitive Notifications**. Xcode's automatic signing can create the
-   ID, but it does not add these.
+   ID, but it does not add these. Also **Communication Notifications** and **App
+   Groups** with the group `group.<bundle id>`; the notification extension is a
+   second App ID, `<bundle id>.notifications`, in the same group. Building with
+   `-allowProvisioningUpdates` normally registers these three.
 2. Keys: add a key with **Apple Push Notifications service**. The `.p8` file can
    be downloaded once. Note the key id and your team id.
 
@@ -99,6 +102,9 @@ None of this can be checked in the simulator or in CI.
       offered, preview and share it; an HTML file can only be shared.
 - [ ] Long-press a message to make a card; tap a "#12" an agent wrote; a waiting request shows above its
       chat and approving there works; Discuss on a card opens a chat with only its number.
+- [ ] An agent with a name and picture shows both on its chat notification. With **Show message text**
+      on, the start of the message is there when unlocked; locked, with Show Previews "When Unlocked",
+      only the name and "New message". With it off, "Sent you a message". A tap opens the conversation.
 - [ ] "@" offers your agents; the one named answers under its name and knows what was said; the first
       agent, asked next, knows what the other said.
 - [ ] Chats: opening the tab asks for Face ID once; a message to a stopped agent shows "waiting for the

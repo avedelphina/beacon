@@ -1716,6 +1716,19 @@ your own (imported on that device, at most 30 s; Beacon never sees it)
 (`PUT /api/app/devices/self/sounds`; Beacon names the tone in each push). Web
 Push has no choice of sound.
 
+### Message text in chat notifications
+
+A chat notification says who wrote, not what. A phone may ask for the words:
+**Settings, Show message text** in the app, off by default. The app then makes a
+key for that phone and gives it to Beacon
+(`PUT /api/app/devices/self/preview`), and each chat notification to it carries
+the first 200 characters, AES-256-GCM encrypted, which the app's notification
+extension opens on the phone. Apple carries them but cannot read them. Whether a
+locked screen shows them is iOS's setting (Settings, Notifications, Show
+Previews). A streamed answer is waited for until it stops growing, at most 45
+seconds. Requests and other notices never carry text, and Web Push does not
+either.
+
 ### Native app login
 
 The iOS and iPadOS app lives in [`apps/apple/`](apps/apple)

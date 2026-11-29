@@ -36,7 +36,11 @@
       "alert": {
         "title": "alpha sent you a message"
       },
-      "sound": "default"
+      "category": "CHAT",
+      "interruption-level": "active",
+      "mutable-content": 1,
+      "sound": "default",
+      "thread-id": "chat-5"
     },
     "beacon": {
       "agent": "alpha",

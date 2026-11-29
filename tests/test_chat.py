@@ -191,7 +191,8 @@ def test_one_notice_until_read_and_never_the_words(chatting):
     assert args[0] == {TOM} and args[1] == "tombot sent you a message" and "secret" not in str(chatting.told)
     assert kwargs["email"] is False and kwargs["about"]["agent"] == "tombot"
     assert apns.payload(args[1], about=kwargs["about"])["beacon"]["thread"] == kwargs["about"]["thread"]
-    assert "category" not in apns.payload(args[1], about=kwargs["about"])["aps"]
+    aps = apns.payload(args[1], about=kwargs["about"])["aps"]
+    assert aps["category"] == "CHAT" and aps["mutable-content"] == 1  # no actions: the app's extension reads it
 
 
 def test_turning_chat_on_takes_a_person(chatting):

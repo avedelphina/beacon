@@ -8,5 +8,13 @@
 	<!-- CL4/CL5 and urgent requests break through Focus (backend/apns.py). -->
 	<key>com.apple.developer.usernotifications.time-sensitive</key>
 	<true/>
+	<!-- Chat notifications carry the agent's name and picture, like a message. -->
+	<key>com.apple.developer.usernotifications.communication</key>
+	<true/>
+	<!-- Shared with the notification extension (Shared/Shared.swift). -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.$(BEACON_BUNDLE_ID)</string>
+	</array>
 </dict>
 </plist>

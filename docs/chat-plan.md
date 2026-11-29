@@ -96,7 +96,8 @@ plugin interface is the same on all. The session calls are not:
   `/deny`. Beacon and the plugin both refuse the rest.
 - **An agent reaches only its own owner.** The `owner` peer resolves to the
   caller's owner; there is no way to name another person.
-- **Notifications** say "alpha sent you a message", never its words.
+- **Notifications** say "alpha sent you a message", not its words, unless that phone asked for previews:
+  then the start of the message travels encrypted for it (`backend/apns.py`).
 
 ## 4. Beacon
 

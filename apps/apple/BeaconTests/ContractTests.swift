@@ -222,6 +222,28 @@ struct FleetDecodingTests {
         #expect(small.size == CGSize(width: 256, height: 256))
     }
 
+    @Test func aPreviewBeaconSealedOpensOnlyWithThisPhonesKeyAndConversation() throws {
+        let v = try JSONSerialization.jsonObject(with: contract("preview-v1.json")) as! [String: Any]
+        let key = try #require(Data(base64Encoded: v["key"] as! String))
+        func notice(thread: Int) throws -> ChatNotice {
+            try #require(ChatNotice(["beacon": ["agent": "alpha", "from": "beta", "thread": thread, "preview": v["sealed"]!]]))
+        }
+        let thread = v["thread"] as! Int
+        #expect(try notice(thread: thread).preview(key) == v["text"] as? String)
+        #expect(try notice(thread: thread).writer == "beta")
+        #expect(try notice(thread: thread + 1).preview(key) == nil)
+        #expect(try notice(thread: thread).preview(Data(repeating: 0, count: 32)) == nil)
+        #expect(try notice(thread: thread).preview(nil) == nil)
+        #expect(ChatNotice(["beacon": ["workflow": 1]]) == nil)
+    }
+
+    @Test func theExtensionFindsAnAgentsName() {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        Shared.saveNames(["alpha": "Aster"], in: folder)
+        #expect(Shared.name("alpha", in: folder) == "Aster" && Shared.name("beta", in: folder) == nil)
+    }
+
     @Test func agentsAreFoundByNameHostOrTag() throws {
         let agents = try decode([Agent].self, "agents.json")
         #expect(AgentsView.matching(agents, "FAMILY").count == 1 && AgentsView.matching(agents, "h1").count == 1)

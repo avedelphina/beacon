@@ -6,6 +6,10 @@
 
 - **Agents' names and pictures**: set by the agent (`BEACON_PROFILE_NAME`, `BEACON_PROFILE_AVATAR`) or by
   its owner or an operator, shown in the web page and the app beside the id.
+- **Message text in chat notifications**, off until a phone asks (Settings in the app): the start of the
+  message, encrypted for that phone, so Apple cannot read it. iOS's "Show Previews" setting decides
+  whether a locked screen shows it. A streamed answer is waited for, at most 45 seconds.
+- Chat notifications show the agent's name and picture, grouped by conversation.
 
 ## [0.45.0] — 2026-11-29
 

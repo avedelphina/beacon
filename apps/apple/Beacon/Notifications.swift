@@ -1,18 +1,22 @@
+import CryptoKit
 import UIKit
 import UserNotifications
 
-/// Notifications from Beacon through APNs (backend/apns.py). A notification holds only the subject;
-/// for a workflow request it also carries the request's ids and a category, which decides the actions:
+/// Notifications from Beacon through APNs (backend/apns.py). A notification holds only the subject
+/// (and, for chat on a phone that asked, a sealed start of the message, which the notification
+/// extension opens); for a workflow request it also carries the request's ids and a category, which decides the actions:
 ///
 /// - `WF_APPROVE` (approval or review, CL3 and below): Approve and Reject right on the notification.
 ///   They need the phone unlocked, then run in the background without opening the app.
 /// - `WF_HUMAN` (CL4/CL5): only "Review…", which opens the app: Face ID cannot be asked for from a
 ///   notification action, and Beacon refuses those answers without its signature anyway.
 /// - `WF_OPEN` (decision, question, handoff): an answer needs a choice or words, so it opens the app.
+/// - `CHAT`: no actions. With iOS's "Show Previews: When Unlocked" a locked screen still names who
+///   wrote, and says "New message" instead of the words.
 ///
 /// The names must be the ones Beacon sends; apps/contract/apns.json pins them for the tests.
 nonisolated enum Notices {
-    static let approveCategory = "WF_APPROVE", humanCategory = "WF_HUMAN", openCategory = "WF_OPEN"
+    static let approveCategory = "WF_APPROVE", humanCategory = "WF_HUMAN", openCategory = "WF_OPEN", chatCategory = "CHAT"
     static let approveAction = "APPROVE", rejectAction = "REJECT", openAction = "OPEN"
 
     static func categories() -> Set<UNNotificationCategory> {
@@ -27,6 +31,8 @@ nonisolated enum Notices {
             UNNotificationCategory(identifier: approveCategory, actions: [approve, reject, open], intentIdentifiers: []),
             UNNotificationCategory(identifier: humanCategory, actions: [review], intentIdentifiers: []),
             UNNotificationCategory(identifier: openCategory, actions: [open], intentIdentifiers: []),
+            UNNotificationCategory(identifier: chatCategory, actions: [], intentIdentifiers: [],
+                                   hiddenPreviewsBodyPlaceholder: "New message", options: [.hiddenPreviewsShowTitle]),
         ]
     }
 
@@ -156,6 +162,28 @@ extension Session {
             pushProblem = error.localizedDescription
         }
         try? await sendSounds()  // this registration may be a new device to Beacon; an older one answers 404
+        if PreviewKey.load() != nil { try? await sendPreviewKey() }
+    }
+
+    /// Message text in chat notifications, on or off: this phone's key to Beacon, or none.
+    func setPreviews(_ on: Bool) async throws {
+        if on {
+            let key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+            guard PreviewKey.save(key) else { throw APIError.unreadable("The Keychain would not keep the key.") }
+            do { try await sendPreviewKey() } catch {
+                PreviewKey.forget()
+                throw error
+            }
+        } else {
+            PreviewKey.forget()  // first: without the key nothing is shown, whatever Beacon does
+            try await sendPreviewKey()
+        }
+    }
+
+    private func sendPreviewKey() async throws {
+        guard let client, loggedIn else { return }
+        let _: Empty = try await client.send("PUT", "/api/app/devices/self/preview",
+                                             json: ["key": PreviewKey.load()?.base64EncodedString()])
     }
 
     /// Approve or Reject from the notification. What is approved is the request's plan as Beacon has

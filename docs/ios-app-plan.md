@@ -176,7 +176,8 @@ changing the format breaks a test.
 New module `backend/apns.py`, next to `push.py`, same rules:
 
 - **Only the subject**, never an agent's words (same lock-screen reasoning as
-  `push.py`).
+  `push.py`). Since then one exception, for chat only: a phone may ask for the
+  start of a message, sealed for it (see `apns.py`).
 - Token auth: ES256 JWT (`pyjwt`, already installed) with key id + team id,
   cached and renewed every 40 min (Apple refuses renewals more often than 20 min
   and tokens older than 60 min).
