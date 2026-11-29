@@ -16,7 +16,7 @@ import httpx
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.base import BasePlatformAdapter, MessageEvent, MessageType, SendResult
 
-from . import activity, sessions
+from . import activity, files, sessions
 
 try:  # how a profile's secrets are read where one gateway serves several
     from agent.secret_scope import get_secret as _secret
@@ -26,7 +26,7 @@ except ImportError:
     def _secret(name, default=""):
         return _environ.get(name, default)
 
-PLUGIN_VERSION = "1.3.0"
+PLUGIN_VERSION = "1.4.0"
 OWNER = "owner"              # the only user there is; also the home channel's name
 HOME = "home"                # Beacon's name for the conversation scheduled results go to
 MAX_LENGTH = 32000           # Beacon keeps 32 KB
@@ -178,8 +178,17 @@ class BeaconChatAdapter(BasePlatformAdapter):
             mid = f"beacon-{message['id']}"
             source = self._owner_source(chat, mid)
             ACTIVITY.close(chat)
-            await self.handle_message(MessageEvent(text=compose(message), message_type=MessageType.TEXT,
-                                                   source=source, message_id=mid))
+            kind, attached = MessageType.TEXT, {}
+            if message.get("file"):  # fetched first: if that fails, the message is offered again
+                async with _client(60) as client:
+                    response = await client.get(f"{_setting('BEACON_CHAT_URL')}/file/{message['id']}")
+                    response.raise_for_status()
+                mime = message["file"].get("mime") or "application/octet-stream"
+                path = await files.keep(response.content, message["file"]["name"])
+                kind = MessageType.PHOTO if mime.startswith("image/") else MessageType.DOCUMENT
+                attached = {"media_urls": [path], "media_types": [mime]}
+            await self.handle_message(MessageEvent(text=compose(message), message_type=kind,
+                                                   source=source, message_id=mid, **attached))
             self._handled[message["id"]] = time.time()
             for old in [k for k, at in self._handled.items() if at < time.time() - 86400]:
                 del self._handled[old]
@@ -195,17 +204,23 @@ class BeaconChatAdapter(BasePlatformAdapter):
         answer, never an end to chat."""
         reply = {"type": "answer", "request": request["id"]}
         try:
-            store = sessions.backend(self, "agent:main:beacon:dm:owner")
+            # A file needs no session store, which is the part a Hermes update may break.
+            store = None if request["kind"] == "file" else sessions.backend(self, "agent:main:beacon:dm:owner")
             ids = owner_ids()
             if request["kind"] == "list":
                 reply["data"] = await sessions.listing(store, ids, home_chats())
             elif request["kind"] == "history":
                 reply["data"] = await sessions.read(store, ids, request["session"])
+            elif request["kind"] == "file":
+                data = await asyncio.to_thread(files.read, request["session"])
+                async with _client(60) as client:
+                    (await client.post(f"{_setting('BEACON_CHAT_URL')}/file/{request['id']}", content=data)).raise_for_status()
+                return
             elif request["kind"] == "copy":
                 reply["data"] = await sessions.copy(store, ids, request["session"], self._owner_source(request["chat"]))
             else:
                 reply["error"] = "this plugin does not know that request: update it"
-        except sessions.Unavailable as exc:
+        except (sessions.Unavailable, files.Refused) as exc:
             reply["error"] = str(exc)
         except Exception as exc:
             logger.warning("beacon-chat: %s of another conversation failed: %s", request.get("kind"), exc)
@@ -229,6 +244,32 @@ class BeaconChatAdapter(BasePlatformAdapter):
         except httpx.HTTPError as exc:
             return SendResult(success=False, error=f"Beacon: {exc}")
         return SendResult(success=True, message_id=message_id)
+
+    async def _offer(self, chat_id: str, file_path: str, caption: str | None, name: str | None = None) -> SendResult:
+        chat = HOME if chat_id == OWNER else chat_id
+        try:
+            offered = await asyncio.to_thread(files.offer, file_path, name)
+            remote_id = uuid.uuid4().hex
+            await _post({"type": "message", "kind": "file", "chat": chat, "text": offered["name"],
+                         "offer": offered["offer"], "size": offered["size"], "remote_id": remote_id})
+        except (files.Refused, OSError, httpx.HTTPError) as exc:
+            return SendResult(success=False, error=f"Beacon: {exc}")
+        if caption:
+            await self.send(chat_id, caption)
+        return SendResult(success=True, message_id=remote_id)
+
+    async def send_document(self, chat_id: str, file_path: str, caption=None, file_name=None, reply_to=None,
+                            metadata=None, **_) -> SendResult:
+        return await self._offer(chat_id, file_path, caption, file_name)
+
+    async def send_image_file(self, chat_id: str, image_path: str, caption=None, reply_to=None, metadata=None, **_) -> SendResult:
+        return await self._offer(chat_id, image_path, caption)
+
+    async def send_video(self, chat_id: str, video_path: str, caption=None, reply_to=None, metadata=None, **_) -> SendResult:
+        return await self._offer(chat_id, video_path, caption)
+
+    async def send_voice(self, chat_id: str, audio_path: str, caption=None, reply_to=None, metadata=None, **_) -> SendResult:
+        return await self._offer(chat_id, audio_path, caption)
 
     async def get_chat_info(self, chat_id: str) -> dict:
         return {"name": "Owner", "type": "dm"}

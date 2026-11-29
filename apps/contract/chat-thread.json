@@ -2,6 +2,7 @@
   "messages": [
     {
       "created_at": 1795000000.0,
+      "file": null,
       "final": true,
       "id": 1,
       "kind": "text",
@@ -13,6 +14,7 @@
     },
     {
       "created_at": 1795000000.0,
+      "file": null,
       "final": true,
       "id": 2,
       "kind": "text",

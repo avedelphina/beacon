@@ -19,4 +19,6 @@ GENERATE_INFOPLIST_FILE = YES
 CURRENT_PROJECT_VERSION = 3
 MARKETING_VERSION = 0.3.0
 
+INFOPLIST_KEY_NSCameraUsageDescription = To take a photo and send it to your agent in a chat.
+
 #include? "Local.xcconfig"

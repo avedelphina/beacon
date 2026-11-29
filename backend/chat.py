@@ -12,12 +12,14 @@ only up to CL3, and must not be enough to command an agent that has a terminal.
 
 import asyncio
 import json
+import mimetypes
 import re
 import time
 import uuid
 from typing import Literal
+from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from . import auth, members, mesh, notify, opstore, store
@@ -26,6 +28,8 @@ KEEP_SECONDS = 30 * 24 * 3600
 GRANT_SECONDS = 15 * 60      # from the last use
 MAX_BODY = 32 * 1024
 MAX_ANSWER = 512 * 1024      # a list of conversations, or the end of one
+MAX_FILE = 10 * 1024 * 1024
+FILE_SECONDS = 60            # how long the owner waits for the agent to send a file
 POLL_SECONDS = 25            # how long a long poll waits; below usual proxy timeouts
 POLL_STEP = 1.0
 MAX_AGENT_MESSAGES_PER_HOUR = 300
@@ -62,6 +66,97 @@ def _agent_for(email: str, agent_id: str):
     return agent
 
 
+# --- files ----------------------------------------------------------------------
+# The owner's files wait on disk until the agent has taken them, and no longer. An agent's files stay
+# on its host: Beacon keeps their name and size, and passes the bytes through when the owner asks.
+
+def _files_dir():
+    return opstore.STATE_DIR / "chat-files"
+
+
+def clean_name(name: str) -> str:
+    """A file's name as text and as a name: no path, no control characters, not too long."""
+    name = "".join(c for c in (name or "").replace("\\", "/").rsplit("/", 1)[-1] if c.isprintable()).strip(" .")
+    if len(name) > 120:
+        stem, dot, ext = name.rpartition(".")
+        name = (stem[:120 - len(ext) - 1] + dot + ext) if dot and len(ext) < 20 else name[:120]
+    return name or "file"
+
+
+def file_info(name: str, size: int) -> dict:
+    name = clean_name(name)
+    return {"name": name, "size": int(size), "mime": mimetypes.guess_type(name)[0] or "application/octet-stream"}
+
+
+def sweep_files() -> None:
+    """Delete every kept file whose message no longer waits for the agent: taken, taken back, expired
+    or gone."""
+    folder = _files_dir()
+    if not folder.is_dir():
+        return
+    with opstore.connect() as db:
+        keep = {str(r["id"]) for r in db.execute(
+            "SELECT id FROM chat_messages WHERE sender = 'owner' AND state = 'queued' AND file IS NOT NULL")}
+    for path in folder.iterdir():
+        if path.name not in keep:
+            path.unlink(missing_ok=True)
+
+
+def send_file(email: str, agent_id: str, thread_id: int | None, name: str, text: str, data: bytes) -> dict:
+    agent = _agent_for(email, agent_id)
+    text = text.strip()
+    if text:
+        text = check_text(text)
+        if text.startswith("/"):
+            raise ChatError(400, "a command takes no file")
+    if not data:
+        raise ChatError(400, "the file is empty")
+    info = file_info(name, len(data))
+    with opstore.connect() as db:
+        if thread_id is None:
+            thread_id = _thread(db, agent.id, email, " ".join((text or info["name"]).split())[:60], "app")
+        elif _own_thread(db, email, thread_id)["agent"] != agent.id:
+            raise ChatError(400, "that conversation is with another agent")
+        message_id = _message(db, thread_id, "owner", text, "queued", expires_at=time.time() + _wait_seconds(agent),
+                              kind="file", file=info)
+        folder = _files_dir()
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path = folder / str(message_id)
+        path.touch(mode=0o600)
+        path.write_bytes(data)
+        return _thread_view(db, db.execute("SELECT * FROM chat_threads WHERE id = ?", (thread_id,)).fetchone())
+
+
+def waiting_file(agent, message_id: int) -> bytes:
+    """The owner's file for the agent that has to take it."""
+    if not any(m["id"] == message_id and m.get("file") for m in waiting(agent)):
+        raise ChatError(404, "no such file waiting")
+    try:
+        return (_files_dir() / str(message_id)).read_bytes()
+    except OSError:
+        raise ChatError(404, "no such file waiting")
+
+
+async def fetch_file(email: str, message_id: int) -> tuple[bytes, dict]:
+    """An agent's file, asked of the agent now."""
+    def find():
+        with opstore.connect() as db:
+            row = db.execute("SELECT thread_id, file FROM chat_messages WHERE id = ? AND sender = 'agent' AND kind = 'file'",
+                             (message_id,)).fetchone()
+            if row is None:
+                raise ChatError(404, "no such file")
+            thread = _own_thread(db, email, row["thread_id"])
+            return _agent_for(email, thread["agent"]), json.loads(row["file"])
+
+    agent, info = await asyncio.to_thread(find)
+    if info["size"] > MAX_FILE:
+        raise ChatError(413, f"the file is larger than {MAX_FILE // 1024 // 1024} MB")
+    answer = await ask(agent, "file", info["offer"], timeout=FILE_SECONDS)
+    if not isinstance(answer.get("bytes"), bytes):
+        raise ChatError(502, "the agent did not send the file")
+    return answer["bytes"], info
+
+
 def purge(now: float | None = None) -> None:
     """Expire what waited too long and forget what is old. Beacon has no timer: every chat request
     and every agent's pull runs this."""
@@ -73,6 +168,7 @@ def purge(now: float | None = None) -> None:
         db.execute("DELETE FROM chat_threads WHERE updated_at < ? AND NOT EXISTS"
                    " (SELECT 1 FROM chat_messages m WHERE m.thread_id = chat_threads.id)", (now - KEEP_SECONDS,))
         db.execute("DELETE FROM chat_grants WHERE expires_at < ?", (now,))
+    sweep_files()
 
 
 def _rev(db) -> int:
@@ -89,29 +185,45 @@ def _thread(db, agent: str, owner: str, title: str, origin: str) -> int:
 
 
 def _message(db, thread_id: int, sender: str, body: str, state: str, remote_id: str | None = None,
-             reply_to: int | None = None, expires_at: float | None = None, final: bool = True, kind: str = "text") -> int:
+             reply_to: int | None = None, expires_at: float | None = None, final: bool = True, kind: str = "text",
+             file: dict | None = None) -> int:
     now = time.time()
     db.execute("UPDATE chat_threads SET updated_at = ? WHERE id = ?", (now, thread_id))
     return db.execute(
         "INSERT INTO chat_messages (thread_id, sender, body, state, remote_id, reply_to, created_at, expires_at,"
-        " final, kind, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (thread_id, sender, body, state, remote_id, reply_to, now, expires_at, int(final), kind, _rev(db))).lastrowid
+        " final, kind, file, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (thread_id, sender, body, state, remote_id, reply_to, now, expires_at, int(final), kind,
+         json.dumps(file) if file else None, _rev(db))).lastrowid
+
+
+def _file_view(row) -> dict | None:
+    if not row["file"]:
+        return None
+    return {k: v for k, v in json.loads(row["file"]).items() if k != "offer"}
 
 
 def _view(row) -> dict:
     return {"id": row["id"], "sender": row["sender"], "text": row["body"], "state": row["state"],
             "reply_to": row["reply_to"], "created_at": row["created_at"], "final": bool(row["final"]), "rev": row["rev"],
-            "kind": row["kind"]}
+            "kind": row["kind"], "file": _file_view(row)}
+
+
+def _preview(last) -> str:
+    if last is None:
+        return ""
+    if last["kind"] == "file" and last["file"]:
+        return f"File: {json.loads(last['file'])['name']}"[:200]
+    return last["body"][:200]
 
 
 def _thread_view(db, row) -> dict:
     # What the agent did on the way is not something said: neither unread nor the preview.
     unread = db.execute("SELECT COUNT(*) FROM chat_messages WHERE thread_id = ? AND sender = 'agent'"
-                        " AND kind = 'text' AND created_at > ?", (row["id"], row["read_at"])).fetchone()[0]
-    last = db.execute("SELECT body FROM chat_messages WHERE thread_id = ? AND kind = 'text' ORDER BY id DESC LIMIT 1",
-                      (row["id"],)).fetchone()
+                        " AND kind != 'activity' AND created_at > ?", (row["id"], row["read_at"])).fetchone()[0]
+    last = db.execute("SELECT body, kind, file FROM chat_messages WHERE thread_id = ? AND kind != 'activity'"
+                      " ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
     return {"id": row["id"], "agent": row["agent"], "title": row["title"], "origin": row["origin"],
-            "updated_at": row["updated_at"], "unread": unread, "last": last["body"][:200] if last else ""}
+            "updated_at": row["updated_at"], "unread": unread, "last": _preview(last)}
 
 
 def _own_thread(db, email: str, thread_id: int):
@@ -208,6 +320,7 @@ def cancel(email: str, message_id: int) -> None:
                              (_rev(db), message_id)).rowcount
     if not changed:
         raise ChatError(409, "the agent already has this message")
+    sweep_files()
 
 
 def delete_thread(email: str, thread_id: int) -> None:
@@ -215,6 +328,7 @@ def delete_thread(email: str, thread_id: int) -> None:
         _own_thread(db, email, thread_id)
         db.execute("DELETE FROM chat_messages WHERE thread_id = ?", (thread_id,))
         db.execute("DELETE FROM chat_threads WHERE id = ?", (thread_id,))
+    sweep_files()
 
 
 # --- the agent's side -----------------------------------------------------------
@@ -231,13 +345,14 @@ def waiting(agent) -> list[dict]:
         return []
     with opstore.connect() as db:
         rows = db.execute(
-            "SELECT m.id, m.body, m.created_at, m.reply_to, t.id AS thread_id, t.origin, r.body AS quoted"
+            "SELECT m.id, m.body, m.file, m.created_at, m.reply_to, t.id AS thread_id, t.origin, r.body AS quoted"
             " FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id"
             " LEFT JOIN chat_messages r ON r.id = m.reply_to"
             " WHERE t.agent = ? AND t.owner = ? AND m.sender = 'owner' AND m.state = 'queued' ORDER BY m.id",
             (agent.id, agent.owner.casefold())).fetchall()
     return [{"id": r["id"], "chat": HOME if r["origin"] == HOME else f"t{r['thread_id']}", "text": r["body"],
-             "written_at": r["created_at"], "quoted": r["quoted"][:1000] if r["quoted"] else None} for r in rows]
+             "written_at": r["created_at"], "quoted": r["quoted"][:1000] if r["quoted"] else None,
+             "file": json.loads(r["file"]) if r["file"] else None} for r in rows]
 
 
 def seen(agent_id: str, plugin: str | None, hermes: str | None) -> None:
@@ -252,6 +367,7 @@ def receipt(agent, ids: list[int]) -> None:
         for message_id in ids:
             db.execute("UPDATE chat_messages SET state = 'delivered', rev = ? WHERE id = ? AND state = 'queued'"
                        " AND thread_id IN (SELECT id FROM chat_threads WHERE agent = ?)", (_rev(db), message_id, agent.id))
+    sweep_files()
 
 
 def _agent_thread(db, agent, chat: str):
@@ -271,7 +387,8 @@ def _agent_thread(db, agent, chat: str):
     return row
 
 
-def agent_says(agent, chat: str, text: str, remote_id: str, final: bool, kind: str = "text") -> tuple[int, str] | None:
+def agent_says(agent, chat: str, text: str, remote_id: str, final: bool, kind: str = "text",
+               file: dict | None = None) -> tuple[int, str] | None:
     """Store a new message from the agent; (thread, owner) when the owner should be told."""
     text = text[:MAX_BODY]
     with opstore.connect() as db:
@@ -284,9 +401,9 @@ def agent_says(agent, chat: str, text: str, remote_id: str, final: bool, kind: s
         if db.execute("SELECT 1 FROM chat_messages WHERE thread_id = ? AND remote_id = ?",
                       (thread["id"], remote_id)).fetchone():
             return None  # sent again after a lost answer
-        _message(db, thread["id"], "agent", text, "delivered", remote_id=remote_id, final=final, kind=kind)
+        _message(db, thread["id"], "agent", text, "delivered", remote_id=remote_id, final=final, kind=kind, file=file)
         # Once per thread until the owner reads it, and not while they are looking at it; never for activity.
-        if kind != "text" or thread["notified"] or time.time() - thread["read_at"] < READING_SECONDS:
+        if kind == "activity" or thread["notified"] or time.time() - thread["read_at"] < READING_SECONDS:
             return None
         db.execute("UPDATE chat_threads SET notified = 1 WHERE id = ?", (thread["id"],))
         return thread["id"], agent.owner.casefold()
@@ -333,7 +450,7 @@ SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 def pending_requests(agent) -> list[dict]:
     """Not yet handed to the agent; each is handed out once, and the owner retries if it is lost."""
     now = time.time()
-    for key in [k for k, r in _requests.items() if r["at"] < now - 2 * REQUEST_SECONDS]:
+    for key in [k for k, r in _requests.items() if r["at"] < now - 2 * FILE_SECONDS]:
         del _requests[key]
     out = []
     for key, request in _requests.items():
@@ -349,14 +466,14 @@ def answered(agent, request_id: str, data: dict | None, error: str) -> None:
         request["answer"] = {"data": data, "error": error}
 
 
-async def ask(agent, kind: str, session: str = "", chat: str = "") -> dict:
+async def ask(agent, kind: str, session: str = "", chat: str = "", timeout: float | None = None) -> dict:
     if session and not SESSION_ID_RE.fullmatch(session):
         raise ChatError(400, "not a conversation id")
     key = uuid.uuid4().hex
     _requests[key] = {"agent": agent.id, "owner": agent.owner.casefold(), "kind": kind, "session": session,
                       "chat": chat, "at": time.time(), "sent": False, "answer": None}
     try:
-        deadline = time.monotonic() + REQUEST_SECONDS
+        deadline = time.monotonic() + (timeout or REQUEST_SECONDS)
         while time.monotonic() < deadline:
             answer = _requests[key]["answer"]
             if answer is not None:
@@ -499,7 +616,9 @@ class AgentEvent(BaseModel):
     text: str = Field("", max_length=4 * MAX_BODY)
     remote_id: str = Field("", max_length=100)
     final: bool = True
-    kind: Literal["text", "activity"] = "text"
+    kind: Literal["text", "activity", "file"] = "text"
+    offer: str = Field("", max_length=64)   # a file: the plugin's id for it
+    size: int = Field(0, ge=0)
     ids: list[int] = Field(default_factory=list, max_length=200)
     request: str = Field("", max_length=40)
     data: dict | None = None
@@ -549,7 +668,13 @@ def agent_event(agent_id: str, event: AgentEvent, background: BackgroundTasks,
         if event.type == "edit":
             agent_edits(agent, event.remote_id, event.text, event.final)
         else:
-            tell = _answer(lambda: agent_says(agent, event.chat, event.text, event.remote_id, event.final, event.kind))
+            file = None
+            if event.kind == "file":
+                if not SESSION_ID_RE.fullmatch(event.offer):
+                    raise HTTPException(400, "a file needs its offer id")
+                file = file_info(event.text, event.size) | {"offer": event.offer}
+            tell = _answer(lambda: agent_says(agent, event.chat, file["name"] if file else event.text, event.remote_id,
+                                              event.final, event.kind, file))
             if tell:
                 background.add_task(notify.chat_message, agent.id, tell[1], tell[0])
     else:
@@ -584,3 +709,54 @@ async def other_conversation(agent_id: str, session_id: str, request: Request) -
 async def continue_conversation(agent_id: str, session_id: str, body: Continue, request: Request) -> dict:
     return await _about_sessions(request, agent_id,
                                  lambda email, agent: continue_session(email, agent, session_id, body.title))
+
+
+async def _body_up_to(request: Request, limit: int) -> bytes:
+    """The raw request body, refused as soon as it passes `limit`."""
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > limit:
+            raise HTTPException(413, f"larger than {limit // 1024 // 1024} MB")
+    return bytes(data)
+
+
+@router.post("/api/chat/files")
+async def upload_file(request: Request, agent: str, name: str, thread: int | None = None, text: str = "") -> dict:
+    """The owner sends a file: the body is the file. Without `thread` it starts a conversation."""
+    try:
+        email = await asyncio.to_thread(_person, request)
+        data = await _body_up_to(request, MAX_FILE)
+        return await asyncio.to_thread(send_file, email, agent, thread, name, text, data)
+    except ChatError as exc:
+        raise HTTPException(exc.status, exc.detail)
+
+
+@router.get("/api/chat/messages/{message_id}/file")
+async def download_file(message_id: int, request: Request) -> Response:
+    try:
+        email = await asyncio.to_thread(_person, request)
+        data, info = await fetch_file(email, message_id)
+    except ChatError as exc:
+        raise HTTPException(exc.status, exc.detail)
+    # Never rendered by a browser as a page of Beacon's: what an agent made is only ever saved.
+    return Response(data, media_type="application/octet-stream", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(info['name'])}",
+        "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/mesh/{agent_id}/chat/file/{message_id}")
+def agent_takes_file(agent_id: str, message_id: int, authorization: str | None = Header(None)) -> Response:
+    agent = _plugin_agent(agent_id, authorization)
+    return Response(_answer(lambda: waiting_file(agent, message_id)), media_type="application/octet-stream")
+
+
+@router.post("/mesh/{agent_id}/chat/file/{request_id}")
+async def agent_sends_file(agent_id: str, request_id: str, request: Request,
+                           authorization: str | None = Header(None)) -> dict:
+    agent = await asyncio.to_thread(_plugin_agent, agent_id, authorization)
+    asked = _requests.get(request_id)
+    if asked is None or asked["agent"] != agent.id or asked["kind"] != "file":
+        raise HTTPException(404, "nobody asked for a file")
+    answered(agent, request_id, {"bytes": await _body_up_to(request, MAX_FILE)}, "")
+    return {"ok": True}
