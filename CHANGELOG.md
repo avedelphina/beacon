@@ -14,6 +14,8 @@
   appear under its name. Only you can mention.
 - Choosing an option of a decision request shows the whole option before you confirm; a long one was
   squeezed into the confirm button, too small to read.
+- **Turn chat on from the app**: an agent's screen has the chat settings (operators, confirmed with
+  Face ID).
 - **Your own notification tone**: import a sound file of up to 30 seconds in the app's Settings.
 
 ### Changed

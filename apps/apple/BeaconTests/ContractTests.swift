@@ -571,3 +571,13 @@ struct OwnToneTests {
         #expect(!FileManager.default.fileExists(atPath: place.appending(path: "no.wav").path()))
     }
 }
+
+struct ChatSettingsTests {
+    @Test func settingsAreSentAndReadAsBeaconHasThem() throws {
+        let sent = String(decoding: try JSONEncoder().encode(ChatSettings(chat: true, chatLocal: false, chatIds: ["telegram:1"])), as: UTF8.self)
+        #expect(sent.contains("\"chat_local\":false") && sent.contains("\"chat_ids\":[\"telegram:1\"]") && sent.contains("\"confirm\":true"))
+        let saved = try Client.decoder.decode(ChatSaved.self, from: contract("chat-settings.json"))
+        #expect(saved.chat && !saved.chatLocal && saved.chatIds == ["telegram:1"])
+        #expect(ChatSettings.ids(from: " telegram:1, ,signal:a ") == ["telegram:1", "signal:a"])
+    }
+}

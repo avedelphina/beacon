@@ -840,6 +840,7 @@ only if `may_call(author, reader)` allows, else it is told something was withhel
 | Route | Who | |
 |---|---|---|
 | `POST /api/chat/files?agent=&name=&text=&thread=` | owner | the body is the file |
+| `PUT /api/agents/{id}/chat` | operator, CL4 | `{chat, chat_local, chat_ids, confirm}`: only the chat settings (the app's agent screen) |
 | `GET /api/chat/messages/{id}/file` | owner | fetch the agent's file now (always as a download) |
 | `GET /mesh/{agent}/chat/file/{message}`, `POST …/file/{request}` | the agent's pull token | take the owner's file; send one asked for |
 

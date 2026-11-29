@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import AliasChoices, BaseModel, Field, field_validator
+from pydantic import AliasChoices, BaseModel, Field, field_validator, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -1356,6 +1356,34 @@ def _access_fields(agent: Agent | None) -> tuple:
     return (sorted(agent.tags) if agent else [], sorted(reach.callers) if reach and reach.callers is not None else None,
             bool(reach and reach.board), agent.owner if agent else None, bool(agent and agent.member_logs),
             bool(reach and reach.chat), sorted(reach.chat_ids) if reach else [], bool(reach and reach.chat_local))
+
+
+class ChatSettings(BaseModel):
+    chat: bool
+    chat_local: bool = False
+    chat_ids: list[str] = []
+    confirm: bool = False
+
+
+@app.put("/api/agents/{id_}/chat")
+def set_chat(id_: str, body: ChatSettings, request: Request) -> dict:
+    """Only the chat settings of one agent, so that the app need not send back a whole record (and
+    drop what it does not know). Same gate as editing them in the agent form."""
+    _require_human_session(request, "set_agent_access")
+    agent = store.get_agent(id_)
+    if agent.reach is None:
+        raise HTTPException(400, f"{id_} is not in the mesh: it has nothing to chat through")
+    reach = agent.reach.model_dump() | body.model_dump(exclude={"confirm"})
+    try:
+        changed = Agent.model_validate(agent.model_dump() | {"reach": reach})
+    except ValidationError as exc:
+        raise HTTPException(422, "; ".join(e["msg"] for e in exc.errors()))
+    gate = _confirm_gate("set_agent_access", body.confirm,
+                         f"turn chat {'on' if body.chat else 'off'} for {id_}", target=id_)
+    if gate:
+        return gate
+    store.upsert_agent(changed)
+    return {"chat": changed.reach.chat, "chat_local": changed.reach.chat_local, "chat_ids": changed.reach.chat_ids}
 
 
 @app.put("/api/agents/{id_}")
