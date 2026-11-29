@@ -264,6 +264,7 @@ struct ChatThreadView: View {
     @State private var sending = false
     @State private var locked = false
     @State private var problem: String?
+    @FocusState private var typing: Bool
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -291,6 +292,11 @@ struct ChatThreadView: View {
                 .padding()
             }
             .defaultScrollAnchor(.bottom)
+            // The keyboard follows a drag down (also when the messages do not fill the screen), and a
+            // tap on the conversation puts it away.
+            .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.always)
+            .onTapGesture { typing = false }
             .onChange(of: messages) { scroll.scrollTo("end", anchor: .bottom) }
         }
         .safeAreaInset(edge: .bottom) { composer }
@@ -333,6 +339,7 @@ struct ChatThreadView: View {
                 TextField("Message \(target.agent)", text: $text, axis: .vertical)
                     .lineLimit(1...6)
                     .padding(.vertical, 6)
+                    .focused($typing)
                 Button("Send", systemImage: "arrow.up.circle.fill") { send(text) }
                     .labelStyle(.iconOnly).font(.title)
                     .keyboardShortcut(.return, modifiers: .command)
