@@ -447,3 +447,26 @@ struct MarkdownTests {
         #expect(cell.runs.allSatisfy { $0.link == nil })
     }
 }
+
+struct ActivityTests {
+    private func message(_ id: Int, _ text: String, kind: String? = nil, sender: String = "agent") throws -> ChatMessage {
+        var fields: [String: Any] = ["id": id, "sender": sender, "text": text, "state": "delivered", "created_at": 1.0,
+                                     "final": true, "rev": id]
+        fields["kind"] = kind
+        return try Client.decoder.decode(ChatMessage.self, from: JSONSerialization.data(withJSONObject: fields))
+    }
+
+    @Test func toolCallsAreOneRowAndAnOlderBeaconStillDecodes() throws {
+        #expect(try message(1, "terminal · ls", kind: "activity").isActivity)
+        #expect(try !message(2, "hello").isActivity)
+        #expect(ActivityRow.title("terminal · ls", working: false) == "terminal · ls")
+        #expect(ActivityRow.title("a\nb\nc", working: false) == "3 steps")
+        #expect(ActivityRow.title("a\nb", working: true) == "Working: b")
+    }
+
+    @Test func activityAfterAPromptDoesNotHideItsButtons() throws {
+        let prompt = try message(1, "Dangerous command requires approval. Reply `/approve`")
+        #expect(Chat.awaitsApproval([prompt, try message(2, "read_file", kind: "activity")]))
+        #expect(!Chat.awaitsApproval([prompt, try message(3, "/approve", sender: "owner")]))
+    }
+}

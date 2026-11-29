@@ -16,7 +16,7 @@ import httpx
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.base import BasePlatformAdapter, MessageEvent, MessageType, SendResult
 
-from . import sessions
+from . import activity, sessions
 
 try:  # how a profile's secrets are read where one gateway serves several
     from agent.secret_scope import get_secret as _secret
@@ -26,7 +26,7 @@ except ImportError:
     def _secret(name, default=""):
         return _environ.get(name, default)
 
-PLUGIN_VERSION = "1.1.0"
+PLUGIN_VERSION = "1.2.0"
 OWNER = "owner"              # the only user there is; also the home channel's name
 HOME = "home"                # Beacon's name for the conversation scheduled results go to
 MAX_LENGTH = 32000           # Beacon keeps 32 KB
@@ -79,6 +79,25 @@ def _client(timeout: float = 20) -> httpx.AsyncClient:
 async def _post(event: dict) -> None:
     async with _client() as client:
         (await client.post(_setting("BEACON_CHAT_URL"), json=event)).raise_for_status()
+
+
+def _post_now(event: dict) -> None:
+    """As _post, from a plain thread (activity.py)."""
+    with httpx.Client(timeout=10, headers={"Authorization": f"Bearer {_setting('BEACON_CHAT_TOKEN')}"}) as client:
+        client.post(_setting("BEACON_CHAT_URL"), json=event).raise_for_status()
+
+
+ACTIVITY = activity.Activity(_post_now)
+
+
+def _on_tool(tool_name: str = "", args=None, **_) -> None:
+    """Hermes's pre_tool_call hook. Returns nothing: it neither blocks nor changes a call."""
+    try:
+        chat = activity.current_chat()
+        if chat:
+            ACTIVITY.step(HOME if chat == OWNER else chat, activity.describe(tool_name, args))
+    except Exception as exc:
+        logger.debug("beacon-chat: tool call not reported: %s", exc)
 
 
 def compose(message: dict, now: float | None = None) -> str:
@@ -155,6 +174,7 @@ class BeaconChatAdapter(BasePlatformAdapter):
             chat = message["chat"]
             mid = f"beacon-{message['id']}"
             source = self._owner_source(chat, mid)
+            ACTIVITY.close(chat)
             await self.handle_message(MessageEvent(text=compose(message), message_type=MessageType.TEXT,
                                                    source=source, message_id=mid))
             self._handled[message["id"]] = time.time()
@@ -192,6 +212,7 @@ class BeaconChatAdapter(BasePlatformAdapter):
     async def send(self, chat_id: str, content: str, reply_to=None, metadata=None) -> SendResult:
         remote_id = uuid.uuid4().hex
         chat = HOME if chat_id == OWNER else chat_id
+        ACTIVITY.close(chat)  # the agent speaks: what it does next is a new entry
         try:
             await _post({"type": "message", "chat": chat, "text": content[:MAX_LENGTH], "remote_id": remote_id})
         except httpx.HTTPError as exc:
@@ -226,6 +247,7 @@ def _env_enablement() -> dict | None:
 
 
 def register(ctx) -> None:
+    ctx.register_hook("pre_tool_call", _on_tool)
     ctx.register_platform(
         name="beacon",
         label="Beacon",

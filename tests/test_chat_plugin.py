@@ -56,7 +56,8 @@ def test_the_sync_installs_the_plugin_then_removes_only_what_it_made(host):
     assert values["BEACON_CHAT_ALLOWED_USERS"] == "owner" and values["KEEP"] == "1"
     assert _chat_calls(host) == ["plugins enable beacon-chat --no-allow-tool-override"]
     assert [c for c in host.calls() if c.startswith("tools")] == ["tools enable --platform beacon a2a"]
-    assert host.managed()["chat"] == {"enabled": True, "a2a": True}
+    assert "config set display.platforms.beacon.tool_progress off" in host.calls()
+    assert host.managed()["chat"] == {"enabled": True, "a2a": True, "quiet": True}
 
     host.sync.sync(host.state)  # nothing new: not enabled again
     assert len(_chat_calls(host)) == 1
@@ -67,6 +68,7 @@ def test_the_sync_installs_the_plugin_then_removes_only_what_it_made(host):
     assert "BEACON_CHAT_URL" not in host.values() and "BEACON_CHAT_TOKEN" not in host.values()
     assert host.values()["KEEP"] == "1" and "chat" not in host.managed()
     assert _chat_calls(host)[-1] == "plugins disable beacon-chat"
+    assert "config unset display.platforms.beacon.tool_progress" in host.calls()
 
 
 def test_installing_or_changing_the_plugin_restarts_the_gateway_once(host, monkeypatch):
@@ -139,8 +141,8 @@ def plugin(monkeypatch):
     monkeypatch.setenv("BEACON_CHAT_URL", "https://beacon.test/mesh/alpha/chat")
     monkeypatch.setenv("BEACON_CHAT_TOKEN", "tok")
     monkeypatch.syspath_prepend(str(mesh.CHAT_PLUGIN_DIR.parent))
-    sys.modules.pop("hermes_chat_plugin", None)
-    sys.modules.pop("hermes_chat_plugin.adapter", None)
+    for name in [n for n in sys.modules if n.startswith("hermes_chat_plugin")]:
+        monkeypatch.delitem(sys.modules, name)
     module = importlib.import_module("hermes_chat_plugin.adapter")
     module.posted = []
 
@@ -260,3 +262,52 @@ def test_the_plugin_refuses_other_commands_whatever_beacon_says(plugin):
         asyncio.run(adapter._deliver({"id": number, "chat": "t1", "text": text}))
     assert adapter.got == [] and len(plugin.posted) == 3  # receipted, so not offered again
     assert chat_module.COMMANDS == plugin.COMMANDS
+
+
+# --- activity -------------------------------------------------------------------
+
+@pytest.fixture
+def working(plugin, monkeypatch):
+    """A tool call made while working for a Beacon chat, with Hermes's session variables and redaction stubbed."""
+    session = {"HERMES_SESSION_PLATFORM": "beacon", "HERMES_SESSION_CHAT_ID": "t3"}
+    context = types.ModuleType("gateway.session_context")
+    context.get_session_env = lambda name, default="": session.get(name, default)
+    redact = types.ModuleType("agent.redact")
+    redact.redact_sensitive_text = lambda text: text.replace("hunter2", "***")
+    for name, module in (("gateway.session_context", context), ("agent", types.ModuleType("agent")), ("agent.redact", redact)):
+        monkeypatch.setitem(sys.modules, name, module)
+    sent = []
+    plugin.ACTIVITY.post = sent.append
+    plugin.session, plugin.sent = session, sent
+    return plugin
+
+
+def done(plugin):
+    plugin.ACTIVITY.queue.join()
+    return plugin.sent
+
+
+def test_tool_calls_become_one_entry_until_the_agent_speaks(working):
+    assert working._on_tool("terminal", {"command": "ls -la\nrm x"}) is None
+    working._on_tool("read_file", {"path": "/etc/hosts"})
+    asyncio.run(working.BeaconChatAdapter(None).send("t3", "Here it is."))
+    working._on_tool("terminal", {"command": "echo hunter2"})
+    first, more, closed, again = done(working)
+    assert (first["type"], first["kind"], first["chat"], first["text"]) == ("message", "activity", "t3", "terminal · ls -la…")
+    assert more["type"] == "edit" and more["text"] == "terminal · ls -la…\nread_file · /etc/hosts"
+    assert closed["final"] is True and closed["remote_id"] == first["remote_id"]
+    assert again["type"] == "message" and again["text"] == "terminal · echo ***" and again["remote_id"] != first["remote_id"]
+
+
+def test_other_platforms_and_trouble_report_nothing_and_stop_nothing(working, monkeypatch):
+    working.session["HERMES_SESSION_PLATFORM"] = "telegram"
+    working._on_tool("terminal", {"command": "ls"})
+    assert done(working) == []
+    working.session["HERMES_SESSION_PLATFORM"] = "beacon"
+    monkeypatch.setattr(working.activity, "describe", lambda *a: 1 / 0)
+    assert working._on_tool("terminal", None) is None
+
+
+def test_without_redaction_only_the_tools_name_is_shown(plugin, monkeypatch):
+    monkeypatch.setitem(sys.modules, "agent.redact", None)
+    assert plugin.activity.describe("terminal", {"command": "export TOKEN=abc"}) == "terminal"

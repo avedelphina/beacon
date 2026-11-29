@@ -2,6 +2,7 @@
   "created_at": 1795000000.0,
   "final": true,
   "id": 3,
+  "kind": "text",
   "reply_to": null,
   "rev": 8,
   "sender": "owner",

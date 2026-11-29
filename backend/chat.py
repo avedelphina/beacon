@@ -15,6 +15,7 @@ import json
 import re
 import time
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -88,24 +89,27 @@ def _thread(db, agent: str, owner: str, title: str, origin: str) -> int:
 
 
 def _message(db, thread_id: int, sender: str, body: str, state: str, remote_id: str | None = None,
-             reply_to: int | None = None, expires_at: float | None = None, final: bool = True) -> int:
+             reply_to: int | None = None, expires_at: float | None = None, final: bool = True, kind: str = "text") -> int:
     now = time.time()
     db.execute("UPDATE chat_threads SET updated_at = ? WHERE id = ?", (now, thread_id))
     return db.execute(
         "INSERT INTO chat_messages (thread_id, sender, body, state, remote_id, reply_to, created_at, expires_at,"
-        " final, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (thread_id, sender, body, state, remote_id, reply_to, now, expires_at, int(final), _rev(db))).lastrowid
+        " final, kind, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (thread_id, sender, body, state, remote_id, reply_to, now, expires_at, int(final), kind, _rev(db))).lastrowid
 
 
 def _view(row) -> dict:
     return {"id": row["id"], "sender": row["sender"], "text": row["body"], "state": row["state"],
-            "reply_to": row["reply_to"], "created_at": row["created_at"], "final": bool(row["final"]), "rev": row["rev"]}
+            "reply_to": row["reply_to"], "created_at": row["created_at"], "final": bool(row["final"]), "rev": row["rev"],
+            "kind": row["kind"]}
 
 
 def _thread_view(db, row) -> dict:
+    # What the agent did on the way is not something said: neither unread nor the preview.
     unread = db.execute("SELECT COUNT(*) FROM chat_messages WHERE thread_id = ? AND sender = 'agent'"
-                        " AND created_at > ?", (row["id"], row["read_at"])).fetchone()[0]
-    last = db.execute("SELECT body FROM chat_messages WHERE thread_id = ? ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
+                        " AND kind = 'text' AND created_at > ?", (row["id"], row["read_at"])).fetchone()[0]
+    last = db.execute("SELECT body FROM chat_messages WHERE thread_id = ? AND kind = 'text' ORDER BY id DESC LIMIT 1",
+                      (row["id"],)).fetchone()
     return {"id": row["id"], "agent": row["agent"], "title": row["title"], "origin": row["origin"],
             "updated_at": row["updated_at"], "unread": unread, "last": last["body"][:200] if last else ""}
 
@@ -267,7 +271,7 @@ def _agent_thread(db, agent, chat: str):
     return row
 
 
-def agent_says(agent, chat: str, text: str, remote_id: str, final: bool) -> tuple[int, str] | None:
+def agent_says(agent, chat: str, text: str, remote_id: str, final: bool, kind: str = "text") -> tuple[int, str] | None:
     """Store a new message from the agent; (thread, owner) when the owner should be told."""
     text = text[:MAX_BODY]
     with opstore.connect() as db:
@@ -280,9 +284,9 @@ def agent_says(agent, chat: str, text: str, remote_id: str, final: bool) -> tupl
         if db.execute("SELECT 1 FROM chat_messages WHERE thread_id = ? AND remote_id = ?",
                       (thread["id"], remote_id)).fetchone():
             return None  # sent again after a lost answer
-        _message(db, thread["id"], "agent", text, "delivered", remote_id=remote_id, final=final)
-        # Once per thread until the owner reads it, and not while they are looking at it.
-        if thread["notified"] or time.time() - thread["read_at"] < READING_SECONDS:
+        _message(db, thread["id"], "agent", text, "delivered", remote_id=remote_id, final=final, kind=kind)
+        # Once per thread until the owner reads it, and not while they are looking at it; never for activity.
+        if kind != "text" or thread["notified"] or time.time() - thread["read_at"] < READING_SECONDS:
             return None
         db.execute("UPDATE chat_threads SET notified = 1 WHERE id = ?", (thread["id"],))
         return thread["id"], agent.owner.casefold()
@@ -495,6 +499,7 @@ class AgentEvent(BaseModel):
     text: str = Field("", max_length=4 * MAX_BODY)
     remote_id: str = Field("", max_length=100)
     final: bool = True
+    kind: Literal["text", "activity"] = "text"
     ids: list[int] = Field(default_factory=list, max_length=200)
     request: str = Field("", max_length=40)
     data: dict | None = None
@@ -544,7 +549,7 @@ def agent_event(agent_id: str, event: AgentEvent, background: BackgroundTasks,
         if event.type == "edit":
             agent_edits(agent, event.remote_id, event.text, event.final)
         else:
-            tell = _answer(lambda: agent_says(agent, event.chat, event.text, event.remote_id, event.final))
+            tell = _answer(lambda: agent_says(agent, event.chat, event.text, event.remote_id, event.final, event.kind))
             if tell:
                 background.add_task(notify.chat_message, agent.id, tell[1], tell[0])
     else:
