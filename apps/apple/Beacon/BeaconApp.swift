@@ -41,6 +41,8 @@ final class Session {
     }
     /// What waits on this person (GET /api/app/badge): the app icon's number and the tabs'.
     var waiting = Waiting()
+    /// Agents' names and pictures (GET /api/profiles).
+    var profiles: [String: Profile] = [:]
     /// Bumped when something changed the requests (a notice arrived, an answer from a notification).
     var refreshes = 0
     var pushProblem: String?
@@ -81,6 +83,8 @@ final class Session {
         UNUserNotificationCenter.current().setBadgeCount(0)
         waiting = Waiting()
         chatAgents = []
+        profiles = [:]
+        try? FileManager.default.removeItem(at: Profiles.folder)
     }
 
     /// Checks that this Beacon's `api` is one the app understands. Called after login and at launch.
@@ -147,7 +151,10 @@ struct MainView: View {
             Task { await session.refreshBadge() }
         }
         // At launch, after a notice, and when moving between tabs (something may have been read or answered).
-        .task(id: "\(session.refreshes)-\(tab)") { await session.refreshBadge() }
+        .task(id: "\(session.refreshes)-\(tab)") {
+            await session.refreshBadge()
+            await session.refreshProfiles()
+        }
         // A tapped notification is about a request, whichever tab was open.
         .onChange(of: session.openRequest, initial: true) { if session.openRequest != nil { tab = .requests } }
         .onChange(of: session.openSecrets, initial: true) { if session.openSecrets != nil { tab = .agents } }

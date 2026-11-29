@@ -123,7 +123,7 @@ struct RequestRow: View {
                     .foregroundStyle(request.isOpen ? .primary : .secondary)
             }
             Text(request.title).font(.headline).lineLimit(2)
-            Text("From \(request.requester)").font(.subheadline).foregroundStyle(.secondary)
+            RequesterLine(id: request.requester)
         }
         .padding(.vertical, 2)
     }
@@ -156,7 +156,12 @@ struct RequestDetailView: View {
         Form {
             Section {
                 LabeledContent("Kind", value: "\(request.kind.capitalized) · CL\(request.clearance)")
-                LabeledContent("From", value: request.requester)
+                LabeledContent("From") {
+                    HStack(spacing: 6) {
+                        AgentFace(id: request.requester, size: 22)
+                        Text(verbatim: Profiles.nameAndID(request.requester, session.profiles))
+                    }
+                }
                 LabeledContent("To", value: request.responderLabel)
                 LabeledContent("Expires", value: Date(timeIntervalSince1970: request.expiresAt).formatted(date: .abbreviated, time: .shortened))
                 LabeledContent("State", value: request.state.replacingOccurrences(of: "_", with: " "))
@@ -427,5 +432,18 @@ struct ChooseOption: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// "From <name> (id)" with the picture: the id stays, whatever it is called.
+struct RequesterLine: View {
+    @Environment(Session.self) private var session
+    let id: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            AgentFace(id: id, size: 18)
+            Text(verbatim: "From " + Profiles.nameAndID(id, session.profiles)).font(.subheadline).foregroundStyle(.secondary)
+        }
     }
 }
