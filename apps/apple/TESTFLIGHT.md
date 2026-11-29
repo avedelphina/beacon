@@ -112,6 +112,8 @@ None of this can be checked in the simulator or in CI.
 - [ ] The icon's number rises with a new request or chat message while the app is closed, and is right after
       answering or reading.
 - [ ] A "cards not moving" notification opens the board with those cards under "Not moving".
+- [ ] Import your own tone; a push plays it with the phone locked (reports say a sound outside the app
+      bundle sometimes does not).
 - [ ] iPhone: five tabs, no "More"; the gear on Requests opens Settings and closes again.
 - [ ] iPad: both orientations, Split View, a hardware keyboard (⌘R, ⌘↩).
 - [ ] Dark mode, the largest Dynamic Type size, and VoiceOver on the answer

@@ -192,7 +192,7 @@ def test_the_tones_beacon_names_are_the_ones_the_app_ships():
 
     from backend import app_devices
 
-    tones = [t for t in get_args(app_devices.Tone) if t not in ("default", "none")]
+    tones = [t for t in get_args(app_devices.Tone) if t not in ("default", "none", "custom")]
     path = CONTRACT / "sounds.json"
     if os.environ.get("BEACON_UPDATE_CONTRACT"):
         path.write_text(json.dumps(tones, indent=2) + "\n")

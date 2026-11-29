@@ -272,8 +272,9 @@ def register_apns(body: ApnsRegistration, request: Request) -> dict:
     return {"ok": True}
 
 
-# The system's sound, silence, or one of the tones the app ships (scripts/make_app_tones.py).
-Tone = Literal["default", "none", "chime", "ping", "knock", "rise", "bell"]
+# The system's sound, silence, one of the tones the app ships (scripts/make_app_tones.py), or "custom":
+# the file the person imported on that device, which the app keeps as custom.wav. Beacon never sees it.
+Tone = Literal["default", "none", "chime", "ping", "knock", "rise", "bell", "custom"]
 
 
 class Sounds(BaseModel):

@@ -1695,7 +1695,8 @@ moved it, until anything about it changes. It is a flag, not a state. Tapping th
 ### Tones
 
 In the app's Settings each device picks a tone for requests, for urgent notices
-and for chat messages: the system's, none, or one of five the app ships
+and for chat messages: the system's, none, one of five the app ships, or a file of
+your own (imported on that device, at most 30 s; Beacon never sees it)
 (`PUT /api/app/devices/self/sounds`; Beacon names the tone in each push). Web
 Push has no choice of sound.
 
