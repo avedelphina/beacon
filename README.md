@@ -878,6 +878,20 @@ plugin, quoting the message.
 | `DELETE /api/chat/messages/{id}`, `…/threads/{id}` | owner | take back a queued message; delete a conversation |
 | `GET`, `POST /mesh/{agent}/chat` | the agent's pull token | the plugin takes what waits and posts what the agent says |
 
+### Names and pictures
+
+An agent may have a display name and a picture. It can say them itself
+(`BEACON_PROFILE_NAME`, and `BEACON_PROFILE_AVATAR`, a path to a PNG or JPEG, in
+its environment; sent by the chat plugin, so for agents with chat on), and its
+owner or an operator can set them in the agent form or the app. A person's choice
+wins; clearing it falls back to the agent's. Names are at most 40 characters, and
+none may be another agent's name or id, `beacon`, `owner`, or look like an
+address. Pictures are PNG or JPEG, 256 KB at most. Presentation only: policy,
+`@name` and the audit go by the id, which is shown beside the name.
+
+`GET /api/profiles`, `PUT /api/profiles/{id}` `{name}`, `GET`/`PUT`/`DELETE
+/api/profiles/{id}/avatar`.
+
 ### Secret transfer
 
 Beacon can move a secret without keeping it (`backend/secret_pipe.py`). The value passes through

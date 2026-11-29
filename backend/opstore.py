@@ -384,6 +384,18 @@ CREATE TABLE IF NOT EXISTS chat_rev (id INTEGER PRIMARY KEY AUTOINCREMENT);
 CREATE TABLE IF NOT EXISTS chat_grants (device_id TEXT PRIMARY KEY, expires_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS chat_seen (agent TEXT PRIMARY KEY, at REAL NOT NULL, plugin TEXT, hermes TEXT);
 
+-- An agent's display name and picture (backend/profiles.py): a person's choice beside the agent's own.
+CREATE TABLE IF NOT EXISTS agent_profiles (
+    agent             TEXT PRIMARY KEY,
+    name              TEXT,
+    avatar            BLOB,
+    avatar_type       TEXT,
+    agent_name        TEXT,
+    agent_avatar      BLOB,
+    agent_avatar_type TEXT,
+    updated_at        REAL NOT NULL
+);
+
 -- Phones and tablets logged in through the native app, one row per device (backend/app_devices.py).
 -- The token is kept only as a hash; the public key is the device's Secure Enclave key, which signs
 -- what needs a person (CL4/CL5). Logging out or revoking deletes the row.

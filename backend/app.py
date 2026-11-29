@@ -15,7 +15,7 @@ from pydantic import AliasChoices, BaseModel, Field, field_validator, Validation
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import app_devices, audit, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, intake, mailbox, members, mesh, notify, onboarding, opstore, policy, projects, push, scheduler, secret_pipe, store, templates, workflow, workhours
+from . import app_devices, audit, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, intake, mailbox, members, mesh, notify, onboarding, opstore, policy, profiles, projects, push, scheduler, secret_pipe, store, templates, workflow, workhours
 from .board_mcp import board_app
 from .drivers import NoSSH, for_agent
 from .schemas import Agent, AgentClient, CronJob, Host, SecretError
@@ -165,6 +165,7 @@ def _require_human_session(request: Request, capability: str, **clearance_params
 app.include_router(auth.router)
 app.include_router(app_devices.router)
 app.include_router(chat.router)
+app.include_router(profiles.router)
 app.add_middleware(auth.CSRFMiddleware)
 app.add_middleware(auth.AuthMiddleware)
 # Outermost — added last, so it runs first, request.session exists by

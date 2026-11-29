@@ -16,7 +16,7 @@ import httpx
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.base import BasePlatformAdapter, MessageEvent, MessageType, SendResult
 
-from . import activity, files, sessions
+from . import activity, files, profile, sessions
 
 try:  # how a profile's secrets are read where one gateway serves several
     from agent.secret_scope import get_secret as _secret
@@ -26,7 +26,7 @@ except ImportError:
     def _secret(name, default=""):
         return _environ.get(name, default)
 
-PLUGIN_VERSION = "1.6.0"
+PLUGIN_VERSION = "1.7.0"
 OWNER = "owner"              # the only user there is; also the home channel's name
 HOME = "home"                # Beacon's name for the conversation scheduled results go to
 MAX_LENGTH = 32000           # Beacon keeps 32 KB
@@ -138,6 +138,7 @@ class BeaconChatAdapter(BasePlatformAdapter):
         super().__init__(config=config, platform=Platform("beacon"))
         self._task = None
         self._handled: dict[int, float] = {}  # delivered ids, in case a receipt got lost
+        self._profile = None
 
     async def connect(self, *, is_reconnect: bool = False) -> bool:
         if not _configured():
@@ -159,10 +160,21 @@ class BeaconChatAdapter(BasePlatformAdapter):
                 pass
             self._task = None
 
+    async def _tell_profile(self) -> None:
+        """Send name and picture when they differ from what was last sent."""
+        try:
+            about = await asyncio.to_thread(profile.read, _setting("BEACON_PROFILE_NAME"), _setting("BEACON_PROFILE_AVATAR"))
+            if about != self._profile:
+                await _post({"type": "profile", "data": about})
+                self._profile = about
+        except Exception as exc:  # never in the way of chat
+            logger.debug("beacon-chat: profile not sent: %s", exc)
+
     async def _loop(self) -> None:
         failures = 0
         while self._running:
             try:
+                await self._tell_profile()
                 async with _client(POLL_TIMEOUT) as client:
                     response = await client.get(_setting("BEACON_CHAT_URL"))
                     response.raise_for_status()

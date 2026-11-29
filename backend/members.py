@@ -86,6 +86,13 @@ _ROUTES = [(method, re.compile(pattern), subject) for method, pattern, subject i
     ("PUT", r"/api/app/devices/self/apns", None),
     ("PUT", r"/api/app/devices/self/sounds", None),
     ("GET", r"/api/app/badge", None),  # how many things wait on them
+    # Agents' names and pictures (backend/profiles.py keeps them to the agents they may see, and
+    # changes to their own).
+    ("GET", r"/api/profiles", None),
+    ("GET", r"/api/profiles/[^/]+/avatar", None),
+    ("PUT", r"/api/profiles/[^/]+", None),
+    ("PUT", r"/api/profiles/[^/]+/avatar", None),
+    ("DELETE", r"/api/profiles/[^/]+/avatar", None),
     ("DELETE", r"/api/app/devices/[^/]+", None),
     # Talking with their own agents; backend/chat.py keeps every person, operators too, to their own.
     ("POST", r"/api/chat/unlock", None),
