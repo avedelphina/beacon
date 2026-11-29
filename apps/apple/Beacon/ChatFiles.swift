@@ -171,7 +171,8 @@ struct FileCard: View {
                 }
             }
             .buttonStyle(.plain)
-            .disabled(message.fromOwner || fetching)
+            // Not disabled: that would grey out your own file. It only ignores taps.
+            .allowsHitTesting(!message.fromOwner && !fetching)
             if let local {
                 ShareLink(item: local) { Label("Share or save", systemImage: "square.and.arrow.up") }.font(.footnote)
             }
