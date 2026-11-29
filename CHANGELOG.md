@@ -6,6 +6,7 @@
 
 - **Chat in the app shows what agents write**: headings, lists, checkboxes, tables, quotes and code
   blocks with Copy (links still not tappable), a message can be copied whole, and a rounder message field.
+- The keyboard goes away when you drag down, or tap the conversation.
 
 ## [0.44.0] — 2026-11-28
 

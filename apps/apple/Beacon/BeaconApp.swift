@@ -132,6 +132,8 @@ struct MainView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        // Every form with a text field: drag down to put the keyboard away.
+        .scrollDismissesKeyboard(.interactively)
         .onChange(of: phase) {
             if phase == .active { Task { await session.resumeNotifications() } }
             Task { await session.refreshBadge() }
