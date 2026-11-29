@@ -2,6 +2,7 @@ import AVFoundation
 import CryptoKit
 import Foundation
 import Testing
+import UIKit
 import UserNotifications
 @testable import Beacon
 
@@ -203,6 +204,22 @@ struct FleetDecodingTests {
         let blocked = try JSONSerialization.jsonObject(
             with: JSONEncoder().encode(CardChange(state: "blocked", blockedReason: "waiting", waitingOn: "beta"))) as! [String: Any]
         #expect(blocked["blocked_reason"] as? String == "waiting" && blocked["waiting_on"] as? String == "beta")
+    }
+
+    @Test func namesDecodeAndAreSuggestedButTheIdIsWritten() throws {
+        let profiles = try decode([String: Profile].self, "profiles.json")
+        #expect(profiles["alpha"]?.name == "Aster" && profiles["alpha"]?.setHere == true)
+        #expect(Profiles.nameAndID("alpha", profiles) == "Aster (alpha)" && Profiles.nameAndID("beta", profiles) == "beta")
+        #expect(Chat.suggestions("ask @as", agents: ["alpha", "beta"], profiles: profiles) == ["alpha"])
+        #expect(Chat.completing("ask @as", with: "alpha") == "ask @alpha ")
+    }
+
+    @Test func aPickedPictureIsCutToASmallSquare() throws {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        let wide = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 400), format: format).image { $0.fill(CGRect(x: 0, y: 0, width: 800, height: 400)) }
+        let small = try #require(Profiles.square(wide).flatMap(UIImage.init(data:)))
+        #expect(small.size == CGSize(width: 256, height: 256))
     }
 
     @Test func agentsAreFoundByNameHostOrTag() throws {

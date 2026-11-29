@@ -122,7 +122,9 @@ def answers(fleet, fake_ssh, monkeypatch):
     chat.seen("alpha", "1.0.0", "0.21.1")
     client.post("/mesh/alpha/chat", headers=plugin,
                 json={"type": "message", "chat": f"t{thread['id']}", "text": "Yes, at **02:00**.", "remote_id": "r1"})
+    member.put("/api/profiles/alpha", json={"name": "Aster"})
     answers |= {
+        "profiles.json": member.get("/api/profiles"),
         "chat-agents.json": member.get("/api/chat/agents"),
         "chat-threads.json": member.get("/api/chat/threads"),
         "chat-thread.json": member.get(f"/api/chat/threads/{thread['id']}"),
@@ -179,7 +181,8 @@ def test_the_notification_payloads_match_what_beacon_sends():
     "health-events.json", "status.json", "logs.json", "restart-gate.json", "restart.json", "agents-member.json",
     "secrets.json", "secret-put.json", "secret-reveal.json", "projects.json", "project.json", "card-member.json",
     "availability-member.json", "status-member.json", "chat-agents.json", "chat-threads.json", "chat-thread.json",
-    "chat-sent.json", "chat-sessions.json", "chat-history.json", "chat-continued.json", "badge.json", "chat-settings.json"])
+    "chat-sent.json", "chat-sessions.json", "chat-history.json", "chat-continued.json", "badge.json", "chat-settings.json",
+    "profiles.json"])
 def test_the_apps_contract_files_match_the_api(answers, name):
     path = CONTRACT / name
     if os.environ.get("BEACON_UPDATE_CONTRACT"):

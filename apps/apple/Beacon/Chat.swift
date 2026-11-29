@@ -59,12 +59,16 @@ nonisolated enum Chat {
     /// A long poll waits up to 25 s on Beacon; give it room.
     static let pollTimeout: TimeInterval = 40
 
-    /// The agents to offer while an "@name" is being typed at the end of `text`.
-    static func suggestions(_ text: String, agents: [String]) -> [String] {
+    /// The agents to offer while an "@name" is being typed at the end of `text`: by id, or by the
+    /// name they go by. What gets written is the id.
+    static func suggestions(_ text: String, agents: [String], profiles: [String: Profile] = [:]) -> [String] {
         guard let at = text.lastIndex(of: "@"), at == text.startIndex || text[text.index(before: at)].isWhitespace else { return [] }
         let typed = text[text.index(after: at)...]
         guard !typed.contains(where: \.isWhitespace) else { return [] }
-        return agents.filter { $0.lowercased().hasPrefix(typed.lowercased()) && $0 != String(typed) }
+        return agents.filter {
+            ($0.lowercased().hasPrefix(typed.lowercased())
+                || profiles[$0]?.name?.lowercased().hasPrefix(typed.lowercased()) == true) && $0 != String(typed)
+        }
     }
 
     static func completing(_ text: String, with agent: String) -> String {
@@ -159,14 +163,14 @@ struct ChatsView: View {
                 ToolbarItem {
                     Menu("New conversation", systemImage: "square.and.pencil") {
                         ForEach(agents) { agent in
-                            Button(agent.isConnected() ? agent.id : "\(agent.id) (away)") {
+                            Button(Profiles.nameAndID(agent.id, session.profiles) + (agent.isConnected() ? "" : " — away")) {
                                 path = NavigationPath([ChatTarget(agent: agent.id, thread: nil)])
                             }
                         }
                         Menu("Continue another conversation") {
                             ForEach(agents) { agent in
                                 // Only a connected agent can say what else it has talked about.
-                                Button(agent.id) { path.append(SessionsTarget(agent: agent.id)) }
+                                Button(Profiles.nameAndID(agent.id, session.profiles)) { path.append(SessionsTarget(agent: agent.id)) }
                                     .disabled(!agent.isConnected())
                             }
                         }
@@ -248,12 +252,15 @@ nonisolated struct ChatTarget: Hashable, Sendable {
 }
 
 struct ThreadRow: View {
+    @Environment(Session.self) private var session
     let thread: ChatThread
 
     var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+        AgentFace(id: thread.agent, size: 40)
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(verbatim: thread.agent).font(.headline)
+                Text(verbatim: Profiles.name(thread.agent, session.profiles)).font(.headline)
                 if thread.unread > 0 {
                     Text("\(thread.unread)").font(.caption.bold()).padding(.horizontal, 6)
                         .background(.tint, in: Capsule()).foregroundStyle(.white)
@@ -265,6 +272,7 @@ struct ThreadRow: View {
             }
             Text(verbatim: thread.title).font(.subheadline).lineLimit(1)
             Text(AgentText.render(thread.last)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+        }
         }
     }
 }
@@ -322,9 +330,20 @@ struct ChatThreadView: View {
         }
         .safeAreaInset(edge: .bottom) { composer }
         .toolbar(.hidden, for: .tabBar)
-        .navigationTitle(target.agent)
+        .navigationTitle(Profiles.name(target.agent, session.profiles))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 8) {
+                    AgentFace(id: target.agent, size: 28)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(verbatim: Profiles.name(target.agent, session.profiles)).font(.headline)
+                        if session.profiles[target.agent]?.name != nil {
+                            Text(verbatim: target.agent).font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
             ToolbarItem {
                 Button("Stop the agent", systemImage: "stop.circle") { send("/stop") }
                     .disabled(threadID == nil || sending)
@@ -387,12 +406,14 @@ struct ChatThreadView: View {
                     Button("Do not attach", systemImage: "xmark.circle") { self.attachment = nil }.labelStyle(.iconOnly)
                 }
             }
-            let named = Chat.suggestions(text, agents: session.chatAgents)
+            let named = Chat.suggestions(text, agents: session.chatAgents, profiles: session.profiles)
             if !named.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(named, id: \.self) { agent in
-                            Button("@\(agent)") { text = Chat.completing(text, with: agent) }.buttonStyle(.bordered)
+                            Button { text = Chat.completing(text, with: agent) } label: {
+                                Label { Text(verbatim: Profiles.nameAndID(agent, session.profiles)) } icon: { AgentFace(id: agent, size: 18) }
+                            }.buttonStyle(.bordered)
                         }
                     }
                 }
@@ -401,7 +422,7 @@ struct ChatThreadView: View {
             HStack(alignment: .bottom, spacing: 6) {
                 AttachButton(picked: { attachment = $0; problem = nil }, failed: { problem = $0 })
                     .disabled(sending)
-                TextField("Message \(target.agent)", text: $text, axis: .vertical)
+                TextField("Message \(Profiles.name(target.agent, session.profiles))", text: $text, axis: .vertical)
                     .lineLimit(1...6)
                     .padding(.vertical, 6)
                     .focused($typing)
@@ -545,6 +566,7 @@ struct ActivityRow: View {
 }
 
 struct Bubble: View {
+    @Environment(Session.self) private var session
     let message: ChatMessage
     let newest: Bool
     let reply: () -> Void
@@ -555,8 +577,13 @@ struct Bubble: View {
         VStack(alignment: message.fromOwner ? .trailing : .leading, spacing: 2) {
             if let who = message.agent {
                 // Another of your agents, brought into this conversation.
-                Text(verbatim: message.fromOwner ? "to " + who.replacingOccurrences(of: ",", with: ", ") : who)
-                    .font(.caption.bold()).foregroundStyle(.secondary)
+                HStack(spacing: 5) {
+                    if !message.fromOwner { AgentFace(id: who, size: 18) }
+                    Text(verbatim: message.fromOwner
+                        ? "to " + who.split(separator: ",").map { Profiles.name(String($0), session.profiles) }.joined(separator: ", ")
+                        : Profiles.nameAndID(who, session.profiles))
+                        .font(.caption.bold()).foregroundStyle(.secondary)
+                }
             }
             Group {
                 // An agent's words: formatted, never a tappable link (AgentText, MarkdownText).

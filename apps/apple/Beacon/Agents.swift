@@ -17,7 +17,11 @@ struct AgentsView: View {
                 ForEach(Self.matching(agents, search)) { agent in
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
-                            Text(agent.id).font(.headline)
+                            AgentFace(id: agent.id, size: 28)
+                            Text(verbatim: Profiles.name(agent.id, session.profiles)).font(.headline)
+                            if session.profiles[agent.id]?.name != nil {
+                                Text(verbatim: agent.id).font(.caption).foregroundStyle(.secondary)
+                            }
                             Spacer()
                             AvailabilityPill(state: availability[agent.id]?.state ?? "unknown")
                         }
@@ -47,7 +51,6 @@ struct AgentsView: View {
                 }
             }
         }
-        .task { await load() }
         .onChange(of: session.openSecrets, initial: true) { if let id = session.openSecrets { selected = id } }
     }
 
@@ -142,6 +145,7 @@ struct AgentDetailView: View {
                 if !agent.tags.isEmpty { LabeledContent("Tags", value: agent.tags.joined(separator: ", ")) }
                 if let notes = agent.notes, !notes.isEmpty { Text(notes) }
             }
+            ProfileSection(id: agent.id, owner: agent.owner)
             Section {
                 Button(restarting ? "Restarting…" : "Restart gateway…") { ask() }.disabled(restarting)
                     .confirmationDialog("Restart \(agent.id)?", isPresented: Binding(get: { wouldRun != nil }, set: { if !$0 { wouldRun = nil } }),
