@@ -141,6 +141,7 @@ struct RequestDetailView: View {
     @State private var note = ""
     @State private var asking: Action?
     @State private var askingChanges = false
+    @State private var choosing = false
     @State private var escalating = false
     @State private var reason = ""
     @State private var working = false
@@ -184,6 +185,7 @@ struct RequestDetailView: View {
         .onChange(of: request.planHash) {
             asking = nil
             askingChanges = false
+            choosing = false
             if !request.options.contains(option) { option = request.options.first ?? "" }
         }
         .alert("What needs to change?", isPresented: $askingChanges) {
@@ -282,7 +284,14 @@ struct RequestDetailView: View {
                 case "decision":
                     Picker("Option", selection: $option) { ForEach(request.options, id: \.self) { Text($0).tag($0) } }
                         .pickerStyle(.inline)
-                    answerButton(faceID("Choose this option"), .choose_option)
+                    // Not a pop-up like the others: an option can be a paragraph, which a button cannot hold.
+                    Button(faceID("Choose this option")) { choosing = true }
+                        .sheet(isPresented: $choosing) {
+                            ChooseOption(title: request.title, option: option, confirm: faceID("Choose this option")) {
+                                choosing = false
+                                send(.choose_option)
+                            }
+                        }
                     Button("Request changes") { note = ""; askingChanges = true }
                     answerButton("Reject", .rejected, role: .destructive)
                 default:
@@ -343,7 +352,7 @@ struct RequestDetailView: View {
     private func confirmButton(_ action: Action) -> String {
         switch action {
         case .approved: faceID(request.kind == "handoff" ? "Accept the handoff" : "Approve")
-        case .choose_option: faceID("Choose “\(option)”")
+        case .choose_option: faceID("Choose this option")  // confirmed in ChooseOption, which shows it whole
         case .answered: faceID("Send the answer")
         case .rejected: faceID(request.kind == "question" || request.kind == "handoff" ? "Decline" : "Reject")
         case .changes_requested: faceID("Request changes")
@@ -383,5 +392,39 @@ struct RequestDetailView: View {
                 onAnswered()  // the plan may have changed: show what there is to answer now
             }
         }
+    }
+}
+
+/// The confirmation of a decision: what is being chosen, all of it, and the button.
+struct ChooseOption: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let option: String
+    let confirm: String
+    let choose: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(verbatim: title).font(.headline)
+                    // The requester's words: shown as they are, nothing tappable or formatted.
+                    Text(verbatim: option).textSelection(.enabled)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button(action: choose) { Text(confirm).frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .padding()
+                    .background(.bar)
+            }
+            .navigationTitle("Your choice")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
