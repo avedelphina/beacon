@@ -415,3 +415,35 @@ struct WaitingTests {
         #expect(Notices.cardIDs(sent["chat"]!) == nil)
     }
 }
+
+struct MarkdownTests {
+    @Test func headingsListsAndCheckboxes() {
+        #expect(Markdown.blocks("## Plan\n\n- one\n  - two\n    wrapped\n3. three\n- [x] done\n- [ ] open") == [
+            .heading(level: 2, text: "Plan"), .item(depth: 0, marker: "•", text: "one"),
+            .item(depth: 1, marker: "•", text: "two\nwrapped"), .item(depth: 0, marker: "3.", text: "three"),
+            .item(depth: 0, marker: "☑", text: "done"), .item(depth: 0, marker: "☐", text: "open")])
+    }
+
+    @Test func codeIsKeptAsWrittenAndAnOpenFenceHoldsTheRest() {
+        #expect(Markdown.blocks("Run:\n```sh\n# not a heading\n  ls | wc\n```\ndone") == [
+            .paragraph("Run:"), .code(language: "sh", text: "# not a heading\n  ls | wc"), .paragraph("done")])
+        #expect(Markdown.blocks("```\nstill writing\n- x") == [.code(language: "", text: "still writing\n- x")])
+        #expect(Markdown.blocks("```inline``` stays") == [.paragraph("```inline``` stays")])
+    }
+
+    @Test func tablesQuotesAndRules() {
+        #expect(Markdown.blocks("| Item | Cost |\n|---|--:|\n| a \\| b | 1 |\n| short |\n\n> quoted\n> - item\n\n---") == [
+            .table(header: ["Item", "Cost"], rows: [["a | b", "1"], ["short", ""]]),
+            .quote([.paragraph("quoted"), .item(depth: 0, marker: "•", text: "item")]), .rule])
+        #expect(Markdown.blocks("a | b is not a table") == [.paragraph("a | b is not a table")])
+    }
+
+    @Test func hostileInputIsOnlyText() {
+        _ = Markdown.blocks(String(repeating: ">", count: 5000))
+        _ = Markdown.blocks(String(repeating: "|", count: 5000) + "\n|-|\n|")
+        #expect(Markdown.blocks("") == [] && Markdown.blocks("#nospace") == [.paragraph("#nospace")])
+        // Links stay untappable: every line goes through AgentText.render.
+        let cell = AgentText.render("[here](https://elsewhere.example.com)")
+        #expect(cell.runs.allSatisfy { $0.link == nil })
+    }
+}
