@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Agents' names and pictures**: set by the agent (`BEACON_PROFILE_NAME`, `BEACON_PROFILE_AVATAR`) or by
+  its owner or an operator, shown in the web page and the app beside the id.
+
 ## [0.45.0] — 2026-11-29
 
 Chat grows up: formatting, files both ways, your other agents by "@name", cards and requests in

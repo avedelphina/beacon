@@ -281,13 +281,53 @@ function openChatChip(a) {
   return ` <span class="chip chip-warn" title="Open to anyone: ${esc(a.chat_open.join(", "))}${withheld ? ". Board withheld until it is locked down." : ""}">${withheld ? "board withheld" : "open chat"}</span>`;
 }
 
+// Agents' names and pictures (backend/profiles.py). The id is always shown too.
+let agentProfiles = {};
+
+async function loadProfiles() {
+  agentProfiles = await json("/api/profiles").catch(() => ({}));
+}
+
+function agentFace(id) {
+  const p = agentProfiles[id];
+  return p?.avatar ? `<img class="agent-face" alt="" src="/api/profiles/${encodeURIComponent(id)}/avatar?v=${p.avatar}">` : "";
+}
+
+function agentName(id) {
+  const name = agentProfiles[id]?.name;
+  return name ? `${esc(name)} <span class="hint">${esc(id)}</span>` : esc(id);
+}
+
+// A picked picture as a small square JPEG, so that what is stored is small whatever was chosen.
+async function squareJpeg(file) {
+  const image = await createImageBitmap(file);
+  const side = Math.min(image.width, image.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = Math.min(side, 256);
+  canvas.getContext("2d").drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+}
+
+async function saveProfile(id, f) {
+  const name = f.display_name.value.trim();
+  if (name !== (f.display_name.dataset.original ?? "")) await json(`/api/profiles/${encodeURIComponent(id)}`, "PUT", { name: name || null });
+  const file = f.display_avatar.files[0];
+  const url = `/api/profiles/${encodeURIComponent(id)}/avatar`;
+  if (file) {
+    const r = await fetch(url, { method: "PUT", body: await squareJpeg(file) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  } else if (f.remove_avatar.checked) {
+    await json(url, "DELETE");
+  }
+}
+
 function renderAgentTable() {
   renderTagBar();
   const shown = allAgents.filter((a) => agentFilter === null || (agentFilter === "" ? !tagsOf(a).length : tagsOf(a).includes(agentFilter)));
   renderRows("agents", shown, (a) => `
       <td class="sel op-only"><input type="checkbox" data-select="${esc(a.id)}" aria-label="Select ${esc(a.id)}"${agentSelection.has(a.id) ? " checked" : ""}></td>
       <td id="status-${esc(a.id)}">${statusPill("loading")}</td>
-      <td>${esc(a.id)}${openChatChip(a)}</td>
+      <td>${agentFace(a.id)}${agentName(a.id)}${openChatChip(a)}</td>
       <td>${tagChips(tagsOf(a))}</td>
       <td>${esc(a.type)}</td>
       <td>${esc(a.host)}</td>
@@ -309,6 +349,7 @@ function renderAgentTable() {
 
 async function renderAgents() {
   allAgents = await api.list("agents");
+  await loadProfiles();
   for (const id of [...agentSelection]) if (!allAgents.some((a) => a.id === id)) agentSelection.delete(id);
   document.getElementById("tag-names").innerHTML = uniqueTags(allAgents).map((t) => `<option value="${esc(t)}">`).join("");
   renderAgentTable();
@@ -864,6 +905,14 @@ async function fillAgentForm(a) {
   f.reach_chat.checked = !!a?.reach?.chat;
   f.reach_chat_ids.value = (a?.reach?.chat_ids ?? []).join(", ");
   f.reach_chat_local.checked = !!a?.reach?.chat_local;
+  await loadProfiles();
+  const profile = (a && agentProfiles[a.id]) || {};
+  // Only what was set here is filled in; the agent's own name shows as the placeholder.
+  f.display_name.value = profile.set_here ? profile.name ?? "" : "";
+  f.display_name.dataset.original = f.display_name.value;
+  f.display_name.placeholder = profile.set_here ? "" : profile.name ?? "the agent's own, or its id";
+  f.display_avatar.value = "";
+  f.remove_avatar.checked = false;
   // The record as loaded: saving must keep what the form doesn't show
   // (reach, and whatever fields come later), not rebuild the agent from scratch.
   f.dataset.original = JSON.stringify(a ?? {});
@@ -934,6 +983,7 @@ document.getElementById("agent-form").addEventListener("submit", async (e) => {
   };
   try {
     await api.put("agents", body.id, body);
+    await saveProfile(body.id, f);
     closeModal("agent-modal");
     renderAgents();
     renderTemplates();
@@ -1694,7 +1744,7 @@ function renderWorkflowItems(items) {
         </div>
         <span class="chip">${esc(w.state)}</span>
       </header>
-      <p class="wf-from">From <strong>${esc(w.requester)}</strong> to <strong>${esc(responder)}</strong> · expires ${esc(workflowWhen(w.expires_at))}</p>
+      <p class="wf-from">From <strong>${agentFace(w.requester)}${agentName(w.requester)}</strong> to <strong>${esc(responder)}</strong> · expires ${esc(workflowWhen(w.expires_at))}</p>
       ${w.replaces_id ? `<details class="wf-card-more" data-replaces="${esc(w.replaces_id)}"><summary>Replaces #${esc(w.replaces_id)}: what it said</summary><div></div></details>` : ""}
       <p class="wf-card">On card <a href="#" data-open-card="${esc(w.card_id)}">#${esc(w.card_id)}${card ? ` ${esc(card.title)}` : ""}</a>${
         card ? ` <span class="chip">${esc(card.state)}</span>` : ""}</p>
@@ -1735,6 +1785,7 @@ function renderWorkflowItems(items) {
 }
 
 async function renderWorkflows() {
+  await loadProfiles();
   const list = document.getElementById("workflow-list");
   list.innerHTML = '<p class="hint">Loading…</p>';
   try {

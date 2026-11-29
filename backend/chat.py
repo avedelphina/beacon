@@ -11,6 +11,7 @@ only up to CL3, and must not be enough to command an agent that has a terminal.
 """
 
 import asyncio
+import base64
 import json
 import mimetypes
 import re
@@ -22,7 +23,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from . import auth, members, mesh, notify, opstore, store
+from . import auth, members, mesh, notify, opstore, profiles, store
 
 KEEP_SECONDS = 30 * 24 * 3600
 GRANT_SECONDS = 15 * 60      # from the last use
@@ -699,7 +700,7 @@ def remove_thread(thread_id: int, request: Request) -> dict:
 
 
 class AgentEvent(BaseModel):
-    type: str  # message | edit | receipt | answer
+    type: str  # message | edit | receipt | answer | profile
     chat: str = Field(HOME, max_length=40)
     text: str = Field("", max_length=4 * MAX_BODY)
     remote_id: str = Field("", max_length=100)
@@ -746,6 +747,15 @@ def agent_event(agent_id: str, event: AgentEvent, background: BackgroundTasks,
     agent = _plugin_agent(agent_id, authorization)
     if event.type == "receipt":
         receipt(agent, event.ids)
+    elif event.type == "profile":
+        about = event.data or {}
+        if len(json.dumps(about)) > MAX_ANSWER:
+            raise HTTPException(413, "the profile is too large")
+        try:
+            picture = base64.b64decode(about.get("avatar") or "", validate=True)
+        except ValueError:
+            picture = b""
+        profiles.from_agent(agent.id, str(about.get("name") or ""), picture or None)
     elif event.type == "answer":
         if len(json.dumps(event.data)) > MAX_ANSWER:
             raise HTTPException(413, "the answer is too long")

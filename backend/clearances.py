@@ -120,6 +120,11 @@ CAPABILITY_CLEARANCES: dict[str, tuple[Clearance, str]] = {
         "Turns a client off, or revokes one of its tokens: it only takes access away, reversible by the "
         "operator it acts for. Any operator may, so a lost token can be stopped by whoever notices.",
     ),
+    "set_agent_profile": (
+        Clearance.CL1,
+        "An agent's display name and picture: presentation only, the id stays what everything goes by. A "
+        "person (an operator, or the owner); no confirm step.",
+    ),
     "chat": (
         Clearance.CL1,
         "An agent's owner talks with it. No confirm step per message: only the owner, never a token of an "

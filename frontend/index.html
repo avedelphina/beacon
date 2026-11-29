@@ -248,6 +248,11 @@
       <span class="hint">(off for a shared household agent: logs hold other people's chats)</span>
     </label>
     <label>Notes <input name="notes"></label>
+    <label>Display name <span class="hint">(shown beside the id; empty: what the agent calls itself)</span>
+      <input name="display_name" maxlength="40">
+    </label>
+    <label>Picture <input name="display_avatar" type="file" accept="image/png,image/jpeg,image/webp,image/heic"></label>
+    <label class="check"><input type="checkbox" name="remove_avatar"> Remove the picture set here</label>
     <fieldset class="mesh-fields">
       <legend>A2A mesh <span class="hint">(empty endpoint: not in the mesh)</span></legend>
       <label>Endpoint <span class="hint">(as other agents reach it)</span>
