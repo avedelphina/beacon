@@ -360,7 +360,7 @@ def _consult_line(request: dict) -> str:
 
 
 def _tell(recipients: set[str], subject: str, body: str, urgent: bool = False, about: dict | None = None,
-          email: bool = True) -> None:
+          email: bool = True, preview: str = "") -> None:
     """Push the subject to every browser and app device these people have, and email
     the whole message when a mail server is configured; all in the background. Push
     (browsers and the app together, so having both does not double the room) and email
@@ -376,7 +376,8 @@ def _tell(recipients: set[str], subject: str, body: str, urgent: bool = False, a
     pushed = {r for r in reachable if _within_limit(kind + "push " + r)}
     title = subject.removeprefix("Beacon: ")
     push.send(pushed, title, **({"urgent": True} if urgent else {}))
-    apns.send(pushed, title, urgent=urgent, about=about, badge=lambda email: sum(waiting_for(email).values()))
+    apns.send(pushed, title, urgent=urgent, about=about, badge=lambda email: sum(waiting_for(email).values()),
+              **({"preview": preview} if preview else {}))
     if not email or not configured():
         return
     allowed = [r for r in sorted(recipients) if _within_limit(kind + r)]
@@ -393,11 +394,52 @@ def waiting_for(email: str) -> dict:
     return {"requests": requests, "chats": sum(t["unread"] > 0 for t in chat.threads(email))}
 
 
+PREVIEW_CHARS = 200
+PREVIEW_STABLE_SECONDS = 4   # a streamed answer unchanged this long is worth showing
+PREVIEW_MAX_SECONDS = 45     # then the notice goes, whatever is there
+
+
 def chat_message(agent_id: str, owner: str, thread_id: int, thread_agent: str | None = None) -> None:
-    """Their agent wrote to them (backend/chat.py): the fact only, never the words, and no email."""
-    # `agent` in `about` is the conversation's, which the app opens; the words name who wrote.
-    _tell({owner}, f"{agent_id} sent you a message", "", about={"agent": thread_agent or agent_id, "thread": thread_id},
-          email=False)
+    """Their agent wrote to them (backend/chat.py): the fact only, and no email. A device that asked
+    for previews also gets the start of the message, sealed for it (apns.seal); for that, a streamed
+    answer is given a moment to say something."""
+    from . import chat  # chat imports this module
+    if not apns.configured() or not any(d["preview_key"] for d in app_devices.apns_targets({owner})):
+        _chat_notice(agent_id, owner, thread_id, thread_agent)
+        return
+    said = chat.latest_said(thread_id)
+    if said is not None and said["final"]:
+        _chat_notice(agent_id, owner, thread_id, thread_agent, said["text"])
+    else:
+        threading.Thread(target=_once_said, args=(agent_id, owner, thread_id, thread_agent), daemon=True).start()
+
+
+def _once_said(agent_id: str, owner: str, thread_id: int, thread_agent: str | None) -> None:
+    from . import chat
+    try:
+        rev, since = None, time.monotonic()
+        deadline = since + PREVIEW_MAX_SECONDS
+        while True:
+            said = chat.latest_said(thread_id)
+            if said is None or said["read"]:
+                return  # deleted, or read while it was being written: nothing to tell
+            if said["rev"] != rev:
+                rev, since = said["rev"], time.monotonic()
+            if said["final"] or time.monotonic() - since >= PREVIEW_STABLE_SECONDS or time.monotonic() >= deadline:
+                break
+            time.sleep(1)
+        _chat_notice(agent_id, owner, thread_id, thread_agent, said["text"])
+    except Exception:
+        logger.exception("chat notice for thread %s failed", thread_id)
+
+
+def _chat_notice(agent_id: str, owner: str, thread_id: int, thread_agent: str | None, text: str = "") -> None:
+    # `agent` in `about` is the conversation's, which the app opens; `from` is who wrote, if another.
+    about = {"agent": thread_agent or agent_id, "thread": thread_id}
+    if thread_agent and thread_agent != agent_id:
+        about["from"] = agent_id
+    _tell({owner}, f"{agent_id} sent you a message", "", about=about, email=False,
+          preview=" ".join(text.split())[:PREVIEW_CHARS])
 
 
 def _within_limit(address: str) -> bool:

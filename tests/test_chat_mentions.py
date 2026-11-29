@@ -127,4 +127,4 @@ def test_the_notice_names_who_wrote_and_opens_the_conversation(two):
         db.execute("UPDATE chat_threads SET notified = 0, read_at = 0")
     agent_says(two, "helper", thread, "hello", "h1")
     args, kwargs = two.told[-1]
-    assert args[1] == "helper sent you a message" and kwargs["about"] == {"agent": "tombot", "thread": thread}
+    assert args[1] == "helper sent you a message" and kwargs["about"] == {"agent": "tombot", "thread": thread, "from": "helper"}

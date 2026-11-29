@@ -37,23 +37,16 @@ nonisolated enum Profiles {
         }
         return drawn.jpegData(compressionQuality: 0.85)
     }
-
-    /// Where pictures are kept between launches (nothing secret); the notification extension reads it.
-    static func file(_ id: String, in folder: URL) -> URL { folder.appending(path: "\(id).img") }
-
-    static var folder: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "agent-pictures", directoryHint: .isDirectory)
-    }
 }
 
 extension Session {
     /// Names, and any picture that changed.
     func refreshProfiles() async {
         guard let client, loggedIn, let found: [String: Profile] = try? await client.get("/api/profiles") else { return }
-        let folder = Profiles.folder
+        let folder = Shared.folder
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (id, profile) in found {
-            let key = "picture-\(id)", file = Profiles.file(id, in: folder)
+            let key = "picture-\(id)", file = Shared.picture(id, in: folder)
             guard let version = profile.avatar else {
                 try? FileManager.default.removeItem(at: file)
                 UserDefaults.standard.removeObject(forKey: key)
@@ -64,6 +57,7 @@ extension Session {
                 UserDefaults.standard.set(version, forKey: key)
             }
         }
+        Shared.saveNames(found.compactMapValues(\.name), in: folder)  // for notifications
         profiles = found
     }
 }
@@ -76,7 +70,7 @@ struct AgentFace: View {
     var body: some View {
         Group {
             if session.profiles[id]?.avatar != nil,
-               let image = UIImage(contentsOfFile: Profiles.file(id, in: Profiles.folder).path()) {
+               let image = UIImage(contentsOfFile: Shared.picture(id).path()) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Color(hue: Profiles.hue(id), saturation: 0.45, brightness: 0.75)

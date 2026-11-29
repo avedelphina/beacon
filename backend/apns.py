@@ -7,12 +7,18 @@ The same rule as Web Push: a notification holds only the notice's subject ("alph
 never an agent's words, because whoever holds the phone reads its lock screen. What a request is about
 travels as ids (`beacon` in the payload); the app fetches the rest after the person unlocks it.
 
+One exception, chosen per device and only for chat: a device that made a preview key gets the start of
+the message sealed with it (`beacon.preview`), which the app's notification extension opens on the
+phone. Apple carries bytes it cannot read, and iOS's own "Show Previews" setting decides whether a
+locked screen shows them.
+
 Apple issues the signing key (a .p8 file), so unlike the VAPID key it cannot be derived from
 BEACON_A2A_SECRET: four settings name it, and without all four Beacon sends no APNs and the app works
 without notifications. Token auth (an ES256 JWT, pyjwt already installed) over HTTP/2, which APNs
 requires: `httpx[http2]` brings `h2`.
 """
 
+import base64
 import logging
 import os
 import threading
@@ -23,6 +29,7 @@ from pathlib import Path
 
 import httpx
 import jwt
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from . import app_devices
 
@@ -67,7 +74,9 @@ def category(about: dict | None) -> str | None:
     """Which set of actions the notification shows (the app registers the same names).
     CL4/CL5 open the app, where Face ID signs the answer: a lock-screen action cannot ask for Face ID.
     Approvals and reviews up to CL3 can be answered from the lock screen. Other requests need words
-    or a choice, so they open the app."""
+    or a choice, so they open the app. CHAT has no actions: it keeps the title on a locked screen."""
+    if about and about.get("thread") is not None:
+        return "CHAT"
     if not about or about.get("workflow") is None:
         return None
     if about.get("clearance", 0) >= 4:
@@ -99,11 +108,20 @@ def payload(subject: str, urgent: bool = False, about: dict | None = None, sound
         aps["interruption-level"] = "time-sensitive" if urgent or cat == "WF_HUMAN" else "active"
     if about and about.get("card") is not None:
         aps["thread-id"] = f"card-{about['card']}"
+    if cat == "CHAT":
+        aps["thread-id"] = f"chat-{about['thread']}"
+        aps["mutable-content"] = 1  # the app's extension adds the agent's name and picture, and any preview
     body = {"aps": aps}
     if about:
-        body["beacon"] = {k: about[k] for k in ("workflow", "clearance", "kind", "card", "cards", "agent", "project", "thread")
+        body["beacon"] = {k: about[k] for k in ("workflow", "clearance", "kind", "card", "cards", "agent", "project", "thread", "from")
                           if about.get(k) is not None}
     return body
+
+
+def seal(key: str, text: str, thread: int) -> str:
+    """AES-256-GCM, base64 of nonce, ciphertext and tag (CryptoKit's `combined`), tied to its conversation."""
+    nonce = os.urandom(12)
+    return base64.b64encode(nonce + AESGCM(base64.b64decode(key)).encrypt(nonce, text.encode(), f"chat:{thread}".encode())).decode()
 
 
 def deliver(device: dict, body: dict, priority: int) -> int | str:
@@ -133,7 +151,7 @@ def deliver(device: dict, body: dict, priority: int) -> int | str:
 
 
 def send(people: set[str], subject: str, urgent: bool = False, about: dict | None = None,
-         badge: Callable[[str], int] | None = None) -> None:
+         badge: Callable[[str], int] | None = None, preview: str | None = None) -> None:
     """Every app device these people have, in the background, as push.send does for browsers."""
     if not people or not configured():
         return
@@ -153,6 +171,9 @@ def send(people: set[str], subject: str, urgent: bool = False, about: dict | Non
                     logger.exception("could not count what waits on someone")
                     counts[email] = None
             # Built per device: each has its own choice of tones.
-            deliver(d, payload(subject, urgent, about, d.get("sounds"), counts[email]), priority)
+            body = payload(subject, urgent, about, d.get("sounds"), counts[email])
+            if preview and d.get("preview_key") and about and about.get("thread") is not None:
+                body["beacon"]["preview"] = seal(d["preview_key"], preview, about["thread"])
+            deliver(d, body, priority)
 
     threading.Thread(target=run, daemon=True).start()

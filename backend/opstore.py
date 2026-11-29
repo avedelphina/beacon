@@ -410,7 +410,8 @@ CREATE TABLE IF NOT EXISTS app_devices (
     last_seen_at    REAL NOT NULL,
     apns_token      TEXT,               -- where Apple delivers this device's notifications (backend/apns.py)
     apns_env        TEXT,               -- "sandbox" (a build from Xcode) or "production" (TestFlight)
-    sounds          TEXT                -- JSON {kind: tone}; null: the system's default for all
+    sounds          TEXT,               -- JSON {kind: tone}; null: the system's default for all
+    preview_key     TEXT                -- base64 AES-256 key for message previews; null: no previews
 );
 CREATE INDEX IF NOT EXISTS app_devices_by_email ON app_devices (email);
 """
@@ -483,7 +484,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if delivery_columns and "claim_token" not in delivery_columns:
         conn.execute("ALTER TABLE intake_deliveries ADD COLUMN claim_token TEXT")
     device_columns = {row[1] for row in conn.execute("PRAGMA table_info(app_devices)")}
-    for column in ("apns_token", "apns_env", "sounds"):
+    for column in ("apns_token", "apns_env", "sounds", "preview_key"):
         if device_columns and column not in device_columns:
             conn.execute(f"ALTER TABLE app_devices ADD COLUMN {column} TEXT")
     chat_columns = {row[1] for row in conn.execute("PRAGMA table_info(chat_messages)")}

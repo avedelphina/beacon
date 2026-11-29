@@ -7,6 +7,13 @@
 	objects = {
 
 /* Begin PBXContainerItemProxy section */
+		A10000000000000000000028 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000021;
+			remoteInfo = BeaconNotifications;
+		};
 		A10000000000000000000012 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = A10000000000000000000001 /* Project object */;
@@ -16,7 +23,26 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXBuildFile section */
+		A10000000000000000000027 /* BeaconNotifications.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000020 /* BeaconNotifications.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A10000000000000000000026 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A10000000000000000000027 /* BeaconNotifications.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		A10000000000000000000020 /* BeaconNotifications.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BeaconNotifications.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000005 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		A10000000000000000000008 /* Beacon.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Beacon.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000009 /* BeaconTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BeaconTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -31,6 +57,16 @@
 		A10000000000000000000007 /* BeaconTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = BeaconTests;
+			sourceTree = "<group>";
+		};
+		A1000000000000000000002A /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		A1000000000000000000002B /* BeaconNotifications */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = BeaconNotifications;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -50,6 +86,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000000000000000000023 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -59,6 +102,8 @@
 				A10000000000000000000004 /* Config */,
 				A10000000000000000000006 /* Beacon */,
 				A10000000000000000000007 /* BeaconTests */,
+				A1000000000000000000002A /* Shared */,
+				A1000000000000000000002B /* BeaconNotifications */,
 				A10000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -68,6 +113,7 @@
 			children = (
 				A10000000000000000000008 /* Beacon.app */,
 				A10000000000000000000009 /* BeaconTests.xctest */,
+				A10000000000000000000020 /* BeaconNotifications.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -90,13 +136,16 @@
 				A1000000000000000000000C /* Sources */,
 				A1000000000000000000000D /* Frameworks */,
 				A1000000000000000000000E /* Resources */,
+				A10000000000000000000026 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A10000000000000000000029 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000006 /* Beacon */,
+				A1000000000000000000002A /* Shared */,
 			);
 			name = Beacon;
 			productName = Beacon;
@@ -124,6 +173,27 @@
 			productReference = A10000000000000000000009 /* BeaconTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		A10000000000000000000021 /* BeaconNotifications */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1000000000000000000002C /* Build configuration list for PBXNativeTarget "BeaconNotifications" */;
+			buildPhases = (
+				A10000000000000000000022 /* Sources */,
+				A10000000000000000000023 /* Frameworks */,
+				A10000000000000000000024 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A1000000000000000000002A /* Shared */,
+				A1000000000000000000002B /* BeaconNotifications */,
+			);
+			name = BeaconNotifications;
+			productName = BeaconNotifications;
+			productReference = A10000000000000000000020 /* BeaconNotifications.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -135,6 +205,9 @@
 				LastUpgradeCheck = 2720;
 				TargetAttributes = {
 					A1000000000000000000000A = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					A10000000000000000000021 = {
 						CreatedOnToolsVersion = 27.2;
 					};
 					A1000000000000000000000B = {
@@ -159,6 +232,7 @@
 			targets = (
 				A1000000000000000000000A /* Beacon */,
 				A1000000000000000000000B /* BeaconTests */,
+				A10000000000000000000021 /* BeaconNotifications */,
 			);
 		};
 /* End PBXProject section */
@@ -172,6 +246,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A10000000000000000000011 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000024 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -195,6 +276,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000000000000000000022 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -202,6 +290,11 @@
 			isa = PBXTargetDependency;
 			target = A1000000000000000000000A /* Beacon */;
 			targetProxy = A10000000000000000000012 /* PBXContainerItemProxy */;
+		};
+		A10000000000000000000029 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000021 /* BeaconNotifications */;
+			targetProxy = A10000000000000000000028 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -234,6 +327,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Config/Beacon.entitlements;
 				ENABLE_PREVIEWS = YES;
+				INFOPLIST_FILE = "Config/Beacon-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Beacon;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
@@ -254,6 +348,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Config/Beacon.entitlements;
 				ENABLE_PREVIEWS = YES;
+				INFOPLIST_FILE = "Config/Beacon-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Beacon;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
@@ -288,6 +383,36 @@
 			};
 			name = Release;
 		};
+		A1000000000000000000002D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/Notifications.entitlements;
+				INFOPLIST_FILE = "Config/Notifications-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Beacon;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BEACON_BUNDLE_ID).notifications";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+			};
+			name = Debug;
+		};
+		A1000000000000000000002E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/Notifications.entitlements;
+				INFOPLIST_FILE = "Config/Notifications-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Beacon;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BEACON_BUNDLE_ID).notifications";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -314,6 +439,15 @@
 			buildConfigurations = (
 				A1000000000000000000001B /* Debug */,
 				A1000000000000000000001C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1000000000000000000002C /* Build configuration list for PBXNativeTarget "BeaconNotifications" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1000000000000000000002D /* Debug */,
+				A1000000000000000000002E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -45,6 +45,7 @@ struct SettingsView: View {
                         Text("Without them this device hears nothing about requests that wait for you.")
                     }
                 }
+                PreviewSection()
                 SoundsSection()
                 Section {
                     Button("Log out", role: .destructive, action: logOut)
@@ -86,6 +87,42 @@ struct SettingsView: View {
                 }
             }
             session.forget()
+        }
+    }
+}
+
+/// Whether this phone's chat notifications show what was said. Off until chosen here.
+struct PreviewSection: View {
+    @Environment(Session.self) private var session
+    @State private var on = PreviewKey.load() != nil
+    @State private var working = false
+    @State private var problem: String?
+
+    var body: some View {
+        Section {
+            Toggle("Show message text", isOn: Binding(get: { on }, set: change)).disabled(working)
+            if let problem { Text(problem).foregroundStyle(.red) }
+        } header: {
+            Text("Chat notifications")
+        } footer: {
+            Text("The start of an agent's message, encrypted for this phone so that Apple cannot read it. Whether a locked screen shows it is set in the system's Settings, under Notifications, Show Previews.")
+        }
+    }
+
+    private func change(_ wanted: Bool) {
+        on = wanted
+        working = true
+        problem = nil
+        Task {
+            defer { working = false }
+            do {
+                try await session.setPreviews(wanted)
+            } catch APIError.loggedOut {
+                session.forget()
+            } catch {
+                problem = error.localizedDescription
+                on = PreviewKey.load() != nil
+            }
         }
     }
 }

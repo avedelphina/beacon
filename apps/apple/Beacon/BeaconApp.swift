@@ -84,7 +84,8 @@ final class Session {
         waiting = Waiting()
         chatAgents = []
         profiles = [:]
-        try? FileManager.default.removeItem(at: Profiles.folder)
+        try? FileManager.default.removeItem(at: Shared.folder)
+        PreviewKey.forget()
     }
 
     /// Checks that this Beacon's `api` is one the app understands. Called after login and at launch.

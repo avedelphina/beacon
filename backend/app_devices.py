@@ -190,7 +190,7 @@ def apns_targets(people: set[str]) -> list[dict]:
     """The devices of these people that Apple can deliver to, and not idle past their expiry."""
     people = {p.casefold() for p in people}
     with opstore.connect() as db:
-        rows = db.execute("SELECT id, email, apns_token, apns_env, sounds FROM app_devices"
+        rows = db.execute("SELECT id, email, apns_token, apns_env, sounds, preview_key FROM app_devices"
                           " WHERE apns_token IS NOT NULL AND last_seen_at > ?", (time.time() - IDLE_SECONDS,)).fetchall()
     return [dict(r) | {"sounds": json.loads(r["sounds"] or "{}")} for r in rows if r["email"] in people]
 
@@ -198,6 +198,11 @@ def apns_targets(people: set[str]) -> list[dict]:
 def set_sounds(device_id: str, sounds: dict) -> None:
     with opstore.connect() as db:
         db.execute("UPDATE app_devices SET sounds = ? WHERE id = ?", (json.dumps(sounds, sort_keys=True), device_id))
+
+
+def set_preview_key(device_id: str, key: str | None) -> None:
+    with opstore.connect() as db:
+        db.execute("UPDATE app_devices SET preview_key = ? WHERE id = ?", (key, device_id))
 
 
 def devices(email: str | None) -> list[dict]:
@@ -291,6 +296,30 @@ def choose_sounds(body: Sounds, request: Request) -> dict:
     if device is None:
         raise HTTPException(409, "only a device logged in through the app has sounds")
     set_sounds(device["id"], body.model_dump())
+    return {"ok": True}
+
+
+class Preview(BaseModel):
+    """The AES-256 key this device made for its previews, base64; null turns them off."""
+
+    key: str | None = Field(None, max_length=44)
+
+
+@router.put("/api/app/devices/self/preview")
+def choose_preview(body: Preview, request: Request) -> dict:
+    """Message text in chat notifications, per device and off until the device asks. The text is
+    sealed with the device's key, so Apple, which carries it, cannot read it (backend/apns.py).
+    Beacon holds the conversation anyway, so holding the key costs nothing more."""
+    device = getattr(request.state, "app_device", None)
+    if device is None:
+        raise HTTPException(409, "only a device logged in through the app has previews")
+    if body.key is not None:
+        try:
+            if len(base64.b64decode(body.key, validate=True)) != 32:
+                raise ValueError
+        except ValueError:
+            raise HTTPException(400, "key is 32 bytes, base64")
+    set_preview_key(device["id"], body.key)
     return {"ok": True}
 
 

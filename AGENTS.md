@@ -66,7 +66,8 @@ backend/
   chat.py         an owner talking with their own agent: queue both ways, 30 days, Face ID
                   grant for the app; only the owner, and never an approval (docs/chat-plan.md)
   apns.py         notifications to the native app (APNs, HTTP/2 via httpx[http2]):
-                  subject only, plus request ids and a category for the actions
+                  subject only, plus request ids and a category for the actions; the one
+                  exception: a chat preview sealed for a device that asked for it
   app_devices.py  native app login: Beacon-issued device tokens (from a Zitadel native
                   client's ID token), Secure Enclave signatures required at CL4/CL5
   audit.py        who did what on hosts: a row per action past the confirm gate (host_actions)

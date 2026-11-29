@@ -474,6 +474,18 @@ def _agent_thread(db, agent, chat: str):
     return row
 
 
+def latest_said(thread_id: int) -> dict | None:
+    """The last thing an agent said in a thread, for a notification preview; `read`: the owner has
+    looked since. What it did on the way is not something said."""
+    with opstore.connect() as db:
+        row = db.execute("SELECT m.body, m.kind, m.file, m.final, m.rev, m.created_at, t.read_at FROM chat_messages m"
+                         " JOIN chat_threads t ON t.id = m.thread_id WHERE m.thread_id = ? AND m.sender = 'agent'"
+                         " AND m.kind != 'activity' ORDER BY m.id DESC LIMIT 1", (thread_id,)).fetchone()
+    if row is None:
+        return None
+    return {"text": _preview(row), "final": bool(row["final"]), "rev": row["rev"], "read": row["read_at"] > row["created_at"]}
+
+
 def agent_says(agent, chat: str, text: str, remote_id: str, final: bool, kind: str = "text",
                file: dict | None = None) -> tuple[int, str, str] | None:
     """Store a new message from the agent; (thread, owner) when the owner should be told."""
