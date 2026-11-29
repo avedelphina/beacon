@@ -100,7 +100,7 @@ struct PreviewSection: View {
 
     var body: some View {
         Section {
-            Toggle("Show message text", isOn: Binding(get: { on }, set: change)).disabled(working)
+            Toggle("Show message text", isOn: Binding(get: { on }, set: { change($0) })).disabled(working)
             if let problem { Text(problem).foregroundStyle(.red) }
         } header: {
             Text("Chat notifications")
