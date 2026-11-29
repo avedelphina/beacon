@@ -1,3 +1,4 @@
+import AVFoundation
 import CryptoKit
 import Foundation
 import Testing
@@ -535,5 +536,38 @@ struct MentionTests {
         #expect(Chat.suggestions("mail me@al", agents: agents) == [])
         #expect(Chat.suggestions("@alpha ", agents: agents) == [] && Chat.suggestions("@bravo", agents: agents) == [])
         #expect(Chat.completing("ask @al", with: "alpha") == "ask @alpha ")
+    }
+}
+
+struct OwnToneTests {
+    private func folder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    @Test func aShortSoundIsKeptAsCustomWavAndALongOneRefused() throws {
+        let place = try folder()
+        defer { try? FileManager.default.removeItem(at: place) }
+        let source = try #require(Tones.url("ping"))
+        let target = place.appending(path: "custom.wav")
+        try Tones.importTone(from: source, to: target)
+        try Tones.importTone(from: source, to: target)  // again: replaced
+        #expect(try Data(contentsOf: target).starts(with: Data("RIFF".utf8)))
+
+        // 31 seconds of silence at 8 kHz.
+        let long = place.appending(path: "long.wav")
+        do {
+            let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1))
+            let file = try AVAudioFile(forWriting: long, settings: format.settings)
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 248_000))
+            buffer.frameLength = 248_000
+            try file.write(from: buffer)
+        }
+        #expect(throws: (any Error).self) { try Tones.importTone(from: long, to: place.appending(path: "no.wav")) }
+        let text = place.appending(path: "not-a-sound.wav")
+        try Data("hello".utf8).write(to: text)
+        #expect(throws: (any Error).self) { try Tones.importTone(from: text, to: place.appending(path: "no.wav")) }
+        #expect(!FileManager.default.fileExists(atPath: place.appending(path: "no.wav").path()))
     }
 }

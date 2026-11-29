@@ -5,13 +5,14 @@
 ### Added
 
 - **Files in chat**, 10 MB at most. Send a photo, a camera shot or a file; an agent's file shows as a
-  card and is fetched only when you tap it. Before, every file path an answer mentioned ended in
+  card and is fetched only when you tap it. Before, a file an agent tried to send ended in
   "Couldn't deliver the file attachment".
 - **Cards and requests in chat**: make a card from a message, tap "#12" to open that card, answer the
   agent's waiting requests from the top of its conversation, and "Discuss" a card or request.
 - **"@name" in a chat** brings another of your agents into the conversation. It gets what was said,
   quoted as information and only as far as the access policy lets the author reach it; its answers
   appear under its name. Only you can mention.
+- **Your own notification tone**: import a sound file of up to 30 seconds in the app's Settings.
 
 ### Changed
 
