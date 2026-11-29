@@ -33,6 +33,12 @@ final class Session {
     var openChat: ChatTarget?
     /// Cards to show, from a tapped notification ("2 board cards not moving").
     var openCards: [Int]?
+    /// What a conversation started from a card or request begins with.
+    var chatDraft: String?
+    /// Which agents this person can chat with, as the Chats tab last heard (names only).
+    var chatAgents: [String] = UserDefaults.standard.stringArray(forKey: "chatAgents") ?? [] {
+        didSet { UserDefaults.standard.set(chatAgents, forKey: "chatAgents") }
+    }
     /// What waits on this person (GET /api/app/badge): the app icon's number and the tabs'.
     var waiting = Waiting()
     /// Bumped when something changed the requests (a notice arrived, an answer from a notification).
@@ -74,6 +80,7 @@ final class Session {
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         UNUserNotificationCenter.current().setBadgeCount(0)
         waiting = Waiting()
+        chatAgents = []
     }
 
     /// Checks that this Beacon's `api` is one the app understands. Called after login and at launch.

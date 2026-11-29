@@ -188,6 +188,7 @@ struct ChatsView: View {
         guard let client = session.client else { return }
         do {
             agents = try await client.get("/api/chat/agents")
+            session.chatAgents = agents.map(\.id)
             threads = try await client.get("/api/chat/threads")
             locked = false
             problem = nil
@@ -263,6 +264,8 @@ struct ChatThreadView: View {
     @State private var messages: [ChatMessage] = []
     @State private var text = ""
     @State private var attachment: Attachment?
+    @State private var shownCard: CardNumber?
+    @State private var carding: ChatMessage?
     @State private var replying: ChatMessage?
     @State private var sending = false
     @State private var locked = false
@@ -279,7 +282,7 @@ struct ChatThreadView: View {
                                 ActivityRow(message: message, working: !message.final && message.id == messages.last?.id)
                             } else {
                                 Bubble(message: message, newest: message.id == messages.last?.id, reply: { replying = message },
-                                       cancel: { cancel(message) })
+                                       cancel: { cancel(message) }, makeCard: { carding = message })
                             }
                         }
                         .id(message.id)
@@ -312,7 +315,27 @@ struct ChatThreadView: View {
                     .disabled(threadID == nil || sending)
             }
         }
-        .onAppear { if threadID == nil { threadID = target.thread } }
+        .onAppear {
+            if threadID == nil { threadID = target.thread }
+            if let draft = session.chatDraft, target.thread == nil, text.isEmpty {
+                text = draft
+                session.chatDraft = nil
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { WaitingRequests(agent: target.agent) }
+        .environment(\.cardLinks, true)
+        .environment(\.openURL, OpenURLAction { url in
+            // Only the card links made here; there are no others, and none would be followed.
+            if let number = ChatCards.number(url) { shownCard = CardNumber(id: number) }
+            return .handled
+        })
+        .sheet(item: $shownCard) { card in
+            NavigationStack {
+                CardView(id: card.id, onChange: {})
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { shownCard = nil } } }
+            }
+        }
+        .sheet(item: $carding) { message in MakeCardSheet(agent: target.agent, message: message.text) }
         // Asks again and again while this conversation is in front; leaving it or the app ends that.
         .task(id: poll) { await follow() }
         .onDisappear { ChatFiles.clear() }  // what was fetched to look at
@@ -501,6 +524,7 @@ struct Bubble: View {
     let newest: Bool
     let reply: () -> Void
     let cancel: () -> Void
+    let makeCard: () -> Void
 
     var body: some View {
         VStack(alignment: message.fromOwner ? .trailing : .leading, spacing: 2) {
@@ -524,6 +548,7 @@ struct Bubble: View {
                         in: RoundedRectangle(cornerRadius: 18))
             .contextMenu {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
+                if message.file == nil { Button("Make a card…", systemImage: "rectangle.badge.plus", action: makeCard) }
                 if !message.fromOwner { Button("Reply", systemImage: "arrowshape.turn.up.left", action: reply) }
                 if message.state == "queued" { Button("Do not send", systemImage: "trash", role: .destructive, action: cancel) }
             }

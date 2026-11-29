@@ -154,6 +154,11 @@ nonisolated enum Markdown {
 /// An agent's message, block by block.
 struct MarkdownText: View {
     let blocks: [MarkdownBlock]
+    @Environment(\.cardLinks) private var cardLinks
+
+    private func inline(_ text: String) -> AttributedString {
+        cardLinks ? ChatCards.linked(AgentText.render(text)) : AgentText.render(text)
+    }
 
     init(_ text: String) { blocks = Markdown.blocks(text) }
     init(blocks: [MarkdownBlock]) { self.blocks = blocks }
@@ -167,14 +172,14 @@ struct MarkdownText: View {
     @ViewBuilder private func view(_ block: MarkdownBlock) -> some View {
         switch block {
         case let .heading(level, text):
-            Text(AgentText.render(text)).font(level == 1 ? .title3.bold() : level == 2 ? .headline : .subheadline.bold())
+            Text(inline(text)).font(level == 1 ? .title3.bold() : level == 2 ? .headline : .subheadline.bold())
                 .accessibilityAddTraits(.isHeader)
         case let .paragraph(text):
-            Text(AgentText.render(text))
+            Text(inline(text))
         case let .item(depth, marker, text):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(verbatim: marker).foregroundStyle(.secondary).monospacedDigit()
-                Text(AgentText.render(text))
+                Text(inline(text))
             }
             .padding(.leading, CGFloat(depth) * 16)
         case let .code(language, text):
@@ -186,10 +191,10 @@ struct MarkdownText: View {
         case let .table(header, rows):
             ScrollView(.horizontal, showsIndicators: false) {
                 Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-                    GridRow { ForEach(Array(header.enumerated()), id: \.offset) { _, cell in Text(AgentText.render(cell)).bold() } }
+                    GridRow { ForEach(Array(header.enumerated()), id: \.offset) { _, cell in Text(inline(cell)).bold() } }
                     Divider()
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                        GridRow { ForEach(Array(row.enumerated()), id: \.offset) { _, cell in Text(AgentText.render(cell)) } }
+                        GridRow { ForEach(Array(row.enumerated()), id: \.offset) { _, cell in Text(inline(cell)) } }
                     }
                 }
                 .font(.subheadline)

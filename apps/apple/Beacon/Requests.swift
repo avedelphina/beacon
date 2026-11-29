@@ -161,6 +161,7 @@ struct RequestDetailView: View {
                 LabeledContent("State", value: request.state.replacingOccurrences(of: "_", with: " "))
                 if let urgent = request.urgentReason { Text(verbatim: "Urgent: \(urgent)").foregroundStyle(.red) }
                 if request.requireHuman == true { Text(verbatim: "Sent to a person: \(request.escalatedReason ?? "")").foregroundStyle(.orange) }
+                DiscussButton(agent: request.requester, draft: ChatCards.draft(request: request.id, card: request.cardId))
             }
             Section("Plan") {
                 Text(AgentText.render(request.summary)).textSelection(.enabled)

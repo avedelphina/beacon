@@ -501,3 +501,28 @@ struct FileTests {
         #expect(ChatFiles.tooLarge(Data(count: ChatFiles.maxBytes + 1)) != nil && ChatFiles.tooLarge(Data(count: 10)) == nil)
     }
 }
+
+struct ChatCardTests {
+    private func links(_ text: String) -> [String] {
+        let linked = ChatCards.linked(AgentText.render(text))
+        return linked.runs.compactMap { run in run.link.map { "\(String(linked[run.range].characters))=\($0.absoluteString)" } }
+    }
+
+    @Test func onlyCardNumbersBecomeLinks() {
+        #expect(links("See #12 and (#7), not a#3 or v#4x.") == ["#12=beacon-card:12", "#7=beacon-card:7"])
+        #expect(links("**bold** #5") == ["#5=beacon-card:5"])
+        #expect(links("[#9](https://elsewhere.example.com) and https://x.example.com/#8").allSatisfy { $0.hasSuffix("beacon-card:9") })
+        #expect(ChatCards.number(URL(string: "beacon-card:12")!) == 12)
+        #expect(ChatCards.number(URL(string: "https://elsewhere.example.com/12")!) == nil)
+    }
+
+    @Test func aCardsTitleComesFromTheFirstLineThatSaysSomething() {
+        #expect(ChatCards.title(from: "\n## \n- Prune the snapshots\nmore") == "Prune the snapshots")
+        #expect(ChatCards.title(from: String(repeating: "x", count: 300)).count == 120)
+    }
+
+    @Test func aConversationAboutACardQuotesNothingFromIt() {
+        #expect(ChatCards.draft(card: 4) == "About card #4: ")
+        #expect(ChatCards.draft(request: 9, card: 4) == "About your request 9 on card #4: ")
+    }
+}
