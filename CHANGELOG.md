@@ -2,6 +2,45 @@
 
 ## [Unreleased]
 
+## [0.46.0] — 2026-11-29
+
+Agents get a name and a face, and a phone may ask to see what a chat notification says.
+
+### Upgrading
+
+From 0.44.0 or earlier, also do the steps under the releases in between that apply to you.
+
+1. **Back up the database.** Stop Beacon first, so that the copy is complete, and keep the copy outside
+   the repository folder: it holds your whole fleet and your conversations.
+
+   ```bash
+   docker compose stop beacon mcp
+   cp -a state ../beacon-state-0.45   # may need sudo: the files belong to uid 10001
+   ```
+
+2. **Get 0.46.0 and rebuild.** A table and a column are added to the database on the first start.
+
+   ```bash
+   git fetch --tags && git checkout v0.46.0
+   docker compose up -d --build
+   ```
+
+3. **Reload open Beacon tabs**, and quit and reopen the installed web app.
+4. **Agents with chat on** get a new plugin on their next sync and their gateway restarts once. Their
+   hosts need a current sync: those with `update_sync` fetch it themselves, others need the install
+   command again.
+5. **For an agent to name itself**, put `BEACON_PROFILE_NAME` and `BEACON_PROFILE_AVATAR` (the path of
+   a PNG or JPEG) in its `.env`. Optional: names and pictures can also be set in Beacon.
+6. **For the app:** install a build made from this release. It needs two things in your Apple developer
+   account that earlier builds did not: App Groups with `group.<bundle id>`, and a second App ID
+   `<bundle id>.notifications`; building with `-allowProvisioningUpdates` normally registers them.
+   Turn on "Show message text" in its Settings if you want previews. An older app keeps working.
+
+No new settings or dependencies.
+
+**To go back to 0.45.0**, stop `beacon` and `mcp`, put the backup back in place of `state/`, check out
+`v0.45.0` and rebuild. Agents with chat get the older plugin on their next sync.
+
 ### Added
 
 - **Agents' names and pictures**: set by the agent (`BEACON_PROFILE_NAME`, `BEACON_PROFILE_AVATAR`) or by
