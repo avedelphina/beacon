@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Rename leaves tags alone.** It renamed a tag in the policy's `tags` list when the tag was spelled
+  as the agent's id.
+
 ## [0.52.0] — 2026-11-30
 
 Profiles behind one gateway can be agents of their own.
