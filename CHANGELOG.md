@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- **The app runs on macOS** (15 or later; build and notarize it yourself, `apps/apple/TESTFLIGHT.md`).
+  It has the Board as columns with a card panel and drag and drop, conversations beside their list,
+  and a menu bar icon that counts what waits and approves or denies held commands (Touch ID),
+  answers questions, and opens requests and unread chats. App 0.8.0 (build 11).
+- **Swipe a message to the right to reply** in the app; Reply is now on your own messages too.
+
+### Fixed
+
+- **A locked conversation shows nothing** in the app: before, only new messages were held back.
+- **A chat notification opens its own conversation**, not the one already open under another name.
+- **The Requests list no longer shows one row in place of another**: a request, a held command and a
+  question with the same number shared an identity.
+
 ## [0.49.0] — 2026-11-30
 
 The host sync stops breaking the agents it restarts.

@@ -195,6 +195,9 @@ struct FleetDecodingTests {
             #"{"id": 99, "title": "t", "state": "\#(moving.state)", "updated_at": 0, "stuck": true}"#.utf8))
         #expect(Board.column([moving, stuck], moving.state).map(\.id) == [99, moving.id])
         #expect(Board.droppedCard(Board.dragged(99)) == 99 && Board.droppedCard("99") == nil)
+        // The menu offers an approval only under the whole command: long ones, and many-lined ones, do not fit.
+        #expect(Menus.showsWhole("rm -r old") && !Menus.showsWhole(String(repeating: "a", count: 401)))
+        #expect(!Menus.showsWhole("a" + String(repeating: "\n", count: 8) + "rm -r /"))
         #expect(try decode(Card.self, "card.json").events?.isEmpty == false)
     }
 

@@ -1698,8 +1698,9 @@ configured with a fixed API key rather than walked through a browser login.
 ## App and notifications
 
 The page installs as an app (a PWA) on a phone, a tablet or a desktop, and it
-can send notifications. There is also a native iOS and iPadOS app
-([`apps/apple/`](apps/apple), not yet on TestFlight); see
+can send notifications. There is also a native app for iOS, iPadOS and macOS
+([`apps/apple/`](apps/apple), not yet on TestFlight; the Mac one is built and
+notarized by you); see
 [Native app login](#native-app-login).
 
 - **Install it.** iPhone and iPad (iOS 16.4 or later): open Beacon in Safari,
@@ -1775,10 +1776,12 @@ either.
 
 ### Native app login
 
-The iOS and iPadOS app lives in [`apps/apple/`](apps/apple)
+The app for iOS, iPadOS and macOS lives in [`apps/apple/`](apps/apple)
 ([plan](docs/ios-app-plan.md)): requests you can answer (with lock-screen Approve
-and Reject up to CL3), agents with their state, logs, restart and secrets, the
-board, and projects (read, pause, resume, status).
+and Reject up to CL3), chat with your agents, agents with their state, logs,
+restart and secrets, the board, and projects (read, pause, resume, status). On a
+Mac it also sits in the menu bar, where held commands and questions can be
+answered.
 Setup, running it on a device and TestFlight are in
 [`apps/apple/TESTFLIGHT.md`](apps/apple/TESTFLIGHT.md). It does not keep a
 browser session. It logs in once and Beacon gives the device a token of its own.

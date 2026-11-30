@@ -1,4 +1,4 @@
-# Running and releasing the iOS/iPadOS app
+# Running and releasing the app (iOS, iPadOS, macOS)
 
 ## Once
 
@@ -34,6 +34,20 @@
 Run on your own phone: open `Beacon.xcodeproj`, choose the phone, Run. Such a
 build uses Apple's **sandbox** push service; TestFlight builds use production.
 The same `.p8` key serves both.
+
+## Mac
+
+The same target builds for macOS 15 or later. It uses the same bundle id, so the
+same Zitadel application and APNs key serve it; there is nothing to add in Beacon.
+
+- **Run it:** in Xcode choose **My Mac** and Run. Both targets (Beacon and
+  BeaconNotifications) need your team under Signing & Capabilities.
+- **Release it** outside the App Store, notarized: choose **Any Mac**, Product,
+  Archive, Distribute App, **Developer ID**, Upload. When Apple has accepted it,
+  export it and move `Beacon.app` to `/Applications`.
+- The icon stays in the menu bar; the Dock shows the app only while it has a
+  window. A copy in `/Applications` starts at login once you have logged in
+  (turn that off in the menu); a build run from Xcode adds no login item.
 
 ## TestFlight
 
@@ -130,3 +144,15 @@ None of this can be checked in the simulator or in CI.
 - [ ] iPad: both orientations, Split View, a hardware keyboard (⌘R, ⌘↩).
 - [ ] Dark mode, the largest Dynamic Type size, and VoiceOver on the answer
       buttons and the availability labels.
+
+On a Mac:
+
+- [ ] Log in; **Show message text** and a held command's **Approve once with Touch ID** work.
+- [ ] A notification arrives with the window closed, and a click on it opens the window at its subject.
+- [ ] Closing the window removes the Dock icon; the menu bar icon stays and counts what waits.
+- [ ] The menu: approve and deny a held command, answer a question; a long command offers only
+      **Review…**; a request and "conversations have news" open the window.
+- [ ] Started at login (the copy in `/Applications`), no window opens.
+- [ ] Board: drag a card to another column; onto Blocked it asks why. Esc closes the card.
+- [ ] Return sends a chat message; Option-Return makes a new line.
+- [ ] Agent pictures show.

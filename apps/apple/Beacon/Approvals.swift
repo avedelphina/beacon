@@ -31,6 +31,13 @@ nonisolated struct HermesApproval: Decodable, Sendable, Identifiable, Equatable 
     }
 }
 
+nonisolated enum Menus {
+    /// Short enough to be read whole in the Mac's menu; anything longer is reviewed in the window.
+    static func showsWhole(_ text: String) -> Bool {
+        text.count <= 400 && text.split(separator: "\n", omittingEmptySubsequences: false).count <= 8
+    }
+}
+
 extension Session {
     /// Deny needs no Face ID: it only takes something away.
     func answerApproval(_ id: Int, approve: Bool) async throws {
