@@ -11,7 +11,7 @@ struct AgentsView: View {
     @State private var problem: String?
 
     var body: some View {
-        NavigationSplitView {
+        ListDetail {
             List(selection: $selected) {
                 if let problem { Text(problem).foregroundStyle(.red) }
                 ForEach(Self.matching(agents, search)) { agent in
@@ -50,6 +50,7 @@ struct AgentsView: View {
                     ContentUnavailableView("No agent selected", systemImage: "cpu")
                 }
             }
+            .readableWidth()
         }
         .task { await load() }
         .onChange(of: session.openSecrets, initial: true) { if let id = session.openSecrets { selected = id } }
@@ -182,7 +183,12 @@ struct AgentDetailView: View {
             }
             if let problem { Section { Text(problem).foregroundStyle(.red) } }
         }
-        .navigationTitle(agent.id)
+        .phoneTitle(agent.id)
+        .macHeader {
+            PaneHeader(agent: agent.id, title: Profiles.name(agent.id, session.profiles), subtitle: "\(agent.id) · \(agent.host)") {
+                AvailabilityPill(state: availability?.state ?? "unknown")
+            }
+        }
         .task { await load() }
         .sheet(isPresented: $showSecrets) { SecretsView(agent: agent.id) }
         .onChange(of: session.openSecrets, initial: true) {
@@ -255,7 +261,7 @@ struct LogsView: View {
         }
         .defaultScrollAnchor(.bottomLeading)  // the newest lines are at the end
         .navigationTitle("Logs")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .toolbar { ToolbarItem { Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }.keyboardShortcut("r") } }
         .task { await load() }
     }
@@ -320,7 +326,7 @@ struct ChatSettingsSection: View {
             if chat {
                 Toggle("Offer its command-line and desktop conversations", isOn: $local)
                 TextField("Owner's ids elsewhere, e.g. telegram:123", text: $ids)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .literalInput()
                 Toggle("Send its owner what Hermes waits on", isOn: $approvals)
             }
             if let saved, saved != now {

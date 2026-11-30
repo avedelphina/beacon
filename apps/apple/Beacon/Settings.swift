@@ -36,7 +36,7 @@ struct SettingsView: View {
                 }
                 Section {
                     LabeledContent("Notifications", value: Self.describe(notifications))
-                    if notifications == .denied, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                    if notifications == .denied, let url = Platform.notificationSettings {
                         Button("Open notification settings") { openURL(url) }
                     }
                     if let pushProblem = session.pushProblem { Text(pushProblem).foregroundStyle(.red) }
@@ -105,7 +105,7 @@ struct PreviewSection: View {
         } header: {
             Text("Chat notifications")
         } footer: {
-            Text("The start of an agent's message, encrypted for this phone so that Apple cannot read it. Whether a locked screen shows it is set in the system's Settings, under Notifications, Show Previews.")
+            Text("The start of an agent's message, encrypted for this device so that Apple cannot read it. Whether a locked screen shows it is set in the system's Settings, under Notifications, Show Previews.")
         }
     }
 

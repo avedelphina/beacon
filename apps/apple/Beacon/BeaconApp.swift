@@ -4,12 +4,19 @@ import UserNotifications
 @main
 struct BeaconApp: App {
     // The delegate owns the session: notifications arrive there, before or without any view.
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    #else
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
+    #endif
 
     var body: some Scene {
         WindowGroup {
-            RootView().environment(delegate.session)
+            RootView().environment(delegate.session).macForms()
         }
+        #if os(macOS)
+        .defaultSize(width: 1100, height: 760)
+        #endif
     }
 }
 
@@ -82,7 +89,7 @@ final class Session {
         deviceId = nil
         role = nil
         // A logged-out phone shows nothing of Beacon's: no more notices, none left on the lock screen.
-        UIApplication.shared.unregisterForRemoteNotifications()
+        Platform.unregisterForRemoteNotifications()
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         UNUserNotificationCenter.current().setBadgeCount(0)
         waiting = Waiting()
@@ -145,7 +152,7 @@ struct MainView: View {
             Tab("Projects", systemImage: "flag", value: Tabs.projects) { ProjectsView() }
             // A phone's tab bar holds five: there Settings is the gear on Requests.
             if width != .compact {
-                Tab("Settings", systemImage: "gearshape", value: Tabs.settings) { SettingsView() }
+                Tab("Settings", systemImage: "gearshape", value: Tabs.settings) { SettingsView().readableWidth() }
             }
         }
         .tabViewStyle(.sidebarAdaptable)

@@ -6,6 +6,7 @@ import SwiftUI
 
 nonisolated struct HermesQuestion: Decodable, Sendable, Identifiable, Equatable {
     let id: Int
+    var rowID: String { "question-\(id)" }  // shares a list with requests, which also count from 1
     let agent: String
     let question: String
     let choices: [String]
@@ -88,11 +89,11 @@ struct QuestionChoices: View {
                         Spacer(minLength: 0)
                     }
                 }
-                .buttonStyle(.bordered)
+                .choiceStyle()
             }
             if ownWords {
                 HStack(alignment: .bottom) {
-                    TextField(question.choices.isEmpty ? "Your answer" : "Other…", text: $text, axis: .vertical)
+                    WritingField(question.choices.isEmpty ? "Your answer" : "Other…", text: $text)
                         .textFieldStyle(.roundedBorder).lineLimit(1...5)
                     Button("Send", systemImage: "arrow.up.circle.fill") { answer(QuestionReply(text: text)) }
                         .labelStyle(.iconOnly).font(.title2).buttonStyle(.borderless)
@@ -173,8 +174,9 @@ struct QuestionSheet: View {
                 }
             }
             .navigationTitle("Question")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
+        .sheetSize()
     }
 }

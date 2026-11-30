@@ -5,6 +5,7 @@ import SwiftUI
 
 nonisolated struct HermesApproval: Decodable, Sendable, Identifiable, Equatable {
     let id: Int
+    var rowID: String { "command-\(id)" }  // shares a list with requests, which also count from 1
     let agent: String
     let command: String
     let cut: Bool          // too long to show whole: deny only
@@ -98,19 +99,22 @@ struct ApprovalSheet: View {
                 // After the command, so that it has been on screen.
                 if approval.isPending() {
                     Section {
-                        if !approval.cut {
-                            Button("Approve once with \(Biometry.name)") { answer(true) }
+                        AnswerRow {
+                            if !approval.cut {
+                                Button("Approve once with \(Biometry.name)") { answer(true) }.primaryOnMac()
+                            }
+                            Button("Deny", role: .destructive) { answer(false) }
                         }
-                        Button("Deny", role: .destructive) { answer(false) }
                         if let problem { Text(verbatim: problem).foregroundStyle(.red) }
                     }
                     .disabled(working)
                 }
             }
             .navigationTitle("Command")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
+        .sheetSize()
     }
 
     private func answer(_ approve: Bool) {

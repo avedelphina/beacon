@@ -79,7 +79,7 @@ struct ProjectsView: View {
     @State private var problem: String?
 
     var body: some View {
-        NavigationSplitView {
+        ListDetail {
             List(selection: $selected) {
                 if let problem { Text(verbatim: problem).foregroundStyle(.red) }
                 ForEach(projects) { project in
@@ -114,15 +114,17 @@ struct ProjectsView: View {
                     ContentUnavailableView("No project selected", systemImage: "flag")
                 }
             }
+            .readableWidth()
         }
         .task(id: showClosed) { await load() }
-        .onChange(of: session.openProject, initial: true) {
-            // A tapped notification. The project is fetched by id, so a closed one opens too.
-            if let id = session.openProject {
-                selected = id
-                session.openProject = nil
-                Task { await load() }
-            }
+        // A tapped notification. The project is fetched by id, so a closed one opens too. Cleared only
+        // after the load: a Mac replaces the view it has just made.
+        .task(id: session.openProject) {
+            guard let id = session.openProject else { return }
+            await load()
+            guard !Task.isCancelled else { return }
+            selected = id
+            session.openProject = nil
         }
     }
 
@@ -155,7 +157,9 @@ struct ProjectView: View {
         Form {
             if let project {
                 Section {
+                    #if !os(macOS)  // the header says it
                     Text(verbatim: project.name).font(.headline)
+                    #endif
                     LabeledContent("State", value: project.state)
                     LabeledContent("Owner", value: project.owner ?? "operators")
                     if project.state == "paused", let by = project.pausedBy { LabeledContent("Paused by", value: by) }
@@ -174,7 +178,7 @@ struct ProjectView: View {
                 Section("Goal") {
                     Text(project.goal.isEmpty ? AttributedString("None set") : AgentText.render(project.goal)).textSelection(.enabled)
                     if let done = project.doneWhen, !done.isEmpty {
-                        LabeledContent("Done when") { Text(verbatim: done) }
+                        Fact("Done when", done)
                     }
                 }
                 Section {
@@ -184,7 +188,7 @@ struct ProjectView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if project.can.steer && !project.isClosed {
-                        TextField("New status", text: $status, axis: .vertical).lineLimit(1...5)
+                        WritingField("New status", text: $status).lineLimit(1...5)
                         Button("Post status") { change(ProjectChange(status: status.trimmingCharacters(in: .whitespacesAndNewlines))) }
                             .disabled(working || status.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
@@ -218,7 +222,7 @@ struct ProjectView: View {
                     }
                 }
                 Section {
-                    TextField("Comment", text: $comment, axis: .vertical).lineLimit(2...6)
+                    WritingField("Comment", text: $comment).lineLimit(2...6)
                     Button("Add comment", action: addComment)
                         .disabled(working || comment.trimmingCharacters(in: .whitespaces).isEmpty)
                         .keyboardShortcut(.return, modifiers: .command)
@@ -228,8 +232,10 @@ struct ProjectView: View {
             }
             if let problem { Section { Text(verbatim: problem).foregroundStyle(.red) } }
         }
-        .navigationTitle("Project")
-        .navigationBarTitleDisplayMode(.inline)
+        .phoneTitle("Project")
+        .macHeader {
+            if let project { PaneHeader(title: project.name, subtitle: "\(project.state) · \(project.owner ?? "operators")") }
+        }
         .task { await load() }
         .refreshable { await load() }
     }

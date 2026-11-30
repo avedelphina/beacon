@@ -218,7 +218,7 @@ struct CodeBlock: View {
                 Text(verbatim: language.isEmpty ? "code" : language).font(.caption).foregroundStyle(.secondary)
                 Spacer(minLength: 12)
                 Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
-                    UIPasteboard.general.string = code
+                    Platform.copy(code)
                     copied = true
                 }
                 .font(.caption)

@@ -11,7 +11,7 @@ nonisolated struct Profile: Decodable, Sendable, Equatable {
 }
 
 nonisolated enum Profiles {
-    static let side: CGFloat = 256
+    static let side = 256
 
     static func name(_ id: String, _ profiles: [String: Profile]) -> String { profiles[id]?.name ?? id }
 
@@ -24,19 +24,7 @@ nonisolated enum Profiles {
     static func hue(_ id: String) -> Double { Double(id.unicodeScalars.reduce(UInt32(7)) { $0 &* 31 &+ $1.value } % 360) / 360 }
 
     /// The picked picture as a small square JPEG.
-    static func square(_ image: UIImage) -> Data? {
-        let short = min(image.size.width, image.size.height)
-        guard short > 0 else { return nil }
-        let target = min(side, short * image.scale)
-        let format = UIGraphicsImageRendererFormat.default()
-        format.scale = 1
-        let drawn = UIGraphicsImageRenderer(size: CGSize(width: target, height: target), format: format).image { _ in
-            let ratio = target / short
-            let size = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
-            image.draw(in: CGRect(x: (target - size.width) / 2, y: (target - size.height) / 2, width: size.width, height: size.height))
-        }
-        return drawn.jpegData(compressionQuality: 0.85)
-    }
+    static func square(_ data: Data) -> Data? { Pictures.jpeg(data, square: side) }
 }
 
 extension Session {
@@ -52,7 +40,7 @@ extension Session {
                 UserDefaults.standard.removeObject(forKey: key)
                 continue
             }
-            if UserDefaults.standard.integer(forKey: key) != version || !FileManager.default.fileExists(atPath: file.path()),
+            if UserDefaults.standard.integer(forKey: key) != version || !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)),
                let data = try? await client.data("/api/profiles/\(id)/avatar?v=\(version)"), (try? data.write(to: file)) != nil {
                 UserDefaults.standard.set(version, forKey: key)
             }
@@ -70,8 +58,8 @@ struct AgentFace: View {
     var body: some View {
         Group {
             if session.profiles[id]?.avatar != nil,
-               let image = UIImage(contentsOfFile: Shared.picture(id).path()) {
-                Image(uiImage: image).resizable().scaledToFill()
+               let image = PlatformImage(contentsOfFile: Shared.picture(id).path(percentEncoded: false)) {
+                Image(platform: image).resizable().scaledToFill()
             } else {
                 Color(hue: Profiles.hue(id), saturation: 0.45, brightness: 0.75)
                     .overlay(Text(verbatim: String(Profiles.name(id, session.profiles).prefix(1)).uppercased())
@@ -115,12 +103,14 @@ struct ProfileSection: View {
             TextField(profile?.setHere == true ? "Name" : "Set a name (now the agent's own)", text: $name)
             Button("Save name") { send { try await $0.send("PUT", "/api/profiles/\(id)", json: ["name": name]) } }
                 .disabled(working || name.trimmingCharacters(in: .whitespaces).isEmpty)
-            PhotosPicker("Choose a picture…", selection: $picked, matching: .images)
-            if profile?.setHere == true {
-                Button("Use the agent's own") {
-                    send { client in
-                        let _: Empty = try await client.send("DELETE", "/api/profiles/\(id)/avatar", body: nil)
-                        return try await client.send("PUT", "/api/profiles/\(id)", json: ["name": String?.none])
+            AnswerRow {
+                PhotosPicker("Choose a picture…", selection: $picked, matching: .images)
+                if profile?.setHere == true {
+                    Button("Use the agent's own") {
+                        send { client in
+                            let _: Empty = try await client.send("DELETE", "/api/profiles/\(id)/avatar", body: nil)
+                            return try await client.send("PUT", "/api/profiles/\(id)", json: ["name": String?.none])
+                        }
                     }
                 }
             }
@@ -133,8 +123,7 @@ struct ProfileSection: View {
             guard let item = picked else { return }
             picked = nil
             send { client in
-                guard let data = try await item.loadTransferable(type: Data.self), let image = UIImage(data: data),
-                      let small = Profiles.square(image) else {
+                guard let data = try await item.loadTransferable(type: Data.self), let small = Profiles.square(data) else {
                     throw APIError.unreadable("That picture could not be read.")
                 }
                 return try await client.send("PUT", "/api/profiles/\(id)/avatar", body: small, contentType: "application/octet-stream")

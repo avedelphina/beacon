@@ -1,5 +1,5 @@
 import CryptoKit
-import UIKit
+import SwiftUI
 import UserNotifications
 
 /// Notifications from Beacon through APNs (backend/apns.py). A notification holds only the subject
@@ -93,14 +93,36 @@ nonisolated enum Notices {
     }
 }
 
-final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+#if os(macOS)
+typealias PlatformApplicationDelegate = NSApplicationDelegate
+#else
+typealias PlatformApplicationDelegate = UIApplicationDelegate
+#endif
+
+final class AppDelegate: NSObject, PlatformApplicationDelegate, UNUserNotificationCenterDelegate {
     let session = Session()
 
-    func application(_ application: UIApplication,
-                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+    private func listen() {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         center.setNotificationCategories(Notices.categories())
+    }
+
+    #if os(macOS)
+    // Before launching ends, or the notification that opened the app is missed.
+    func applicationWillFinishLaunching(_ notification: Notification) { listen() }
+
+    func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Task { await session.registerPush(deviceToken) }
+    }
+
+    func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        session.pushProblem = error.localizedDescription
+    }
+    #else
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        listen()
         return true
     }
 
@@ -111,6 +133,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         session.pushProblem = error.localizedDescription
     }
+    #endif
 
     /// In the foreground: show it anyway, and refresh the list, since it is news about it.
     func userNotificationCenter(_ center: UNUserNotificationCenter,
@@ -179,13 +202,13 @@ extension Session {
     func startNotifications() async {
         let center = UNUserNotificationCenter.current()
         let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
-        if granted { UIApplication.shared.registerForRemoteNotifications() }
+        if granted { Platform.registerForRemoteNotifications() }
     }
 
     /// Allowed in the system's Settings after the first launch: register without asking again.
     func resumeNotifications() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
-        if settings.authorizationStatus == .authorized { UIApplication.shared.registerForRemoteNotifications() }
+        if settings.authorizationStatus == .authorized { Platform.registerForRemoteNotifications() }
     }
 
     func registerPush(_ token: Data) async {

@@ -38,7 +38,7 @@ nonisolated enum Shared {
 /// at log out. In the app group's keychain so the extension can read it, also while locked.
 nonisolated enum PreviewKey {
     private static var item: [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: "beacon", kSecAttrAccount: "preview-key",
+        [kSecClass: kSecClassGenericPassword, kSecUseDataProtectionKeychain: true, kSecAttrService: "beacon", kSecAttrAccount: "preview-key",
          kSecAttrAccessGroup: Shared.group]
     }
 

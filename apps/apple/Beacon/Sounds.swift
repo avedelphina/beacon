@@ -37,7 +37,7 @@ nonisolated enum Tones {
     }
 
     static var ownFile: URL { folder.appending(path: "custom.wav") }
-    static var hasOwn: Bool { FileManager.default.fileExists(atPath: ownFile.path()) }
+    static var hasOwn: Bool { FileManager.default.fileExists(atPath: ownFile.path(percentEncoded: false)) }
 
     /// Keeps `source` as custom.wav: linear PCM, which notifications can play, whatever it was.
     static func importTone(from source: URL, to target: URL) throws {
