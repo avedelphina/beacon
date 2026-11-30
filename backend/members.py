@@ -104,6 +104,8 @@ _ROUTES = [(method, re.compile(pattern), subject) for method, pattern, subject i
     ("POST", r"/api/hermes-questions/\d+", None),
     ("POST", r"/api/chat/unlock", None),
     ("GET", r"/api/chat/agents", None),
+    # Letting the operator help with an agent: its owner only, which backend/chat.py checks.
+    ("PUT", r"/api/chat/agents/[^/]+/help", None),
     ("GET", r"/api/chat/threads", None),
     ("POST", r"/api/chat/threads", None),
     ("GET", r"/api/chat/threads/\d+", None),

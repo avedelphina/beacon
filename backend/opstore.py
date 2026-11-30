@@ -359,7 +359,14 @@ CREATE TABLE IF NOT EXISTS chat_threads (
     created_at  REAL NOT NULL,
     updated_at  REAL NOT NULL,
     read_at     REAL NOT NULL,
-    notified    INTEGER NOT NULL DEFAULT 0
+    notified    INTEGER NOT NULL DEFAULT 0,
+    guest       TEXT                -- an operator talking with someone else's agent (docs/guest-help.md); NULL: the owner
+);
+-- An owner letting the operator help: while it lasts, tools work in guest conversations with the agent.
+CREATE TABLE IF NOT EXISTS chat_help (
+    agent       TEXT PRIMARY KEY,
+    owner       TEXT NOT NULL,      -- who said yes; a later owner of the agent has not
+    until       REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS chat_messages (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -517,6 +524,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     for column in ("apns_token", "apns_env", "sounds", "preview_key"):
         if device_columns and column not in device_columns:
             conn.execute(f"ALTER TABLE app_devices ADD COLUMN {column} TEXT")
+    thread_columns = {row[1] for row in conn.execute("PRAGMA table_info(chat_threads)")}
+    if thread_columns and "guest" not in thread_columns:
+        conn.execute("ALTER TABLE chat_threads ADD COLUMN guest TEXT")
     chat_columns = {row[1] for row in conn.execute("PRAGMA table_info(chat_messages)")}
     if chat_columns and "kind" not in chat_columns:
         conn.execute("ALTER TABLE chat_messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'")

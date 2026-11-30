@@ -2,7 +2,8 @@
 
 A Hermes platform plugin, using only the platform interface. The agent connects out: it long-polls
 Beacon for what its owner wrote and posts what it says, so no port is opened and Beacon never has to
-reach the host. Beacon lets only the owner write here, so whatever arrives is the owner's.
+reach the host. Whatever arrives is the owner's, except what Beacon marks as a guest's: its operator,
+whose conversations get no tools unless the owner lets them help (guests.py).
 """
 
 import asyncio
@@ -16,7 +17,7 @@ import httpx
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.base import BasePlatformAdapter, MessageEvent, MessageType, SendResult
 
-from . import activity, approvals, files, profile, sessions
+from . import activity, approvals, files, guests, profile, sessions
 
 try:  # how a profile's secrets are read where one gateway serves several
     from agent.secret_scope import get_secret as _secret
@@ -26,7 +27,7 @@ except ImportError:
     def _secret(name, default=""):
         return _environ.get(name, default)
 
-PLUGIN_VERSION = "1.9.0"
+PLUGIN_VERSION = "1.10.0"
 OWNER = "owner"              # the only user there is; also the home channel's name
 HOME = "home"                # Beacon's name for the conversation scheduled results go to
 MAX_LENGTH = 32000           # Beacon keeps 32 KB
@@ -65,6 +66,13 @@ def home_chats() -> dict:
 
 
 def hermes_version() -> str:
+    """Hermes's own word for it: recent installs give their package metadata as "0.0.0". Beacon
+    lets a guest talk only to a Hermes new enough to refuse a call when a hook fails."""
+    try:
+        from hermes_cli import __version__
+        return str(__version__)
+    except Exception:
+        pass
     try:
         from importlib.metadata import version
         return version("hermes-agent")
@@ -99,7 +107,7 @@ def _on_tool(tool_name: str = "", args=None, **_) -> None:
     """Hermes's pre_tool_call hook. Returns nothing: it neither blocks nor changes a call."""
     try:
         chat = activity.current_chat()
-        if chat:
+        if chat and (not guests.is_guest(chat) or guests.HELP.helping(chat)):
             ACTIVITY.step(HOME if chat == OWNER else chat, activity.describe(tool_name, args))
     except Exception as exc:
         logger.debug("beacon-chat: tool call not reported: %s", exc)
@@ -141,6 +149,7 @@ class BeaconChatAdapter(BasePlatformAdapter):
         self._task = None
         self._handled: dict[int, float] = {}  # delivered ids, in case a receipt got lost
         self._profile = None
+        self._helping = False
 
     async def connect(self, *, is_reconnect: bool = False) -> bool:
         if not _configured():
@@ -179,8 +188,12 @@ class BeaconChatAdapter(BasePlatformAdapter):
             try:
                 await self._tell_profile()
                 async with _client(POLL_TIMEOUT) as client:
-                    response = await client.get(_setting("BEACON_CHAT_URL"))
+                    # Whether it holds a yes now: Beacon answers at once when that is out of date.
+                    response = await client.get(_setting("BEACON_CHAT_URL"),
+                                                headers={"X-Beacon-Helping": "1" if self._helping else "0"})
                     response.raise_for_status()
+                self._helping = bool(response.json().get("help"))
+                guests.HELP.told(_setting("BEACON_CHAT_URL"), response.json().get("help"))
                 APPROVALS.on = QUESTIONS.on = bool(response.json().get("relay_approvals"))
                 for given in response.json().get("questions", []):
                     await asyncio.to_thread(QUESTIONS.answer, given)
@@ -201,12 +214,15 @@ class BeaconChatAdapter(BasePlatformAdapter):
 
     async def _deliver(self, message: dict) -> None:
         text = message["text"].strip()
-        if text.startswith("/") and text not in COMMANDS:
+        guest = message.get("guest")
+        if guest is not None and not guests.is_guest(message["chat"]):
+            logger.warning("beacon-chat: refused a guest's message without a guest's conversation")
+        elif text.startswith("/") and (text not in COMMANDS or (guest is not None and text != "/stop")):
             logger.warning("beacon-chat: refused a command Beacon should not have sent")
         elif message["id"] not in self._handled:
             chat = message["chat"]
             mid = f"beacon-{message['id']}"
-            source = self._owner_source(chat, mid)
+            source = self._owner_source(chat, mid) if guest is None else self._guest_source(chat, guest, mid)
             ACTIVITY.close(chat)
             kind, attached = MessageType.TEXT, {}
             if message.get("file"):  # fetched first: if that fails, the message is offered again
@@ -217,13 +233,23 @@ class BeaconChatAdapter(BasePlatformAdapter):
                 path = await files.keep(response.content, message["file"]["name"])
                 kind = MessageType.PHOTO if mime.startswith("image/") else MessageType.DOCUMENT
                 attached = {"media_urls": [path], "media_types": [mime]}
-            await self.handle_message(MessageEvent(text=compose(message), message_type=kind,
+            said = compose(message)
+            if guest is not None and not said.startswith("/"):
+                said = guests.compose(said, guest.get("name", ""), guests.HELP.helping(chat))
+            await self.handle_message(MessageEvent(text=said, message_type=kind,
                                                    source=source, message_id=mid, **attached))
             self._handled[message["id"]] = time.time()
             for old in [k for k, at in self._handled.items() if at < time.time() - 86400]:
                 del self._handled[old]
         # Only after Hermes has it: a message lost in between is offered again.
         await _post({"type": "receipt", "ids": [message["id"]]})
+
+    def _guest_source(self, chat: str, guest: dict, message_id: str):
+        # The allowed user is "owner": a guest passes that gate under it, in a conversation of its own,
+        # and is named for what they are.
+        return self.build_source(chat_id=chat, chat_name="Operator", chat_type="dm", user_id=OWNER,
+                                 user_name=f"{guests.clean(guest.get('name', ''))} (operator, not your owner)",
+                                 message_id=message_id)
 
     def _owner_source(self, chat: str, message_id: str | None = None):
         return self.build_source(chat_id=chat, chat_name="Owner", chat_type="dm", user_id=OWNER,
@@ -277,6 +303,9 @@ class BeaconChatAdapter(BasePlatformAdapter):
 
     async def _offer(self, chat_id: str, file_path: str, caption: str | None, name: str | None = None) -> SendResult:
         chat = HOME if chat_id == OWNER else chat_id
+        # Naming a path in an answer sends the file, with no tool call to refuse: not to a guest.
+        if guests.is_guest(chat) and not guests.HELP.helping(chat):
+            return SendResult(success=False, error="no files to a guest unless your owner lets them help")
         try:
             offered = await asyncio.to_thread(files.offer, file_path, name)
             remote_id = uuid.uuid4().hex
@@ -321,6 +350,7 @@ def _env_enablement() -> dict | None:
 
 
 def register(ctx) -> None:
+    ctx.register_hook("pre_tool_call", guests.guard)  # first: it decides whether anything runs
     ctx.register_hook("pre_tool_call", _on_tool)
     ctx.register_hook("pre_approval_request", APPROVALS.asked)
     ctx.register_hook("pre_tool_call", QUESTIONS.asked)

@@ -35,6 +35,7 @@ COLUMNS = {
     "enrollments": ("agent",),
     "chat_threads": ("agent",),
     "chat_seen": ("agent",),
+    "chat_help": ("agent",),
     "hermes_approvals": ("agent",),
     "agent_profiles": ("agent",),
 }
