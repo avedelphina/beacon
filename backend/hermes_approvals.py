@@ -27,11 +27,12 @@ import unicodedata
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import audit, chat, notify, opstore, store
+from . import audit, chat, notify, opstore, store, yolo
 from .clearances import clearance_for
 
 MAX_COMMAND = 8000
 MAX_PER_HOUR = 30          # per agent: more than this is a loop, not questions
+MAX_PER_HOUR_YOLO = 600    # nobody is asked while yolo mode is on, so a long job may raise many
 MAX_SECONDS = 24 * 3600    # whatever the agent says its timeout is
 SHOW_ENDED = 10 * 60       # how long an ended one stays in the list, so the answer's effect is seen
 OUTCOMES = frozenset({"approved", "denied", "answered", "expired", "elsewhere"})
@@ -73,9 +74,14 @@ def raised(agent, request_id: str, command: str, reason: str, platform: str, ask
             return None  # sent again after a lost answer
         count = db.execute("SELECT COUNT(*) FROM hermes_approvals WHERE agent = ? AND created_at > ?",
                            (agent.id, now - 3600)).fetchone()[0]
-        if count >= MAX_PER_HOUR:
+        yolo_on = bool(agent.owner) and enabled(agent) and yolo.until(db, agent) is not None
+        if count >= (MAX_PER_HOUR_YOLO if yolo_on else MAX_PER_HOUR):
             raise chat.ChatError(429, "too many approvals in an hour")
         owner = agent.owner.casefold()
+        # Yolo mode says "once" for the owner. Not to a command too long to be shown whole, and not to
+        # one that may come from a guest: while the operator may help, a Beacon conversation may be theirs.
+        auto = (yolo_on and kind == "command" and len(shown) <= MAX_COMMAND and not re.fullmatch(r"g\d{1,12}", chat_id)
+                and not (platform == "beacon" and chat.help_until(db, agent)))
         row_id = db.execute(
             "INSERT INTO hermes_approvals (agent, owner, request_id, command, cut, reason, platform, asked_by,"
             " created_at, expires_at, kind, choices, multi, thread_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -83,6 +89,12 @@ def raised(agent, request_id: str, command: str, reason: str, platform: str, ask
              visible(platform)[:40], visible(asked_by)[:100], now, now + min(max(seconds, 0), MAX_SECONDS), kind,
              options, int(multi and bool(options)), _thread_of(db, agent, owner, chat_id) if platform == "beacon" else None)
         ).lastrowid
+        if auto:
+            db.execute("UPDATE hermes_approvals SET choice = 'once' WHERE id = ?", (row_id,))
+    if auto:
+        # As for a person's answer: that it was answered, not the command.
+        yolo.record(agent, "answer_hermes_approval", "approved once by yolo mode a command Hermes asked about")
+        return None  # nobody to notify
     return row_id, owner
 
 

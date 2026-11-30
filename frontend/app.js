@@ -329,7 +329,7 @@ function renderAgentTable() {
   renderRows("agents", shown, (a) => `
       <td class="sel op-only"><input type="checkbox" data-select="${esc(a.id)}" aria-label="Select ${esc(a.id)}"${agentSelection.has(a.id) ? " checked" : ""}></td>
       <td id="status-${esc(a.id)}">${statusPill("loading")}</td>
-      <td>${agentFace(a.id)}${agentName(a.id)}${openChatChip(a)}</td>
+      <td>${agentFace(a.id)}${agentName(a.id)}${openChatChip(a)}${yoloChip(a.id)}</td>
       <td>${tagChips(tagsOf(a))}</td>
       <td>${esc(a.type)}</td>
       <td>${esc(a.host)}</td>
@@ -349,8 +349,52 @@ function renderAgentTable() {
   refreshStatuses(shown);
 }
 
+// Yolo mode (backend/yolo.py): which agents have it on, and until when.
+let yoloUntil = {};
+let myEmail = "";
+const yoloTime = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+const yoloChip = (id) => yoloUntil[id] > Date.now() / 1000
+  ? ` <span class="chip chip-warn" title="Beacon answers this agent's approvals by itself">yolo until ${esc(yoloTime(yoloUntil[id]))}</span>` : "";
+
+function renderYolo(id) {
+  const a = allAgents.find((x) => x.id === id);
+  const on = yoloUntil[id] > Date.now() / 1000;
+  const mine = !!a?.owner && a.owner.toLowerCase() === myEmail.toLowerCase();
+  const section = document.getElementById("inspect-yolo");
+  section.hidden = !mine && !(on && !isMember);  // an operator can stop it, only the owner starts it
+  if (section.hidden) return;
+  document.getElementById("inspect-yolo-state").textContent = (on
+    ? `Yolo mode is on until ${yoloTime(yoloUntil[id])}: Beacon answers for the owner.`
+    : "Yolo mode: for a long job, Beacon says yes for you.")
+    + (mine && !a.reach?.chat_approvals ? " This agent's held commands do not reach Beacon, so only its requests are answered." : "");
+  const button = (label, hours) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "link-btn" + (hours ? "" : " danger");
+    b.textContent = label;
+    b.addEventListener("click", async () => {
+      if (hours && !confirm(`Yolo mode for ${id}, ${hours} h?\n\nWithout showing you anything, Beacon will approve in your name `
+        + "the commands its Hermes holds and its approval requests up to CL4. While it is on, anyone this agent takes "
+        + "instructions from can get a held command run.")) return;
+      try {
+        const answer = await json(`/api/agents/${encodeURIComponent(id)}/yolo`, "PUT", { hours });
+        if (answer.until) yoloUntil[id] = answer.until; else delete yoloUntil[id];
+      } catch (err) {
+        alert(err.message);
+      }
+      renderYolo(id);
+      renderAgentTable();
+    });
+    return b;
+  };
+  document.getElementById("inspect-yolo-buttons").replaceChildren(
+    ...(mine ? [1, 4, 24].map((h) => button(`${on ? "Reset to" : "On for"} ${h} h`, h)) : []),
+    ...(on ? [button("Switch off", 0)] : []));
+}
+
 async function renderAgents() {
   allAgents = await api.list("agents");
+  yoloUntil = await json("/api/yolo").catch(() => ({}));
   await loadProfiles();
   for (const id of [...agentSelection]) if (!allAgents.some((a) => a.id === id)) agentSelection.delete(id);
   document.getElementById("tag-names").innerHTML = uniqueTags(allAgents).map((t) => `<option value="${esc(t)}">`).join("");
@@ -423,6 +467,7 @@ async function openInspect(id) {
   }
   const mine = isMember ? allAgents.find((x) => x.id === id) : null;
   document.getElementById("inspect-logs-section").hidden = !!mine && !mine.member_logs;
+  renderYolo(id);
   openModal("inspect-modal");
   const terminal = document.getElementById("inspect-terminal");
   terminal.hidden = true;
@@ -1767,7 +1812,8 @@ function renderWorkflowItems(items) {
       ${w.urgent_reason ? `<p class="wf-flag">Urgent: ${esc(w.urgent_reason)}</p>` : ""}
       <div class="wf-plan">${renderMarkdown(w.summary)}</div>
       ${consulted}
-      ${w.answered_by ? `<p class="hint">Answered by <strong>${esc(w.answered_by)}</strong>, an AI client, for ${esc(w.on_behalf_of)}.</p>` : ""}
+      ${w.answered_by === "yolo" ? `<p class="wf-flag">Approved by yolo mode, switched on by ${esc(w.on_behalf_of)}. Nobody read it.</p>`
+        : w.answered_by ? `<p class="hint">Answered by <strong>${esc(w.answered_by)}</strong>, an AI client, for ${esc(w.on_behalf_of)}.</p>` : ""}
       ${w.require_human ? `<p class="wf-flag">Needs a person: ${esc(w.escalated_reason || "")} <span class="hint">(sent by ${esc(w.escalated_by || "a reviewer")})</span></p>` : ""}
       ${note}${answered}${waiting}
       ${choice}${answerBox}
@@ -2147,6 +2193,7 @@ let isMember = false;
 async function start() {
   const user = await fetch("/auth/me").then((r) => (r.ok ? r.json() : null)).catch(() => null);
   isMember = user?.role === "member";  // no login (auth off): an operator
+  myEmail = user?.email ?? "";
   if (user) {
     document.getElementById("whoami-name").textContent = user.name || user.email || user.sub;
     document.getElementById("whoami").hidden = false;

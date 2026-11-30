@@ -149,6 +149,7 @@ struct AgentDetailView: View {
                 if let notes = agent.notes, !notes.isEmpty { Text(notes) }
             }
             ProfileSection(id: agent.id, owner: agent.owner)
+            if agent.type != "client" { YoloSection(id: agent.id, owner: agent.owner) }
             Section {
                 Button(restarting ? "Restarting…" : "Restart gateway…") { ask() }.disabled(restarting)
                     .confirmationDialog("Restart \(agent.id)?", isPresented: Binding(get: { wouldRun != nil }, set: { if !$0 { wouldRun = nil } }),

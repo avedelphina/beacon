@@ -144,6 +144,7 @@ tbody td:first-child { color: var(--ink); font-family: var(--font-mono); }
 /* A table cell stays a table cell: display:flex on the <td> took it out of the
    table, so its row border broke and the buttons drifted from row to row. */
 .row-actions { white-space: nowrap; text-align: right; }
+.yolo-buttons { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; }
 .row-actions .link-btn + .link-btn { margin-left: 0.5rem; }
 tbody tr:hover td { background: var(--surface-2); }
 /* An agent's name and its chips stay on one line, so no row is taller than the rest. */

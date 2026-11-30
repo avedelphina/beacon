@@ -136,6 +136,16 @@ CAPABILITY_CLEARANCES: dict[str, tuple[Clearance, str]] = {
         "An owner lets the operator, as a guest in a conversation with their agent, have it use its tools "
         "for some hours (docs/guest-help.md). Only the owner: never an AI client, and the app only after Face ID.",
     ),
+    "set_yolo": (
+        Clearance.CL4,
+        "An agent's owner switches yolo mode on or off (backend/yolo.py): for some hours Beacon answers, with their "
+        "authority, the commands the agent's Hermes holds and its approval requests up to CL4. Only the owner "
+        "switches it on (an operator may switch it off), never an AI client, and the app only after Face ID.",
+    ),
+    "answer_workflow_by_yolo": (
+        Clearance.CL4,
+        "A workflow request approved by yolo mode, in advance and unread, as its owner switched it on (set_yolo).",
+    ),
     "answer_hermes_approval": (
         Clearance.CL3,
         "The owner lets their agent run one command its Hermes held back, or denies it. Only the owner, "

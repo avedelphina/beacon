@@ -38,6 +38,7 @@ NOT_AGENTS = {
     "push_subscriptions": {"endpoint", "email", "p256dh", "auth"},
     "chat_threads": {"owner", "title", "origin", "guest"},
     "chat_help": {"owner"},
+    "yolo": {"owner"},
     "chat_messages": {"sender", "body", "state", "remote_id", "kind", "file"},
     "chat_rev": set(),
     "chat_grants": {"device_id"},

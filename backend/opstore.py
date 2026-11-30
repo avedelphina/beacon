@@ -368,6 +368,12 @@ CREATE TABLE IF NOT EXISTS chat_help (
     owner       TEXT NOT NULL,      -- who said yes; a later owner of the agent has not
     until       REAL NOT NULL
 );
+-- Yolo mode (backend/yolo.py): an owner's yes in advance, for one agent, for some hours.
+CREATE TABLE IF NOT EXISTS yolo (
+    agent       TEXT PRIMARY KEY,
+    owner       TEXT NOT NULL,      -- who said yes; a later owner of the agent has not
+    until       REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS chat_messages (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     thread_id   INTEGER NOT NULL REFERENCES chat_threads (id),
