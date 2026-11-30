@@ -19,6 +19,7 @@
     <button class="tab active" data-tab="workflows">Workflows<span class="tab-badge" id="workflows-badge" hidden></span></button>
     <button class="tab" data-tab="board">Board</button>
     <button class="tab" data-tab="projects">Projects</button>
+    <button class="tab" data-tab="chat" id="chat-tab" hidden>Chat<span class="tab-badge" id="chat-badge" hidden></span></button>
     <button class="tab op-only" data-tab="hosts">Hosts</button>
     <button class="tab" data-tab="agents">Agents</button>
     <button class="tab op-only" data-tab="policy">Policy</button>
@@ -163,6 +164,40 @@
     <p class="hint" style="margin:-0.6rem 0 1rem">Requests from agents and people, attached to board cards: decisions (pick an option), questions (answer in words), reviews, and approvals. Responses are bound to the exact plan revision and hash shown here.</p>
     <div class="workflow-list" id="workflow-list"></div>
     <p class="empty" id="workflows-empty" hidden>No workflow requests.</p>
+  </section>
+
+  <section id="chat-view" class="view">
+    <div class="chat">
+      <aside class="chat-list">
+        <form id="chat-new">
+          <select id="chat-agent" aria-label="Agent"></select>
+          <button type="submit" class="btn">New conversation</button>
+        </form>
+        <ul id="chat-threads"></ul>
+      </aside>
+      <p id="chat-empty" class="hint chat-empty">Choose a conversation, or start one.</p>
+      <div id="chat-pane" class="chat-pane" hidden>
+        <header class="chat-head">
+          <button type="button" class="link-btn" id="chat-back">Back</button>
+          <span id="chat-title" class="chat-title"></span>
+          <button type="button" class="link-btn" id="chat-stop">Stop the agent</button>
+          <button type="button" class="link-btn" id="chat-delete">Delete</button>
+        </header>
+        <div id="chat-messages" aria-live="polite"></div>
+        <div id="chat-question"></div>
+        <div id="chat-approval" class="chat-buttons" hidden>
+          <button type="button" class="btn primary" id="chat-approve">Approve the command</button>
+          <button type="button" class="btn" id="chat-deny">Deny</button>
+        </div>
+        <div id="chat-context"></div>
+        <p id="chat-problem" role="alert"></p>
+        <form id="chat-send">
+          <label class="btn">Attach<input type="file" id="chat-file" hidden></label>
+          <textarea id="chat-text" rows="2" aria-label="Message"></textarea>
+          <button type="submit" class="btn primary">Send</button>
+        </form>
+      </div>
+    </div>
   </section>
 
   <section id="policy-view" class="view">
@@ -636,5 +671,6 @@
 </div>
 
 <script src="app.js"></script>
+<script src="chat.js"></script>
 </body>
 </html>
