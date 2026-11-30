@@ -456,3 +456,30 @@ def test_plain_peer_name_goes_through_the_mailbox_when_beacon_is_known(two_agent
     assert outbound["bravo-mailbox"]["url"] == outbound["bravo"]["url"]
     assert outbound["bravo-direct"]["url"] == "http://bravo.test:9900"
     assert outbound["bravo-direct"]["token"] == mesh.token("alpha", "bravo")
+
+
+def test_a_gateway_under_systemd_is_restarted_through_its_service(synced, tmp_path):
+    """Hermes 0.21's own restart would run a second gateway inside the cron job (backend/drivers/hermes_mesh_sync.py)."""
+    sync, state = synced
+    cfg = json.loads((state / "sync.json").read_text())
+    home = Path(cfg["env_file"]).parent
+    proc = tmp_path / "proc"
+    (proc / "4242").mkdir(parents=True)
+    (home / "gateway.pid").write_text(json.dumps({"pid": 4242}))
+    cgroup = proc / "4242" / "cgroup"
+    cgroup.write_text("0::/user.slice/user-1001.slice/user@1001.service/app.slice/hermes-gateway-alpha.service\n")
+    assert sync.service_restart(cfg, {}, proc) == ["systemctl", "--user", "reload-or-restart", "hermes-gateway-alpha.service"]
+    cgroup.write_text("0::/system.slice/cron.service\n")  # left over from such a restart: not its service
+    assert sync.service_restart(cfg, {"PATH": ""}, proc) is None
+    (home / "gateway.pid").unlink()
+    assert sync.service_restart(cfg, {}, proc) is None
+
+
+def test_a_refused_hermes_command_logs_hermes_own_reason():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("sync_for_error", Path(mesh.__file__).parent / "drivers" / "hermes_mesh_sync.py")
+    sync = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sync)
+    err = sync.HermesFailed(1, ["plugins", "enable", "beacon-chat"], "", "Config ref 'x' is not set\nAdmissionRefused: invalid package install stamp\n")
+    assert str(err) == "`hermes plugins enable beacon-chat` failed (exit 1): AdmissionRefused: invalid package install stamp"
+    assert isinstance(err, subprocess.CalledProcessError)

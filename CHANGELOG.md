@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+## [0.49.0] — 2026-11-30
+
+The host sync stops breaking the agents it restarts.
+
+### Upgrading
+
+1. **Back up the database** (stop `beacon` and `mcp`, copy `state/` outside the repository).
+2. `git fetch --tags && git checkout v0.49.0 && docker compose up -d --build`
+3. **Hosts get the new sync** where the policy allows `update_sync`; elsewhere run the install command
+   again, or copy `backend/drivers/hermes_mesh_sync.py` over `beacon-mesh/sync.py`. Older syncs keep
+   working.
+
+No new settings. **To go back to 0.48.0**, restore the backup, check out `v0.48.0` and rebuild; a host
+with the new sync then gets its held messages by Beacon's own call, as before 0.33.
+
+### Fixed
+
+- **A restart from the host sync no longer runs a second gateway.** On Hermes 0.21 `hermes gateway restart`
+  does not see that systemd supervises the gateway: it ran a new one inside the cron job, and the service
+  then failed every few seconds while that copy held the lock. The sync now restarts a gateway through
+  the systemd service that runs it, and warns in its log when a gateway runs outside its service.
+- **The sync log says why Hermes refused a command**, with Hermes's own last line, instead of only "returned
+  non-zero exit status 1".
+
 ### Fixed
 
 - **App: the Agents tab loads by itself again.** Since 0.46.0 it showed "No agents" until you pressed

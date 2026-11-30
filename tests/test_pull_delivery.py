@@ -182,7 +182,7 @@ def test_sync_delivers_held_messages_locally_and_reports(host):
 
     sync.sync(state)
 
-    assert net.version == "3"
+    assert net.version == "4"
     (auth, message), = net.agent_calls
     assert auth == "Bearer tok-bravo-alpha"  # delivered as the original sender
     assert message["parts"][0]["text"].endswith("hi") and message["contextId"] == "ctx-1"
@@ -250,3 +250,12 @@ def test_the_sync_raises_the_agents_reply_window(host):
 
     env = (state.parent / ".env").read_text()
     assert "A2A_REPLY_TIMEOUT=14400" in env and restarts == [1]
+
+
+
+@pytest.mark.parametrize("version", ["3", "4", "12"])
+def test_a_newer_sync_still_takes_its_held_messages_itself(client, pair, version):
+    """A sync version Beacon has not heard of must not fall back to Beacon's own call."""
+    mailbox.enqueue("alpha", "bravo", "message", "hi")
+    config = client.get("/mesh/bravo", headers={**_auth("bravo"), "X-Beacon-Sync-Version": version}).json()
+    assert len(config["inbox"]) == 1 and pair == []

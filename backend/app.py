@@ -84,7 +84,7 @@ async def lifespan(_app):
         yield
 
 
-VERSION = "0.48.0"
+VERSION = "0.49.0"
 
 
 async def _record_actor(request: Request) -> None:
@@ -1266,7 +1266,8 @@ def mesh_config(id_: str, background: BackgroundTasks, authorization: str | None
     except Exception:  # a reminder problem must never cost an agent its config
         logger.exception("board reminders on %s's pull failed", id_)
     config = mesh.config(id_)
-    if x_beacon_sync_version in ("2", "3"):  # 3 adds the direct fallback; it delivers the same way
+    # 2 and later deliver held messages themselves (3 adds the direct fallback, 4 restarts through systemd).
+    if (x_beacon_sync_version or "").isdigit() and int(x_beacon_sync_version) >= 2:
         # The sync delivers held messages to the agent on its own host and
         # reports back: Beacon never has to reach the agent (pull delivery).
         config["inbox"] = mailbox.claim_for_pull(id_)
