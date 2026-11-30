@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The project and card dialogs of the web page are wider (880px instead of 460px and 640px), so long goals,
+  statuses and history are easier to read. Narrow screens look as before.
+
 ## [0.53.0] — 2026-11-30
 
 The operator can talk with an agent as a guest.
