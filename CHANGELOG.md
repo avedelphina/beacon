@@ -8,6 +8,11 @@
   can be called on its own. They share the gateway's tokens, so access rules are not enforced between them
   (README, "Agents served by another's gateway").
 
+### Fixed
+
+- **Rename no longer refuses a name that is only a mailbox or an account** in an old request: in a
+  request's data only the fields that name agents count and change.
+
 ## [0.51.0] — 2026-11-30
 
 Chat in the web page, and renaming agents.
