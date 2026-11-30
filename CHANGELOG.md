@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [0.51.0] — 2026-11-30
+
+Chat in the web page, and renaming agents.
+
+### Upgrading
+
+1. **Back up the database** (stop `beacon` and `mcp`, copy `state/` outside the repository).
+2. `git fetch --tags && git checkout v0.51.0 && docker compose up -d --build`
+
+No new settings, no database change and no new sync. **To go back to 0.50.0**, check out `v0.50.0` and rebuild.
+
 ### Added
 
 - **Rename an agent**: `python -m backend.fleet rename OLD NEW --apply` moves everything that refers to
