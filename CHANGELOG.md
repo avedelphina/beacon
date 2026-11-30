@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [0.54.0] — 2026-11-30
+
+Yolo mode, and a Mac app that updates itself.
+
+### Upgrading
+
+1. **Back up the database** (stop `beacon` and `mcp`, copy `state/` outside the repository).
+2. `git fetch --tags && git checkout v0.54.0 && docker compose up -d --build`
+
+A table is added on the first start. No plugin change; agents' gateways are not restarted. **To go back to
+0.53.1**, check out `v0.53.1` and rebuild; it ignores the added table, and yolo mode ends with it. The yolo
+switch in the app needs a new app build. Mac releases need the one-time setup in `apps/apple/TESTFLIGHT.md`.
+
 ### Added
 
 - **Yolo mode**: an agent's owner switches it on for 1, 4 or 24 hours, and Beacon answers for them the
