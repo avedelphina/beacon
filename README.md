@@ -117,6 +117,27 @@ schedule gives you a copy in a form you can diff.
 
 The sections below show each record as YAML, which is its exported form.
 
+### Renaming an agent
+
+```bash
+python -m backend.fleet rename OLD NEW           # what would change
+python -m backend.fleet rename OLD NEW --apply
+python -m backend.mesh rekey NEW | ssh <its user>@<host> bash
+```
+
+Everything that refers to the agent moves in one transaction: its record, the
+policy (comments too), other agents' `callers`, cron jobs, cards, requests,
+mail, conversations, health and its name and picture. What people and agents
+wrote stays as written. Back up the database first.
+
+The agent's sync token is derived from its id, so until `rekey` has run on its
+host the sync is refused and the agent keeps its last settings. `rekey` gives
+the sync the new id and token and runs it once; the sync then renames the A2A
+settings itself and restarts the gateway as for any change. Other agents pick up
+the new name at their next sync. Where the sync does not live in
+`~/.hermes/beacon-mesh`, pass `--dir`. Not covered: `BEACON_GITEA_AGENT_MAP`
+(the command warns), the agent's own memory, and client agents.
+
 ### `fleet/hosts.yaml`
 
 ```yaml

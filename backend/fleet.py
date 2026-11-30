@@ -14,6 +14,7 @@ directions are inverses:
 
     python -m backend.fleet import [dir]          # merge a fleet/ directory into the store
     python -m backend.fleet export [dir]          # write the store out as one
+    python -m backend.fleet rename OLD NEW [--apply]  # another id for an agent (backend/rename.py)
 
 Import validates every record first and, unless told to skip bad ones, writes
 nothing when any is invalid. It merges: a record with the same id is replaced,
@@ -170,7 +171,27 @@ def main(argv: list[str] | None = None) -> int:
     imp.add_argument("--skip-invalid", action="store_true", help="import the valid records and report the rest")
     exp = sub.add_parser("export", help="write the store out as a fleet/ directory")
     exp.add_argument("dir", nargs="?", type=Path, default=store.FLEET_DIR)
+    ren = sub.add_parser("rename", help="give an agent another id; without --apply only says what would change")
+    ren.add_argument("old")
+    ren.add_argument("new")
+    ren.add_argument("--apply", action="store_true")
     args = parser.parse_args(argv)
+    if args.cmd == "rename":
+        from . import rename
+        try:
+            changed = rename.rename(args.old, args.new, apply=args.apply)
+        except (rename.RenameError, store.NotFound, store.InvalidId, ValueError) as exc:
+            print(f"error: {exc if str(exc) != args.old else 'no such agent: ' + args.old}", file=sys.stderr)
+            return 1
+        for what, count in changed.items():
+            print(f"{count:6}  {what}")
+        for line in rename.warnings(args.old):
+            print(f"warning: {line}")
+        if args.apply:
+            print(f"renamed {args.old} -> {args.new}. Now on its host: python -m backend.mesh rekey {args.new} | ssh <its user>@<host> bash")
+        else:
+            print("nothing changed: add --apply")
+        return 0
     if args.cmd == "export":
         print("exported:", ", ".join(f"{n} {k}" for k, n in export_dir(args.dir).items()), f"-> {args.dir}")
         return 0

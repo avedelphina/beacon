@@ -293,6 +293,34 @@ def install_script(agent_id: str, docker: str | None = None, docker_user: str = 
     return driver.mesh_install_script(agent, beacon_url, pull_token)
 
 
+def rekey_script(agent_id: str, state: str = "$HOME/.hermes/beacon-mesh") -> str:
+    """For a host whose agent got another id (backend/rename.py): its sync learns the new id and
+    the token derived from it, and runs once. Everything else on the host the sync brings in line
+    itself. `state`: the sync's directory, where it is not the usual one. Holds a token: pipe it."""
+    agent = store.get_agent(agent_id)
+    if agent.reach is None:
+        raise ValueError(f"agent {agent_id!r} has no reach block; its host has no sync")
+    return "\n".join([
+        f"# Beacon: new id for this agent's sync: {agent.id}. Contains its pull token: pipe it, don't keep it.",
+        "set -eu",
+        f'dir="{state}"',
+        '[ -f "$dir/sync.json" ] || { echo "[beacon] no sync.json in $dir" >&2; exit 1; }',
+        'cp -p "$dir/sync.json" "$dir/sync.json.before-rename"',
+        'cp -p "$dir/token" "$dir/token.before-rename"',
+        "(umask 077; cat > \"$dir/token\" <<'BEACON_TOKEN'",
+        token(agent.id, BEACON_PEER),
+        "BEACON_TOKEN",
+        ")",
+        "python3 - \"$dir/sync.json\" <<'BEACON_ID'",
+        "import json, sys",
+        "cfg = json.load(open(sys.argv[1]))",
+        f"cfg['agent'] = {agent.id!r}",
+        "json.dump(cfg, open(sys.argv[1], 'w'), indent=2)",
+        "BEACON_ID",
+        'python3 "$dir/sync.py" "$dir" | tee -a "$dir/sync.log"',
+    ]) + "\n"
+
+
 def print_policy() -> int:
     """The whole who-can-call-whom picture in one table, for checking a policy
     before it is applied. Exit 1 when something looks wrong."""
@@ -353,6 +381,9 @@ def main(argv: list[str] | None = None) -> int:
     install.add_argument("agent_id")
     install.add_argument("--docker", metavar="CONTAINER", help="agent runs in this container; script runs on its host as root")
     install.add_argument("--docker-user", default="hermes", help="user Hermes runs as in the container (default: hermes)")
+    rekey = sub.add_parser("rekey", help="print the script that gives a renamed agent's sync its new id and token")
+    rekey.add_argument("agent_id")
+    rekey.add_argument("--dir", default="$HOME/.hermes/beacon-mesh", help="the sync's directory on the host")
     client = sub.add_parser("client-token", help="print the board token and MCP settings for one client agent (an operator's AI client)")
     client.add_argument("agent_id")
     args = parser.parse_args(argv)
@@ -366,7 +397,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
     try:
-        sys.stdout.write(install_script(args.agent_id, args.docker, args.docker_user))
+        sys.stdout.write(rekey_script(args.agent_id, args.dir) if args.cmd == "rekey"
+                         else install_script(args.agent_id, args.docker, args.docker_user))
     except (store.NotFound, ValueError, MissingSecret) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

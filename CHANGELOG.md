@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Rename an agent**: `python -m backend.fleet rename OLD NEW --apply` moves everything that refers to
+  it, and `python -m backend.mesh rekey NEW` gives its host's sync the new id (README, "Renaming an agent").
+
 ## [0.50.0] — 2026-11-30
 
 A Terminal link on agents, and the app on macOS.
