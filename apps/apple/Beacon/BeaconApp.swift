@@ -19,6 +19,7 @@ struct BeaconApp: App {
         .defaultSize(width: 1100, height: 760)
         // Also after quitting with it closed: opening the app shows it. A start at login closes it again.
         .defaultLaunchBehavior(.presented)
+        .commands { UpdateCommands() }
         MenuBarExtra {
             MenuPanel(menu: delegate.menu).environment(delegate.session)
         } label: {

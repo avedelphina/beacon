@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Merged into the generated Info.plist, for the Mac. What Beacon-Info.plist has, and updates. -->
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>INSendMessageIntent</string>
+	</array>
+	<!-- Empty unless the build was given them (the release workflow): then the app never checks. -->
+	<key>SUFeedURL</key>
+	<string>$(BEACON_UPDATE_FEED)</string>
+	<key>SUPublicEDKey</key>
+	<string>$(BEACON_UPDATE_KEY)</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<!-- The app is sandboxed: Sparkle installs through its own XPC service. -->
+	<key>SUEnableInstallerLauncherService</key>
+	<true/>
+</dict>
+</plist>
