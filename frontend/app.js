@@ -179,6 +179,7 @@ function fillHostForm(h) {
   f.ssh_port.value = h?.ssh?.port ?? 22;
   f.ssh_key.value = h?.ssh?.key ?? "";
   f.ssh_config_file.value = h?.ssh?.config_file ?? "";
+  f.terminal_node.value = h?.terminal_node ?? "";
   f.tags.value = h?.tags.join(", ") ?? "";
   document.getElementById("host-modal-title").textContent = h ? `Edit ${h.id}` : "Add host";
 }
@@ -215,6 +216,7 @@ document.getElementById("host-form").addEventListener("submit", async (e) => {
       user: f.ssh_user.value, key: f.ssh_key.value.trim() || null,
       config_file: f.ssh_config_file.value.trim() || null, port: Number(f.ssh_port.value),
     } : null,
+    terminal_node: f.terminal_node.value.trim() || null,
     tags: splitList(f.tags.value),
   };
   try {
@@ -422,6 +424,15 @@ async function openInspect(id) {
   const mine = isMember ? allAgents.find((x) => x.id === id) : null;
   document.getElementById("inspect-logs-section").hidden = !!mine && !mine.member_logs;
   openModal("inspect-modal");
+  const terminal = document.getElementById("inspect-terminal");
+  terminal.hidden = true;
+  terminal.removeAttribute("href");
+  json(`/api/agents/${id}/terminal`).then(({ url }) => {
+    if (url && currentInspectId === id) {
+      terminal.href = url;
+      terminal.hidden = false;
+    }
+  }).catch(() => {});
   const [s, avail] = await Promise.all([api.agentStatus(id), api.availability().then((all) => all[id]).catch(() => null)]);
   document.getElementById("inspect-status").textContent = [
     avail ? `A2A         ${avail.state}${avail.detail ? ` (${avail.detail})` : ""}` : null,

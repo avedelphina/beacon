@@ -48,7 +48,8 @@ def answers(fleet, fake_ssh, monkeypatch):
     monkeypatch.setattr(auth, "ALLOWED_EMAILS", frozenset({"tom@example.com"}))
     monkeypatch.setattr(board.mailbox, "deliver_pending", lambda agent: None)
     monkeypatch.setattr(workflow.time, "time", lambda: NOW)
-    store.upsert_host(make_host("h1"))
+    store.upsert_host(make_host("h1", terminal_node="node-1"))
+    monkeypatch.setenv("BEACON_TERMINAL_URL", "https://teleport.example.com/web/cluster/c/console/node/{node}/{login}")
     store.upsert_agent(Agent.model_validate({"id": "alpha", "type": "hermes", "host": "h1", "owner": "ann@example.com",
                                              "tags": ["family-a"], "notes": "Kitchen assistant",
                                              "reach": {"endpoint": "http://alpha.test:9900", "board": True}}))
@@ -81,6 +82,7 @@ def answers(fleet, fake_ssh, monkeypatch):
         "health-events.json": client.get("/api/agents/alpha/health-events"),
         "status.json": client.get("/api/agents/alpha/status"),
         "logs.json": client.get("/api/agents/alpha/logs"),
+        "terminal.json": client.get("/api/agents/alpha/terminal"),
         "restart-gate.json": client.post("/api/agents/alpha/restart"),
         "restart.json": client.post("/api/agents/alpha/restart?confirm=true"),
     }
@@ -190,7 +192,7 @@ def test_the_notification_payloads_match_what_beacon_sends():
 
 @pytest.mark.parametrize("name", [
     "workflow.json", "workflows.json", "card.json", "version.json", "board.json", "agents.json", "availability.json",
-    "health-events.json", "status.json", "logs.json", "restart-gate.json", "restart.json", "agents-member.json",
+    "health-events.json", "status.json", "logs.json", "terminal.json", "restart-gate.json", "restart.json", "agents-member.json",
     "secrets.json", "secret-put.json", "secret-reveal.json", "projects.json", "project.json", "card-member.json",
     "availability-member.json", "status-member.json", "chat-agents.json", "chat-threads.json", "chat-thread.json",
     "chat-sent.json", "chat-sessions.json", "chat-history.json", "chat-continued.json", "badge.json", "chat-settings.json",

@@ -103,7 +103,8 @@ def test_the_member_list_holds_only_what_the_design_names():
                   key=lambda r: (r[1].startswith("/api/chat"), r)) == [
         ("GET", "/api/agents"), ("GET", "/api/agents/(?P<id>[^/]+)"), ("GET", "/api/agents/(?P<id>[^/]+)/logs"),
         ("GET", "/api/agents/(?P<id>[^/]+)/secrets"),
-        ("GET", "/api/agents/(?P<id>[^/]+)/status"), ("POST", "/api/agents/(?P<id>[^/]+)/restart"),
+        ("GET", "/api/agents/(?P<id>[^/]+)/status"), ("GET", "/api/agents/(?P<id>[^/]+)/terminal"),
+        ("POST", "/api/agents/(?P<id>[^/]+)/restart"),
         ("POST", "/api/agents/(?P<id>[^/]+)/secrets"),
         ("POST", "/api/agents/(?P<id>[^/]+)/secrets/[^/]+/reveal"),
         ("GET", "/api/chat/agents"),  # which of their own agents they may talk with (backend/chat.py)

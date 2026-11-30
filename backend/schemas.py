@@ -62,6 +62,9 @@ class Host(BaseModel):
     # isn't Hermes). Driver actions then refuse (drivers.NoSSH); the mesh,
     # mailbox and board work as for any agent.
     ssh: SSHConfig | None = None
+    # The host's id in the browser terminal service (a Teleport node id), for the
+    # Terminal link (backend/terminal.py). None: no link.
+    terminal_node: str | None = Field(None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
     tags: list[str] = Field(default_factory=list)
 
     @field_validator("address")

@@ -46,6 +46,8 @@ _ROUTES = [(method, re.compile(pattern), subject) for method, pattern, subject i
     ("GET", r"/api/agents/(?P<id>[^/]+)/status", "agent"),
     ("POST", r"/api/agents/(?P<id>[^/]+)/restart", "agent"),
     ("GET", r"/api/agents/(?P<id>[^/]+)/logs", "logs"),
+    # A link to a terminal that decides itself who gets in; only to a user that is theirs alone.
+    ("GET", r"/api/agents/(?P<id>[^/]+)/terminal", "agent"),
     # Secrets of their own agents (backend/secret_pipe.py).
     ("GET", r"/api/agents/(?P<id>[^/]+)/secrets", "agent"),
     ("POST", r"/api/agents/(?P<id>[^/]+)/secrets", "agent"),

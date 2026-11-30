@@ -15,7 +15,7 @@ from pydantic import AliasChoices, BaseModel, Field, field_validator, Validation
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import app_devices, audit, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, hermes_approvals, intake, mailbox, members, mesh, notify, onboarding, opstore, policy, profiles, projects, push, scheduler, secret_pipe, store, templates, workflow, workhours
+from . import app_devices, audit, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, hermes_approvals, intake, mailbox, members, mesh, notify, onboarding, opstore, policy, profiles, projects, push, scheduler, secret_pipe, store, templates, terminal, workflow, workhours
 from .board_mcp import board_app
 from .drivers import NoSSH, for_agent
 from .schemas import Agent, AgentClient, CronJob, Host, SecretError
@@ -1636,6 +1636,12 @@ def get_agent_status(id_: str, request: Request) -> dict:
     status = driver.status(agent, host)
     # The detail is the host's own error text: paths, addresses, SSH settings.
     return members.status_view(status) if _member(request) else status
+
+
+@app.get("/api/agents/{id_}/terminal")
+def get_agent_terminal(id_: str, request: Request) -> dict:
+    """The Terminal link for this agent's user, or {"url": null} (backend/terminal.py)."""
+    return {"url": terminal.url(id_, _member(request))}
 
 
 @app.get("/api/agents/{id_}/logs")

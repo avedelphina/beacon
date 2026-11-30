@@ -1612,6 +1612,44 @@ pattern is what a leaked/cloned credential looks like), and will lock the
 bot out if it sees it. Switching from the bare-process run to the Docker
 sidecar means stopping the host process first, not running both.
 
+## Terminal link
+
+An agent can carry a **Terminal** link (web page and app) that opens a browser
+terminal on its host, run by someone else: Teleport's web UI, for one. Beacon
+opens no shell of its own and grants nothing. It reaches hosts with one identity,
+often as root, so a shell served by Beacon would be a root shell for the whole
+fleet; who may log in, and as whom, stays with the terminal service.
+
+- Set `BEACON_TERMINAL_URL` (it must be `https://`), for Teleport:
+  `https://<proxy>/web/cluster/<cluster>/console/node/{node}/{login}`.
+- Give each host its `terminal_node` (the Teleport node id, `tsh ls --format=json`,
+  `metadata.name`). A host without one has no link.
+- `{login}` is the agent's `desired.os_user`, else the host's SSH user.
+- An operator sees the link on every agent that has one. A **member** sees it only
+  where the agent's user is theirs alone: its own `os_user`, not `root`, not a
+  container, and no other person's agent running as the same user. A shell as that
+  user reads everything the agent can, API keys included.
+
+The link is not access control. Each person needs a Teleport login of their own,
+limited to their agent's user on their agent's host. For an owner of `alpha` on
+`edge-01`:
+
+```yaml
+kind: role
+version: v7
+metadata:
+  name: agent-owner-alpha
+spec:
+  allow:
+    logins: ["alpha"]
+    node_labels:
+      hostname: edge-01
+```
+
+Then `tctl create -f role.yaml` and `tctl users add <name> --roles=agent-owner-alpha`
+on the Teleport auth server. One role per host and user: a role's logins apply
+to every node it matches.
+
 ## Authentication
 
 Login against [Zitadel](https://zitadel.com) (or any OIDC provider) via
