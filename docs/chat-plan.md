@@ -12,7 +12,8 @@ conversations, nothing else. Both directions queue, the agent can write first,
 history is kept 30 days, and conversations started elsewhere can be continued.
 
 Not in it: model pickers, prompt libraries, file browsers, voice, attachments,
-group chats, agent-to-agent chat, and the web page (later, same API).
+group chats and agent-to-agent chat. The web page's Chat tab came later, on the
+same API; the browser's session stands in for the app's Face ID grant.
 
 Since added, apart from chat: the owner may answer Hermes's command approvals
 (`backend/hermes_approvals.py`).

@@ -779,8 +779,11 @@ Keep the old instance until every agent has moved.
 ### Chat with your own agent
 
 An agent's **owner** can talk with it (`backend/chat.py`; plan and design in
-[docs/chat-plan.md](docs/chat-plan.md)), in the iOS/iPadOS app's **Chats** tab. The
-web page has no chat.
+[docs/chat-plan.md](docs/chat-plan.md)): in the app's **Chats** tab, and in the web
+page's **Chat** tab, which shows once you own an agent with chat on. The app asks for
+Face ID or Touch ID first; in the browser the login session is enough (it ends after
+8 hours, where a device stays logged in). Continuing an agent's other conversations
+is in the app only.
 
 With chat on, the agent's host sync installs Beacon's `beacon-chat` platform
 plugin into the profile (`plugins/beacon-chat`), enables it, writes

@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Chat in the web page** for your own agents: conversations, files, replies, stop, approve or deny a
+  command, Hermes's questions. Same rules as in the app; the browser session stands in for Face ID.
+
+### Fixed
+
+- **A chat answer is no longer marked read after you leave the conversation.** A poll left behind kept
+  marking it read for up to 25 seconds, so no notice went out.
+- **Dialog buttons wrap** instead of running out of the dialog on the left.
+
 ## [0.50.0] — 2026-11-30
 
 A Terminal link on agents, and the app on macOS.

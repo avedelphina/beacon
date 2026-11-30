@@ -79,6 +79,27 @@ def test_a_message_sent_twice_by_the_plugin_is_stored_once(chatting):
     assert len(messages(chatting, home["id"])["messages"]) == 1
 
 
+def test_what_arrives_while_a_poll_waits_is_unread_until_the_next_one(chatting, monkeypatch):
+    # A poll cannot tell that its asker has gone, so it must not mark read what comes while it waits.
+    thread = start(chatting).json()
+    rev = messages(chatting, thread["id"])["rev"]
+    monkeypatch.setattr(chat, "POLL_SECONDS", 5)
+    real = chat.asyncio.sleep
+
+    async def arrives(seconds):
+        monkeypatch.setattr(chat.asyncio, "sleep", real)
+        post(chatting, type="message", chat=f"t{thread['id']}", text="late", remote_id="r9")
+
+    monkeypatch.setattr(chat.asyncio, "sleep", arrives)
+    got = messages(chatting, thread["id"], since=rev)
+    assert [m["text"] for m in got["messages"]] == ["late"]
+    unread = lambda: chatting.get("/api/chat/threads", headers=browser(chatting, TOM)).json()[0]["unread"]
+    assert unread() == 1
+    monkeypatch.setattr(chat, "POLL_SECONDS", 0)
+    messages(chatting, thread["id"], since=got["rev"])  # whoever is still there asks again
+    assert unread() == 0
+
+
 def test_only_the_owner_operators_included_in_the_refusal(chatting):
     thread = start(chatting, agent="annsbot", email=ANN).json()
     # tom is an operator, and still gets nothing of ann's.

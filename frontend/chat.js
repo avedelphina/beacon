@@ -1,0 +1,321 @@
+// Chat with your own agents, in the page (backend/chat.py; docs/chat-plan.md). Same API as the
+// app. The browser's session is enough: it lasts hours, not months as a device's login does.
+// Everything an agent wrote goes into the page as text, never as markup, and is never a link.
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const view = $("chat-view");
+
+  let agents = [], profiles = {}, threads = [];
+  let open = null;          // {agent, thread}: thread is null until the first message
+  let messages = [], questions = [], replying = null, attachment = null;
+  let reading = null;       // aborts the running long poll
+  let sending = false;
+
+  const name = (id) => profiles[id]?.name || id;
+  const shown = () => view.classList.contains("active") && !document.hidden;
+
+  function el(tag, props = {}, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter((c) => c !== null && c !== undefined && c !== ""));
+    return node;
+  }
+
+  // ``` blocks, `code` and **bold**: enough to read an agent, built as nodes from text.
+  function formatted(text) {
+    const out = document.createDocumentFragment();
+    text.split("```").forEach((part, i) => {
+      if (i % 2) {
+        out.append(el("pre", { textContent: part.replace(/^[a-z]*\n/, "").replace(/\n$/, "") }));
+        return;
+      }
+      for (const piece of part.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)) {
+        if (/^`.+`$/.test(piece)) out.append(el("code", { textContent: piece.slice(1, -1) }));
+        else if (/^\*\*.+\*\*$/.test(piece)) out.append(el("strong", { textContent: piece.slice(2, -2) }));
+        else out.append(piece);
+      }
+    });
+    return out;
+  }
+
+  function face(id) {
+    const version = profiles[id]?.avatar;
+    if (version) return el("img", { className: "chat-face", src: `/api/profiles/${encodeURIComponent(id)}/avatar?v=${version}`, alt: "" });
+    return el("span", { className: "chat-face", textContent: name(id).slice(0, 1).toUpperCase(), ariaHidden: "true" });
+  }
+
+  function problem(text) {
+    $("chat-problem").textContent = text || "";
+  }
+
+  async function run(work) {
+    try {
+      problem("");
+      await work();
+    } catch (err) {
+      problem(err.message);
+    }
+  }
+
+  // ---- the list ----
+  async function loadList() {
+    [agents, profiles, threads] = await Promise.all([
+      json("/api/chat/agents"), json("/api/profiles").catch(() => profiles), json("/api/chat/threads"),
+    ]);
+    $("chat-tab").hidden = agents.length === 0;
+    const unread = threads.filter((t) => t.unread > 0).length;
+    $("chat-badge").textContent = unread;
+    $("chat-badge").hidden = unread === 0;
+    drawList();
+  }
+
+  function drawList() {
+    const select = $("chat-agent");
+    const chosen = select.value;
+    select.replaceChildren(...agents.map((a) => el("option", { value: a.id, textContent: name(a.id) === a.id ? a.id : `${name(a.id)} (${a.id})` })));
+    if (agents.some((a) => a.id === chosen)) select.value = chosen;
+    $("chat-threads").replaceChildren(...threads.map((t) => {
+      const button = el("button", { type: "button", className: "chat-thread" + (open?.thread === t.id ? " current" : "") },
+        face(t.agent),
+        el("span", { className: "chat-thread-text" },
+          el("span", { className: "chat-thread-name", textContent: name(t.agent) + (t.unread ? ` · ${t.unread} new` : "") }),
+          el("span", { textContent: t.title }),
+          el("span", { className: "hint", textContent: t.last })));
+      button.addEventListener("click", () => show(t.agent, t.id));
+      return el("li", {}, button);
+    }));
+    if (!threads.length) $("chat-threads").replaceChildren(el("li", { className: "hint", textContent: "No conversations yet." }));
+  }
+
+  // ---- one conversation ----
+  function show(agent, thread) {
+    open = { agent, thread };
+    messages = [];
+    questions = [];
+    replying = null;
+    attachment = null;
+    problem("");
+    view.querySelector(".chat").classList.add("opened");
+    $("chat-empty").hidden = true;
+    $("chat-pane").hidden = false;
+    $("chat-title").replaceChildren(face(agent), el("strong", { textContent: name(agent) }),
+      name(agent) === agent ? null : el("span", { className: "hint", textContent: agent }));
+    $("chat-text").placeholder = `Message ${name(agent)}`;
+    drawList();
+    draw();
+    follow();
+    $("chat-text").focus();
+  }
+
+  function close() {
+    open = null;
+    reading?.abort();
+    view.querySelector(".chat").classList.remove("opened");
+    $("chat-empty").hidden = false;
+    $("chat-pane").hidden = true;
+    drawList();
+  }
+
+  // The long poll, only while the conversation is in front: reading marks it read, and Beacon
+  // holds back notices for a conversation someone is reading.
+  async function follow() {
+    reading?.abort();
+    const mine = reading = new AbortController();
+    const target = open;
+    let rev = null;
+    while (target?.thread && open === target && shown() && !mine.signal.aborted) {
+      try {
+        const answer = await (await fetch(`/api/chat/threads/${target.thread}` + (rev === null ? "" : `?since=${rev}`), { signal: mine.signal })).json();
+        if (!answer.messages) throw new Error(answer.detail || "could not read the conversation");
+        if (open !== target) return;
+        const byId = new Map((rev === null ? [] : messages).map((m) => [m.id, m]));
+        answer.messages.forEach((m) => byId.set(m.id, m));
+        messages = [...byId.values()].sort((a, b) => a.id - b.id);
+        rev = answer.rev;
+        draw();
+      } catch (err) {
+        if (mine.signal.aborted) return;
+        problem(err.message);
+        await new Promise((done) => setTimeout(done, 5000));
+      }
+    }
+  }
+
+  const note = (m, newest) => (!m.final && newest ? "writing…"
+    : { queued: "waiting for the agent", cancelled: "not sent: you took it back", expired: "not delivered: the agent was away too long" }[m.state]);
+
+  // Hermes's own prompt also offers "always", which Beacon refuses: two buttons while it is the latest thing said.
+  const awaitsApproval = () => {
+    const last = [...messages].reverse().find((m) => m.kind !== "activity");
+    return !!last && last.sender === "agent" && last.text.includes("requires approval") && last.text.includes("/approve");
+  };
+
+  function bubble(m, newest) {
+    if (m.kind === "activity") {
+      const steps = m.text.split("\n");
+      return el("details", { className: "chat-activity" },
+        el("summary", { textContent: steps.length === 1 ? steps[0] : `${steps.length} steps` }),
+        el("pre", { textContent: m.text }));
+    }
+    const owner = m.sender === "owner";
+    const body = el("div", { className: "chat-bubble" });
+    const quoted = m.reply_to && messages.find((x) => x.id === m.reply_to);
+    if (quoted) body.append(el("div", { className: "chat-quote", textContent: quoted.text.slice(0, 120) }));
+    if (m.file) {
+      const get = el("button", { type: "button", className: "link-btn", textContent: `${m.file.name} · ${Math.ceil(m.file.size / 1024)} KB` });
+      get.addEventListener("click", () => run(() => download(m)));
+      body.append(get);
+      if (owner && m.text) body.append(el("div", { textContent: m.text }));
+    } else {
+      body.append(owner ? m.text : formatted(m.text));
+    }
+    const actions = el("div", { className: "chat-note" });
+    const said = note(m, newest);
+    if (said) actions.append(el("span", { textContent: said }));
+    const answer = el("button", { type: "button", className: "link-btn", textContent: "Reply" });
+    answer.addEventListener("click", () => { replying = m; draw(); $("chat-text").focus(); });
+    actions.append(answer);
+    if (m.state === "queued") {
+      const back = el("button", { type: "button", className: "link-btn", textContent: "Take back" });
+      back.addEventListener("click", () => run(() => request(`/api/chat/messages/${m.id}`, "DELETE")));
+      actions.append(back);
+    }
+    const who = !m.agent ? null : owner ? `to ${m.agent.split(",").map(name).join(", ")}` : name(m.agent);
+    return el("div", { className: "chat-message " + (owner ? "mine" : "theirs") },
+      who ? el("div", { className: "chat-note", textContent: who }) : null, body, actions);
+  }
+
+  function draw() {
+    const box = $("chat-messages");
+    const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    box.replaceChildren(...messages.map((m, i) => bubble(m, i === messages.length - 1)));
+    if (!messages.length && open?.thread) box.append(el("p", { className: "hint", textContent: "What was said before stays with the agent and is not shown here; it remembers it." }));
+    if (atEnd || messages.length < 2) box.scrollTop = box.scrollHeight;
+    $("chat-stop").hidden = $("chat-delete").hidden = !open?.thread;
+    $("chat-approval").hidden = !awaitsApproval();
+    const context = $("chat-context");
+    context.replaceChildren();
+    const drop = (label, clear) => {
+      const x = el("button", { type: "button", className: "link-btn", textContent: "Remove" });
+      x.addEventListener("click", () => { clear(); draw(); });
+      context.append(el("div", { className: "chat-note" }, el("span", { textContent: label }), x));
+    };
+    if (replying) drop(`Replying to: ${replying.text.slice(0, 80)}`, () => { replying = null; });
+    if (attachment) drop(`Attached: ${attachment.name}`, () => { attachment = null; $("chat-file").value = ""; });
+    drawQuestion();
+  }
+
+  // A question of Hermes asked in this conversation; typing an answer works too.
+  function drawQuestion() {
+    const box = $("chat-question");
+    const q = questions.filter((x) => x.thread_id === open?.thread && x.state === "pending" && x.expires_at * 1000 > Date.now()).pop();
+    if (!q) { box.replaceChildren(); box.dataset.id = ""; return; }
+    if (box.dataset.id === String(q.id)) return;  // keep what is ticked
+    box.dataset.id = q.id;
+    const reply = (body) => run(async () => {
+      await request(`/api/hermes-questions/${q.id}`, "POST", body);
+      questions = questions.filter((x) => x.id !== q.id);
+      drawQuestion();
+    });
+    const choices = q.choices.map((choice, i) => {
+      if (q.multi) return el("label", { className: "chat-choice" }, el("input", { type: "checkbox", value: String(i) }), choice);
+      const button = el("button", { type: "button", className: "chat-choice", textContent: choice });
+      button.addEventListener("click", () => reply({ picked: [i], text: "", skip: false }));
+      return button;
+    });
+    const row = el("div", { className: "chat-buttons" });
+    if (q.multi) {
+      const send = el("button", { type: "button", className: "btn primary", textContent: "Send selected" });
+      send.addEventListener("click", () => {
+        const picked = [...box.querySelectorAll("input:checked")].map((c) => Number(c.value));
+        if (picked.length) reply({ picked, text: "", skip: false });
+      });
+      row.append(send);
+    }
+    const skip = el("button", { type: "button", className: "link-btn", textContent: "Skip" });
+    skip.addEventListener("click", () => reply({ picked: [], text: "", skip: true }));
+    row.append(skip);
+    box.replaceChildren(...choices, row);
+  }
+
+  async function download(m) {
+    const blob = await (await request(`/api/chat/messages/${m.id}/file`)).blob();
+    const link = el("a", { href: URL.createObjectURL(blob), download: m.file.name });
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+
+  async function upload(agent, thread, file, text) {
+    const params = new URLSearchParams({ agent, name: file.name, text });
+    if (thread) params.set("thread", thread);
+    const r = await fetch(`/api/chat/files?${params}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+    const answer = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(describe(answer.detail) || r.statusText);
+    return answer;
+  }
+
+  async function send(words) {
+    const command = words.startsWith("/");
+    const file = command ? null : attachment;  // a command goes alone; the file stays picked
+    if (!open || sending || (!words && !file)) return;
+    sending = true;
+    const target = open;
+    await run(async () => {
+      let started = null;
+      if (file) started = await upload(target.agent, target.thread, file, words);
+      else if (target.thread) await json(`/api/chat/threads/${target.thread}/messages`, "POST", { text: words, reply_to: command ? null : replying?.id ?? null });
+      else started = await json("/api/chat/threads", "POST", { agent: target.agent, text: words });
+      if (file) { attachment = null; $("chat-file").value = ""; }
+      if ($("chat-text").value.trim() === words) $("chat-text").value = "";
+      replying = null;
+      if (!target.thread && started) { target.thread = started.id; follow(); }
+      draw();
+      await loadList();
+    });
+    sending = false;
+  }
+
+  // ---- wiring ----
+  $("chat-new").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if ($("chat-agent").value) show($("chat-agent").value, null);
+  });
+  $("chat-send").addEventListener("submit", (e) => {
+    e.preventDefault();
+    send($("chat-text").value.trim());
+  });
+  $("chat-text").addEventListener("keydown", (e) => {
+    // Return sends, Shift+Return makes a new line; not while a word is still being composed.
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      send($("chat-text").value.trim());
+    }
+  });
+  $("chat-file").addEventListener("change", () => { attachment = $("chat-file").files[0] || null; draw(); });
+  $("chat-stop").addEventListener("click", () => send("/stop"));
+  $("chat-approve").addEventListener("click", () => {
+    if (confirm("Let the agent run this command once?")) send("/approve");
+  });
+  $("chat-deny").addEventListener("click", () => send("/deny"));
+  $("chat-back").addEventListener("click", close);
+  $("chat-delete").addEventListener("click", () => {
+    if (!open?.thread || !confirm("Delete this conversation here? The agent keeps what it remembers.")) return;
+    run(async () => {
+      await request(`/api/chat/threads/${open.thread}`, "DELETE");
+      close();
+      await loadList();
+    });
+  });
+  $("chat-tab").addEventListener("click", () => run(async () => { await loadList(); if (open) follow(); }));
+  document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => { if (tab.id !== "chat-tab") reading?.abort(); }));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) reading?.abort(); else if (shown() && open) follow(); });
+
+  setInterval(async () => {
+    if (!shown() || !open?.thread) return;
+    questions = await json("/api/hermes-questions").catch(() => questions);
+    drawQuestion();
+  }, 3000);
+  // The tab appears once there is an agent of yours to talk with; no login or no chat: it stays away.
+  const refresh = () => loadList().catch(() => {});
+  refresh();
+  setInterval(() => { if (!document.hidden) refresh(); }, 30000);
+})();

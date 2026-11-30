@@ -368,13 +368,14 @@ def agents(email: str) -> list[dict]:
     return out
 
 
-def read(email: str, thread_id: int, since: int = 0) -> dict:
-    """The thread's messages that changed after revision `since`; reading marks them read."""
+def read(email: str, thread_id: int, since: int = 0, mark: bool = True) -> dict:
+    """The thread's messages that changed after revision `since`; `mark`: reading marks them read."""
     with opstore.connect() as db:
         row = _own_thread(db, email, thread_id)
         messages = db.execute("SELECT * FROM chat_messages WHERE thread_id = ? AND rev > ? ORDER BY id",
                               (thread_id, since)).fetchall()
-        db.execute("UPDATE chat_threads SET read_at = ?, notified = 0 WHERE id = ?", (time.time(), thread_id))
+        if mark:
+            db.execute("UPDATE chat_threads SET read_at = ?, notified = 0 WHERE id = ?", (time.time(), thread_id))
         return {"thread": _thread_view(db, db.execute("SELECT * FROM chat_threads WHERE id = ?", (thread_id,)).fetchone()),
                 "messages": [_view(m) for m in messages], "rev": max([since, *(m["rev"] for m in messages)])}
 
@@ -686,10 +687,15 @@ async def thread(thread_id: int, request: Request, since: int | None = None) -> 
     try:
         email = await asyncio.to_thread(_person, request)
         deadline = time.monotonic() + (POLL_SECONDS if since is not None else 0)
+        # Read is marked when a poll arrives, never while it waits: behind the middleware Beacon is not
+        # told that the asker has gone, and an abandoned poll would take what comes next for read, so
+        # that no notice of it went out. Whoever is still there asks again at once, which marks it.
+        arrived = True
         while True:
-            answer = await asyncio.to_thread(read, email, thread_id, since or 0)
-            if answer["messages"] or time.monotonic() >= deadline or await request.is_disconnected():
+            answer = await asyncio.to_thread(read, email, thread_id, since or 0, arrived)
+            if answer["messages"] or time.monotonic() >= deadline:
                 return answer
+            arrived = False
             await asyncio.sleep(POLL_STEP)
     except ChatError as exc:
         raise HTTPException(exc.status, exc.detail)
