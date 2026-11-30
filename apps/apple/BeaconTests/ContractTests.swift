@@ -671,3 +671,12 @@ struct ChatSettingsTests {
         #expect(ChatSettings.ids(from: " telegram:1, ,signal:a ") == ["telegram:1", "signal:a"])
     }
 }
+
+struct UpdateTests {
+    @Test func onlyABuildGivenAFeedAndItsKeyUpdates() {
+        #expect(!UpdateSettings.configured([:]))
+        #expect(!UpdateSettings.configured(["SUFeedURL": "", "SUPublicEDKey": ""]))
+        #expect(!UpdateSettings.configured(["SUFeedURL": "https://example.org/appcast.xml", "SUPublicEDKey": ""]))
+        #expect(UpdateSettings.configured(["SUFeedURL": "https://example.org/appcast.xml", "SUPublicEDKey": "key"]))
+    }
+}

@@ -24,6 +24,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXBuildFile section */
+		A100000000000000000000F1 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; platformFilters = (macos, ); productRef = A100000000000000000000F2 /* Sparkle */; };
 		A10000000000000000000027 /* BeaconNotifications.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000020 /* BeaconNotifications.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -76,6 +77,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A100000000000000000000F1 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -148,6 +150,9 @@
 				A1000000000000000000002A /* Shared */,
 			);
 			name = Beacon;
+			packageProductDependencies = (
+				A100000000000000000000F2 /* Sparkle */,
+			);
 			productName = Beacon;
 			productReference = A10000000000000000000008 /* Beacon.app */;
 			productType = "com.apple.product-type.application";
@@ -225,6 +230,9 @@
 			);
 			mainGroup = A10000000000000000000002;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A100000000000000000000F3 /* XCRemoteSwiftPackageReference "Sparkle" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000003 /* Products */;
 			projectDirPath = "";
@@ -330,6 +338,8 @@
 				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = "Config/Beacon-Info.plist";
+				"INFOPLIST_FILE[sdk=macosx*]" = "Config/Beacon-macOS-Info.plist";
+				"PROVISIONING_PROFILE_SPECIFIER[sdk=macosx*]" = "$(BEACON_APP_PROFILE)";
 				INFOPLIST_KEY_CFBundleDisplayName = Beacon;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
@@ -354,6 +364,8 @@
 				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = "Config/Beacon-Info.plist";
+				"INFOPLIST_FILE[sdk=macosx*]" = "Config/Beacon-macOS-Info.plist";
+				"PROVISIONING_PROFILE_SPECIFIER[sdk=macosx*]" = "$(BEACON_APP_PROFILE)";
 				INFOPLIST_KEY_CFBundleDisplayName = Beacon;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
@@ -397,6 +409,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Config/Notifications-macOS.entitlements";
 				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
 				INFOPLIST_FILE = "Config/Notifications-Info.plist";
+				"PROVISIONING_PROFILE_SPECIFIER[sdk=macosx*]" = "$(BEACON_NOTIFICATIONS_PROFILE)";
 				INFOPLIST_KEY_CFBundleDisplayName = Beacon;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
@@ -415,6 +428,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Config/Notifications-macOS.entitlements";
 				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
 				INFOPLIST_FILE = "Config/Notifications-Info.plist";
+				"PROVISIONING_PROFILE_SPECIFIER[sdk=macosx*]" = "$(BEACON_NOTIFICATIONS_PROFILE)";
 				INFOPLIST_KEY_CFBundleDisplayName = Beacon;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
@@ -465,6 +479,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A100000000000000000000F3 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = exactVersion;
+				version = 2.10.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A100000000000000000000F2 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A100000000000000000000F3 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A10000000000000000000001 /* Project object */;
 }

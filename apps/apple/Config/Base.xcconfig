@@ -20,6 +20,14 @@ GENERATE_INFOPLIST_FILE = YES
 CURRENT_PROJECT_VERSION = 11
 MARKETING_VERSION = 0.8.0
 
+// Where the Mac app looks for updates and the key they are signed with. Empty: it never looks. The
+// release workflow sets them; in an xcconfig a "//" starts a comment, so write a URL as https:/$()/host.
+BEACON_UPDATE_FEED =
+BEACON_UPDATE_KEY =
+// Provisioning profiles by name, for signing by hand (the release workflow). Empty with automatic signing.
+BEACON_APP_PROFILE =
+BEACON_NOTIFICATIONS_PROFILE =
+
 INFOPLIST_KEY_NSCameraUsageDescription = To take a photo and send it to your agent in a chat.
 
 #include? "Local.xcconfig"

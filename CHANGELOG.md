@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- **The Mac app updates itself** (Sparkle): it checks daily and on "Check for Updates…", and installs only
+  what is signed with the publisher's update key. A build made without a feed and that key never checks.
+- **Mac releases from a tag:** `app-vX.Y.Z` on `main` tests, signs, notarizes and publishes the app
+  (`apps/apple/TESTFLIGHT.md` lists what to set up first).
+
 ## [0.53.1] — 2026-11-30
 
 Wider project and card dialogs in the web page.
