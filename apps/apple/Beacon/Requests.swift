@@ -50,6 +50,11 @@ struct RequestsSplitView: View {
                                            description: Text("Requests that agents send you appear here."))
                 }
             }
+            #if os(macOS)
+            // A Mac's list sizes a question's or a command's row once, before its text is there, and
+            // then cuts it off: no row here is shorter than those need.
+            .environment(\.defaultMinListRowHeight, 60)
+            #endif
             .navigationTitle("Requests")
             .toolbar {
                 ToolbarItem { Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }.keyboardShortcut("r") }

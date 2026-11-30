@@ -189,6 +189,8 @@ struct FleetDecodingTests {
     @Test func theBoardAndACardsHistoryDecode() throws {
         let cards = try decode([CardSummary].self, "board.json")
         #expect(cards.first?.assignee == "alpha" && Board.states.contains(cards.first!.state))
+        // The Mac's list width stays within what reads well, whatever was saved or dragged.
+        #expect(ListWidth.within(100) == 280 && ListWidth.within(900) == 460 && ListWidth.within(333) == 333)
         // The Terminal link: only a web page over https is opened.
         let link = try decode(TerminalLink.self, "terminal.json")
         #expect(link.page?.host() == "teleport.example.com")

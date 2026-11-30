@@ -202,18 +202,52 @@ struct ListDetail<Sidebar: View, Detail: View>: View {
     @ViewBuilder let sidebar: Sidebar
     @ViewBuilder let detail: Detail
 
+    #if os(macOS)
+    /// One width for every list, kept across views and launches.
+    @AppStorage("listWidth") private var width = ListWidth.initial
+    @State private var widthBefore: Double?  // while the divider is dragged
+    #endif
+
     var body: some View {
         #if os(macOS)
         // Not NavigationSplitView: inside the sidebar's own split view, its detail is inset by the
-        // sidebar's width a second time, and its column widths are not kept to.
-        HSplitView {
-            sidebar.listStyle(.inset).frame(minWidth: 280, idealWidth: 340, maxWidth: 460, maxHeight: .infinity)
+        // sidebar's width a second time. Not HSplitView: it starts over whenever the view is shown again.
+        HStack(spacing: 0) {
+            sidebar.listStyle(.inset).frame(width: ListWidth.within(width)).frame(maxHeight: .infinity)
+            divider.zIndex(1)  // its grip reaches over the detail
             detail.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         #else
         NavigationSplitView { sidebar } detail: { detail }
         #endif
     }
+
+    #if os(macOS)
+    private var divider: some View {
+        Divider().overlay {
+            Color.clear.frame(width: 9).contentShape(.rect)
+                .pointerStyle(.columnResize)
+                // Global: the grip itself moves with what it resizes.
+                .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { drag in
+                        let start = widthBefore ?? ListWidth.within(width)
+                        widthBefore = start
+                        width = ListWidth.within(start + drag.translation.width)
+                    }
+                    .onEnded { _ in widthBefore = nil })
+                .accessibilityLabel("List width")
+                .accessibilityAdjustableAction { direction in
+                    width = ListWidth.within(width + (direction == .increment ? 20 : -20))
+                }
+        }
+    }
+    #endif
+}
+
+nonisolated enum ListWidth {
+    static let initial = 340.0, narrowest = 280.0, widest = 460.0
+    /// A saved or dragged width, kept to what the list reads well at.
+    static func within(_ width: Double) -> Double { min(max(width, narrowest), widest) }
 }
 
 #if os(macOS)
