@@ -11,11 +11,24 @@ struct BeaconApp: App {
     #endif
 
     var body: some Scene {
-        WindowGroup {
-            RootView().environment(delegate.session).macForms()
-        }
         #if os(macOS)
+        // One window, which the menu bar can bring back after it is closed.
+        Window("Beacon", id: "main") {
+            RootView().modifier(KeepsWindowOpener()).environment(delegate.session).macForms()
+        }
         .defaultSize(width: 1100, height: 760)
+        // Also after quitting with it closed: opening the app shows it. A start at login closes it again.
+        .defaultLaunchBehavior(.presented)
+        MenuBarExtra {
+            MenuPanel(menu: delegate.menu).environment(delegate.session)
+        } label: {
+            MenuIcon(session: delegate.session)
+        }
+        .menuBarExtraStyle(.window)
+        #else
+        WindowGroup {
+            RootView().environment(delegate.session)
+        }
         #endif
     }
 }
@@ -40,6 +53,17 @@ final class Session {
     var openSecrets: String?
     /// A project to show, from a tapped notification.
     var openProject: Int?
+    /// A tab to show, from the Mac's menu bar.
+    var openTab: MainView.Tabs?
+    #if os(macOS)
+    /// Opens the window, or brings it forward (set by the window's first view).
+    @ObservationIgnored var showWindow: (() -> Void)?
+    /// Something to show that only a window can.
+    var wantsWindow: Bool {
+        openRequest != nil || openApproval != nil || openQuestion != nil || openSecrets != nil
+            || openProject != nil || openChat != nil || openCards != nil
+    }
+    #endif
     /// A conversation to show, from a tapped notification ("alpha sent you a message").
     var openChat: ChatTarget?
     /// Cards to show, from a tapped notification ("2 board cards not moving").
@@ -125,6 +149,9 @@ struct RootView: View {
             MainView().task {
                 await session.checkVersion()
                 await session.startNotifications()
+                #if os(macOS)
+                LoginItem.registerOnce()
+                #endif
             }
         } else {
             LoginView()
@@ -175,5 +202,11 @@ struct MainView: View {
         .onChange(of: session.openProject, initial: true) { if session.openProject != nil { tab = .projects } }
         .onChange(of: session.openChat, initial: true) { if session.openChat != nil { tab = .chats } }
         .onChange(of: session.openCards, initial: true) { if session.openCards != nil { tab = .board } }
+        .onChange(of: session.openTab, initial: true) {
+            if let asked = session.openTab {
+                tab = asked
+                session.openTab = nil
+            }
+        }
     }
 }

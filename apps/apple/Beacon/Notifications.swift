@@ -101,6 +101,9 @@ typealias PlatformApplicationDelegate = UIApplicationDelegate
 
 final class AppDelegate: NSObject, PlatformApplicationDelegate, UNUserNotificationCenterDelegate {
     let session = Session()
+    #if os(macOS)
+    let menu = MenuModel()
+    #endif
 
     private func listen() {
         let center = UNUserNotificationCenter.current()
@@ -111,6 +114,15 @@ final class AppDelegate: NSObject, PlatformApplicationDelegate, UNUserNotificati
     #if os(macOS)
     // Before launching ends, or the notification that opened the app is missed.
     func applicationWillFinishLaunching(_ notification: Notification) { listen() }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        DockIcon.follow()
+        DockIcon.closeIfStartedAtLogin()
+        Task { await menu.watch(session) }
+    }
+
+    // The menu bar stays when the window is closed.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Task { await session.registerPush(deviceToken) }
@@ -139,11 +151,18 @@ final class AppDelegate: NSObject, PlatformApplicationDelegate, UNUserNotificati
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         session.refreshes += 1
+        #if os(macOS)
+        Task { await menu.refresh(session) }
+        #endif
         return [.banner, .list, .sound]
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let content = response.notification.request.content
+        #if os(macOS)
+        // What is to be shown needs a window; a Deny from the notice does not.
+        defer { if session.wantsWindow { session.showWindow?() } }
+        #endif
         if let held = Notices.approvalID(content.userInfo) {
             guard response.actionIdentifier == Notices.denyAction else {
                 session.openApproval = held
