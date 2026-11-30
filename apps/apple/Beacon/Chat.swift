@@ -179,7 +179,9 @@ struct ChatsView: View {
                 }
             }
             .navigationDestination(for: ChatTarget.self) { target in
-                ChatThreadView(target: target, onChange: { Task { await load() } })
+                // A different conversation is a different view: SwiftUI would otherwise keep the one
+                // that was open (its messages and thread) under the new title.
+                ChatThreadView(target: target, onChange: { Task { await load() } }).id(target)
             }
             .navigationDestination(for: SessionsTarget.self) { SessionsView(agent: $0.agent) }
             .navigationDestination(for: SessionTarget.self) { target in
@@ -310,6 +312,10 @@ struct ChatThreadView: View {
                             }
                         }
                         .id(message.id)
+                    }
+                    if locked {
+                        Label("Locked: unlock to see this conversation.", systemImage: "lock")
+                            .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                     }
                     if messages.isEmpty && threadID != nil && problem == nil && !locked {
                         Text("What was said before stays with the agent and is not shown here; it remembers it.")
@@ -449,6 +455,15 @@ struct ChatThreadView: View {
         .background(.bar)
     }
 
+    /// Face ID is asked again: what was loaded goes, and nothing more is shown until unlocked.
+    private func lock() {
+        locked = true
+        messages = []
+        questions = []
+        replying = nil
+        attachment = nil
+    }
+
     private func follow() async {
         guard phase == .active, !locked, let client = session.client, let thread = threadID ?? target.thread else { return }
         var revision: Int?
@@ -463,7 +478,7 @@ struct ChatThreadView: View {
                 session.forget()
                 return
             } catch APIError.refused(423, _) {
-                locked = true
+                lock()
                 return
             } catch {
                 if Task.isCancelled { return }
@@ -525,7 +540,7 @@ struct ChatThreadView: View {
             } catch APIError.loggedOut {
                 session.forget()
             } catch APIError.refused(423, _) {
-                locked = true
+                lock()
             } catch {
                 problem = error.localizedDescription
             }
