@@ -71,7 +71,7 @@ MAX_LOG_BYTES = 1_000_000
 MAX_SYNC_BYTES = 1_000_000
 UPDATE_RETRY_SECONDS = 3600
 # Announces that this sync delivers held messages itself (pull delivery).
-SYNC_VERSION = "3"
+SYNC_VERSION = "4"
 # How long to wait for the agent's answer before leaving it to the agent's
 # push to Beacon (backend/mailbox.py), so one long task never holds the sync.
 LOCAL_REPLY_TIMEOUT = 60
@@ -193,12 +193,23 @@ def save_managed(state: Path, managed: dict) -> None:
     (state / "managed.json").write_text(json.dumps(managed, indent=2, sort_keys=True))
 
 
+class HermesFailed(subprocess.CalledProcessError):
+    """A refused `hermes` command that says why: the log shows Hermes's own last
+    line, not only the exit status (an agent stayed away for hours behind
+    "returned non-zero exit status 1")."""
+
+    def __str__(self) -> str:
+        lines = [line.strip() for line in f"{self.stdout or ''}\n{self.stderr or ''}".splitlines()
+                 if line.strip() and not line.startswith("Config ref")]
+        return f"`hermes {' '.join(self.cmd[:3])}` failed (exit {self.returncode}): {lines[-1][:300] if lines else 'no output'}"
+
+
 def run_hermes(cfg: dict, args: list, tolerate: str = "") -> None:
     """Run `hermes <args>`. `tolerate` is text in the output that means the
     thing is already as wanted (removing a key that is already gone)."""
     result = subprocess.run(cfg["hermes"] + args, capture_output=True, text=True)
     if result.returncode != 0 and not (tolerate and tolerate in (result.stdout + result.stderr)):
-        raise subprocess.CalledProcessError(result.returncode, args, result.stdout, result.stderr)
+        raise HermesFailed(result.returncode, args, result.stdout, result.stderr)
 
 
 def apply_peers(cfg: dict, state: Path, mesh: dict, managed: dict) -> None:
@@ -491,6 +502,34 @@ def settle_restart(state: Path) -> None:
         log(f"restart refused or failed (exit {code}); retrying on the next run")
 
 
+def service_restart(cfg: dict, env: dict, proc: Path = Path("/proc")) -> list | None:
+    """The command that restarts the gateway through the systemd user service running it, or None.
+
+    Hermes 0.21 does not know that systemd supervises its gateway: `hermes gateway restart` then runs a
+    new gateway inside this cron job, and the service fails over and over because that one holds the
+    lock. Through the service the restart is the service's own (a graceful SIGUSR1 where the unit has a
+    reload), on every Hermes version."""
+    home = Path(cfg["env_file"]).parent
+    try:
+        pid = int(json.loads((home / "gateway.pid").read_text())["pid"])
+        cgroup = (proc / str(pid) / "cgroup").read_text().strip().splitlines()[-1]
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return None
+    unit = cgroup.rsplit("/", 1)[-1]
+    if "/user@" in cgroup and unit.endswith(".service") and unit.startswith("hermes"):
+        return ["systemctl", "--user", "reload-or-restart", unit]
+    # Not running in a service (a gateway left over from such a restart): say so, since nothing
+    # restarts it if it dies. Which service should run it is for a person to settle.
+    try:
+        listed = subprocess.run(["systemctl", "--user", "list-unit-files", "--no-legend", "hermes-gateway*.service"],
+                                capture_output=True, text=True, env=env, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if listed.strip():
+        log(f"warning: the gateway (pid {pid}) runs outside its systemd service; nothing restarts it if it stops")
+    return None
+
+
 def run_pending_restart(cfg: dict, state: Path) -> None:
     pending, result, started = state / "restart.pending", state / "restart.result", state / "restart.started"
     settle_restart(state)
@@ -502,12 +541,12 @@ def run_pending_restart(cfg: dict, state: Path) -> None:
     # an s6-supervised image, `hermes gateway restart` stops the platforms but
     # the process never exits, leaving the agent half down. There the sync
     # runs on the host and restarts the container instead.
-    command = cfg.get("restart") or cfg["hermes"] + ["gateway", "restart"]
     env = dict(os.environ)
     runtime_dir = f"/run/user/{os.getuid()}"
     # `systemctl --user` (Linux) needs this; cron doesn't set it.
     if "XDG_RUNTIME_DIR" not in env and os.path.isdir(runtime_dir):
         env["XDG_RUNTIME_DIR"] = runtime_dir
+    command = cfg.get("restart") or service_restart(cfg, env) or cfg["hermes"] + ["gateway", "restart"]
     started.touch()
     # Detached, since a graceful drain can take many minutes; the wrapper
     # leaves the exit code for the next run to read.
