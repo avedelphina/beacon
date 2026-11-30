@@ -15,6 +15,8 @@ import logging
 import threading
 import time
 
+from . import guests
+
 logger = logging.getLogger("beacon-chat")
 
 STEP = 2       # how often to look whether Hermes still waits
@@ -162,6 +164,8 @@ class Questions:
             if platform == "beacon":
                 from gateway.session_context import get_session_env
                 chat = get_session_env("HERMES_SESSION_CHAT_ID", "") or ""
+            if guests.is_guest(chat) and not guests.HELP.helping(chat):
+                return  # the call is refused (guests.guard): nothing waits on anyone
             with self.lock:
                 running = key in self.watching
                 self.watching[key] = time.monotonic() + IDLE

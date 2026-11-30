@@ -102,8 +102,9 @@ def test_what_arrives_while_a_poll_waits_is_unread_until_the_next_one(chatting, 
 
 def test_only_the_owner_operators_included_in_the_refusal(chatting):
     thread = start(chatting, agent="annsbot", email=ANN).json()
-    # tom is an operator, and still gets nothing of ann's.
-    assert start(chatting, agent="annsbot", email=TOM).status_code == 404
+    # tom is an operator, and still gets nothing of ann's. He may talk as a guest (tests/test_guest.py),
+    # which an agent whose plugin has not shown it can take one refuses.
+    assert start(chatting, agent="annsbot", email=TOM).status_code == 409
     assert chatting.get(f"/api/chat/threads/{thread['id']}", headers=browser(chatting, TOM)).status_code == 404
     assert chatting.get("/api/chat/threads", headers=browser(chatting, TOM)).json() == []
     assert start(chatting, agent="tombot", email=ANN).status_code == 404

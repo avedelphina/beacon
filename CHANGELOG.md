@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Upgrading
+
+Chat plugin 1.10.0 reaches hosts through their sync, as any plugin change. A new column and table are
+added on the first start. Guest conversations need Hermes 0.23.
+
+### Added
+
+- **The operator as a guest** ([docs/guest-help.md](docs/guest-help.md)): in the web page an operator can
+  talk with another person's agent. It uses no tool for them unless its owner switches **Let the operator
+  help** on for 1, 4 or 24 hours; the owner reads the conversation and is told when one starts. Approving a
+  command stays the owner's.
+
+### Fixed
+
+- **The chat plugin reports Hermes's real version**; recent installs showed "0.0.0".
+- **No stray "null" beside an agent's name** in the web page's chat header.
+
 ## [0.52.0] — 2026-11-30
 
 Profiles behind one gateway can be agents of their own.

@@ -183,6 +183,7 @@
           <button type="button" class="link-btn" id="chat-stop">Stop the agent</button>
           <button type="button" class="link-btn" id="chat-delete">Delete</button>
         </header>
+        <div id="chat-guest" class="chat-guest" hidden></div>
         <div id="chat-messages" aria-live="polite"></div>
         <div id="chat-question"></div>
         <div id="chat-approval" class="chat-buttons" hidden>
@@ -192,7 +193,7 @@
         <div id="chat-context"></div>
         <p id="chat-problem" role="alert"></p>
         <form id="chat-send">
-          <label class="btn">Attach<input type="file" id="chat-file" hidden></label>
+          <label class="btn" id="chat-attach">Attach<input type="file" id="chat-file" hidden></label>
           <textarea id="chat-text" rows="2" aria-label="Message"></textarea>
           <button type="submit" class="btn primary">Send</button>
         </form>

@@ -1,4 +1,5 @@
 {
+  "help_until": null,
   "messages": [
     {
       "agent": null,
@@ -30,6 +31,7 @@
   "rev": 3,
   "thread": {
     "agent": "alpha",
+    "guest": null,
     "id": 1,
     "last": "Yes, at **02:00**.",
     "origin": "app",

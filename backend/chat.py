@@ -23,7 +23,8 @@ from urllib.parse import quote
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from . import auth, members, mesh, notify, opstore, profiles, store
+from . import audit, auth, members, mesh, notify, opstore, profiles, store
+from .clearances import clearance_for
 
 KEEP_SECONDS = 30 * 24 * 3600
 GRANT_SECONDS = 15 * 60      # from the last use
@@ -39,6 +40,9 @@ READING_SECONDS = 60         # an owner who polled a thread this recently is rea
 # (/yolo) or change what a chat is attached to; /approve takes no argument, so never "always".
 COMMANDS = frozenset({"/stop", "/new", "/approve", "/deny"})
 HOME = "home"                # the plugin's name for the thread scheduled results go to
+GUEST_PLUGIN = (1, 10, 0)    # the first host plugin that keeps a guest's turn away from tools
+GUEST_HERMES = (0, 23)       # and the first Hermes where a failing hook refuses the call
+HELP_HOURS = (1, 4, 24)
 OWNER_PEER = "owner"         # the mailbox peer an agent writes to on its own (`a2a_call`)
 MAX_OWNER_CALLS_PER_HOUR = 20
 
@@ -65,6 +69,74 @@ def _agent_for(email: str, agent_id: str):
     if not enabled(agent):
         raise ChatError(409, "chat is off for this agent")
     return agent
+
+
+# --- the operator as a guest (docs/guest-help.md) --------------------------------
+# Only the owner is authoritative. An operator may talk with another person's agent, and it uses no
+# tool for them unless its owner has said "let the operator help", for some hours.
+
+def _is_operator(email: str) -> bool:
+    return email.casefold() in {e.casefold() for e in auth.ALLOWED_EMAILS}
+
+
+def _version(text: str | None) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", text or "")[:3])
+
+
+def _takes_guests(db, agent_id: str) -> bool:
+    """Whether the agent's plugin is new enough: an older one would run a guest's words with tools."""
+    row = db.execute("SELECT plugin, hermes FROM chat_seen WHERE agent = ?", (agent_id,)).fetchone()
+    return row is not None and _version(row["plugin"]) >= GUEST_PLUGIN and _version(row["hermes"]) >= GUEST_HERMES
+
+
+def help_until(db, agent) -> float | None:
+    if not agent.owner:
+        return None
+    row = db.execute("SELECT until FROM chat_help WHERE agent = ? AND owner = ? AND until > ?",
+                     (agent.id, agent.owner.casefold(), time.time())).fetchone()
+    return row["until"] if row else None
+
+
+def set_help(email: str, agent_id: str, hours: int) -> float | None:
+    """The owner lets the operator help for `hours`; 0 stops it at once."""
+    agent = _agent_for(email, agent_id)  # theirs, and chat on
+    if hours and hours not in HELP_HOURS:
+        raise ChatError(400, f"help lasts {', '.join(map(str, HELP_HOURS))} hours, or 0 to stop it")
+    with opstore.connect() as db:
+        db.execute("DELETE FROM chat_help WHERE agent = ?", (agent.id,))
+        if hours:
+            db.execute("INSERT INTO chat_help (agent, owner, until) VALUES (?, ?, ?)",
+                       (agent.id, email.casefold(), time.time() + hours * 3600))
+        return help_until(db, agent)
+
+
+def _current(agent_id: str):
+    try:
+        return store.get_agent(agent_id)
+    except (store.NotFound, store.InvalidId):
+        return None
+
+
+def _agent_of(thread):
+    """The agent of a conversation, while chat is on and its owner is still the one it was had under."""
+    agent = _current(thread["agent"])
+    if agent is None or not enabled(agent) or agent.owner.casefold() != thread["owner"]:
+        raise ChatError(409, "chat is off for this agent, or it has another owner now")
+    return agent
+
+
+def _readable(db, email: str, thread_id: int):
+    """A thread of the owner's, or an operator's guest thread, which both of the two may read."""
+    row = db.execute("SELECT * FROM chat_threads WHERE id = ?", (thread_id,)).fetchone()
+    if row is None or not (row["owner"] == email.casefold()
+                           or (row["guest"] == email.casefold() and _is_operator(email))):
+        raise ChatError(404, "no such conversation")
+    # And the agent still as it was: the owner's still theirs; a guest's still had under that owner.
+    if row["guest"] is None:
+        _agent_for(email, row["agent"])
+    else:
+        _agent_of(row)
+    return row
 
 
 # --- other agents in a conversation ("@name") ------------------------------------
@@ -179,8 +251,8 @@ def send_file(email: str, agent_id: str, thread_id: int | None, name: str, text:
     with opstore.connect() as db:
         if thread_id is None:
             thread_id = _thread(db, agent.id, email, " ".join((text or info["name"]).split())[:60], "app")
-        elif _own_thread(db, email, thread_id)["agent"] != agent.id:
-            raise ChatError(400, "that conversation is with another agent")
+        elif (row := _own_thread(db, email, thread_id))["agent"] != agent.id or row["guest"]:
+            raise ChatError(400, "that conversation is with another agent, or is a guest's: a guest sends no files")
         thread = db.execute("SELECT * FROM chat_threads WHERE id = ?", (thread_id,)).fetchone()
         who, pending = _to(thread["agent"], _recipients(db, email, thread, text))
         message_id = _message(db, thread_id, "owner", text, "queued", expires_at=time.time() + _wait_seconds(agent),
@@ -245,10 +317,11 @@ def _rev(db) -> int:
     return rev
 
 
-def _thread(db, agent: str, owner: str, title: str, origin: str) -> int:
+def _thread(db, agent: str, owner: str, title: str, origin: str, guest: str | None = None) -> int:
     now = time.time()
-    return db.execute("INSERT INTO chat_threads (agent, owner, title, origin, created_at, updated_at, read_at)"
-                      " VALUES (?, ?, ?, ?, ?, ?, ?)", (agent, owner.casefold(), title, origin, now, now, now)).lastrowid
+    return db.execute("INSERT INTO chat_threads (agent, owner, title, origin, created_at, updated_at, read_at, guest)"
+                      " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                      (agent, owner.casefold(), title, origin, now, now, now, guest.casefold() if guest else None)).lastrowid
 
 
 def _message(db, thread_id: int, sender: str, body: str, state: str, remote_id: str | None = None,
@@ -290,15 +363,16 @@ def _thread_view(db, row) -> dict:
     last = db.execute("SELECT body, kind, file FROM chat_messages WHERE thread_id = ? AND kind != 'activity'"
                       " ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
     return {"id": row["id"], "agent": row["agent"], "title": row["title"], "origin": row["origin"],
-            "updated_at": row["updated_at"], "unread": unread, "last": _preview(last)}
+            "updated_at": row["updated_at"], "unread": unread, "last": _preview(last), "guest": row["guest"]}
 
 
 def _own_thread(db, email: str, thread_id: int):
-    """A thread is the person's who it was made for: a new owner of the agent does not see it."""
-    row = db.execute("SELECT * FROM chat_threads WHERE id = ? AND owner = ?", (thread_id, email.casefold())).fetchone()
-    if row is None:
-        raise ChatError(404, "no such conversation")
-    _agent_for(email, row["agent"])
+    """The thread this person speaks in. A thread is the person's who it was made for: a new owner of
+    the agent does not see it. An owner reads a guest's thread and does not write in it."""
+    row = _readable(db, email, thread_id)
+    if row["guest"] is not None and row["guest"] != email.casefold():
+        raise ChatError(409, "this is the operator's conversation with your agent: you can read it, "
+                             "and decide whether they may help")
     return row
 
 
@@ -320,7 +394,12 @@ def _queue(db, agent, thread_id: int, text: str, reply_to: int | None, email: st
                                            (reply_to, thread_id)).fetchone() is None:
         raise ChatError(400, "the message replied to is not in this conversation")
     thread = db.execute("SELECT * FROM chat_threads WHERE id = ?", (thread_id,)).fetchone()
-    who, pending = _to(thread["agent"], _recipients(db, email, thread, text))
+    if thread["guest"]:
+        if text.startswith("/") and text != "/stop":
+            raise ChatError(400, "only /stop works for a guest: approving is the owner's")
+        who, pending = None, None  # a guest brings in no other agent
+    else:
+        who, pending = _to(thread["agent"], _recipients(db, email, thread, text))
     return _message(db, thread_id, "owner", text, "queued", reply_to=reply_to,
                     expires_at=time.time() + _wait_seconds(agent), who=who, pending=pending)
 
@@ -332,9 +411,18 @@ def _wait_seconds(agent) -> float:
 
 
 def start(email: str, agent_id: str, text: str) -> dict:
-    agent, text = _agent_for(email, agent_id), check_text(text)
+    agent, guest = _current(agent_id), None
+    if agent is not None and not members.owns(email, agent) and enabled(agent) and _is_operator(email):
+        guest = email
+        with opstore.connect() as db:
+            if not _takes_guests(db, agent.id):
+                raise ChatError(409, "this agent cannot take a guest yet: it needs Hermes 0.23 and chat plugin 1.10 "
+                                     "(its host sync updates the plugin)")
+    else:
+        agent = _agent_for(email, agent_id)
+    text = check_text(text)
     with opstore.connect() as db:
-        thread_id = _thread(db, agent.id, email, " ".join(text.split())[:60], "app")
+        thread_id = _thread(db, agent.id, agent.owner if guest else email, " ".join(text.split())[:60], "app", guest)
         _queue(db, agent, thread_id, text, None, email)
         return _thread_view(db, db.execute("SELECT * FROM chat_threads WHERE id = ?", (thread_id,)).fetchone())
 
@@ -343,41 +431,58 @@ def say(email: str, thread_id: int, text: str, reply_to: int | None = None) -> d
     text = check_text(text)
     with opstore.connect() as db:
         row = _own_thread(db, email, thread_id)
-        message_id = _queue(db, _agent_for(email, row["agent"]), thread_id, text, reply_to, email)
+        message_id = _queue(db, _agent_of(row), thread_id, text, reply_to, email)
         return _view(db.execute("SELECT * FROM chat_messages WHERE id = ?", (message_id,)).fetchone())
 
 
-def threads(email: str, agent_id: str | None = None) -> list[dict]:
-    mine = {a.id for a in store.list_agents() if members.owns(email, a) and enabled(a)}
+def threads(email: str, agent_id: str | None = None, guests: bool = False) -> list[dict]:
+    """The person's conversations; with `guests`, also guest ones: their agents' and their own."""
+    email = email.casefold()
+    on = {a.id: a for a in store.list_agents() if enabled(a)}
+
+    def shown(r) -> bool:
+        agent = on.get(r["agent"])
+        if agent is None or (agent_id is not None and r["agent"] != agent_id):
+            return False
+        if r["guest"] is None:
+            return r["owner"] == email and members.owns(email, agent)
+        return guests and agent.owner.casefold() == r["owner"] and (
+            r["owner"] == email or (r["guest"] == email and _is_operator(email)))
+
     with opstore.connect() as db:
-        rows = db.execute("SELECT * FROM chat_threads WHERE owner = ? ORDER BY updated_at DESC", (email.casefold(),))
-        return [_thread_view(db, r) for r in rows.fetchall()
-                if r["agent"] in mine and (agent_id is None or r["agent"] == agent_id)]
+        rows = db.execute("SELECT * FROM chat_threads WHERE owner = ? OR guest = ? ORDER BY updated_at DESC", (email, email))
+        return [_thread_view(db, r) for r in rows.fetchall() if shown(r)]
 
 
-def agents(email: str) -> list[dict]:
-    """The agents this person can talk with, and when each one's plugin was last there."""
+def agents(email: str, guests: bool = False) -> list[dict]:
+    """The agents this person can talk with, and when each one's plugin was last there; with `guests`,
+    also those an operator can talk with as a guest."""
+    out = []
     with opstore.connect() as db:
         seen = {r["agent"]: r for r in db.execute("SELECT * FROM chat_seen")}
-    out = []
-    for agent in store.list_agents():
-        if members.owns(email, agent) and enabled(agent):
+        for agent in store.list_agents():
+            theirs = members.owns(email, agent)
+            if not enabled(agent) or not (theirs or (guests and _is_operator(email) and _takes_guests(db, agent.id))):
+                continue
             row = seen.get(agent.id)
             out.append({"id": agent.id, "connected_at": row["at"] if row else None,
-                        "plugin": row["plugin"] if row else None, "hermes": row["hermes"] if row else None})
+                        "plugin": row["plugin"] if row else None, "hermes": row["hermes"] if row else None,
+                        "guest": not theirs, "help_until": help_until(db, agent)})
     return out
 
 
 def read(email: str, thread_id: int, since: int = 0, mark: bool = True) -> dict:
     """The thread's messages that changed after revision `since`; `mark`: reading marks them read."""
     with opstore.connect() as db:
-        row = _own_thread(db, email, thread_id)
+        row = _readable(db, email, thread_id)
+        agent = _current(row["agent"])
         messages = db.execute("SELECT * FROM chat_messages WHERE thread_id = ? AND rev > ? ORDER BY id",
                               (thread_id, since)).fetchall()
         if mark:
             db.execute("UPDATE chat_threads SET read_at = ?, notified = 0 WHERE id = ?", (time.time(), thread_id))
         return {"thread": _thread_view(db, db.execute("SELECT * FROM chat_threads WHERE id = ?", (thread_id,)).fetchone()),
-                "messages": [_view(m) for m in messages], "rev": max([since, *(m["rev"] for m in messages)])}
+                "messages": [_view(m) for m in messages], "rev": max([since, *(m["rev"] for m in messages)]),
+                "help_until": help_until(db, agent) if agent is not None and row["guest"] else None}
 
 
 def cancel(email: str, message_id: int) -> None:
@@ -395,7 +500,7 @@ def cancel(email: str, message_id: int) -> None:
 
 def delete_thread(email: str, thread_id: int) -> None:
     with opstore.connect() as db:
-        _own_thread(db, email, thread_id)
+        _readable(db, email, thread_id)
         db.execute("DELETE FROM chat_messages WHERE thread_id = ?", (thread_id,))
         db.execute("DELETE FROM chat_threads WHERE id = ?", (thread_id,))
     sweep_files()
@@ -404,7 +509,10 @@ def delete_thread(email: str, thread_id: int) -> None:
 # --- the agent's side -----------------------------------------------------------
 
 def _remote(row) -> str:
-    """The plugin's chat id for a thread: one conversation, one Hermes session."""
+    """The plugin's chat id for a thread: one conversation, one Hermes session. A guest's starts with
+    "g", by which the plugin keeps tools from it."""
+    if row["guest"]:
+        return f"g{row['id']}"
     return HOME if row["origin"] == HOME else f"t{row['id']}"
 
 
@@ -415,24 +523,44 @@ def waiting(agent) -> list[dict]:
         return []
     with opstore.connect() as db:
         rows = db.execute(
-            "SELECT m.id, m.body, m.file, m.created_at, m.reply_to, t.id AS thread_id, t.origin, r.body AS quoted"
+            "SELECT m.id, m.body, m.file, m.created_at, m.reply_to, t.id AS thread_id, t.origin, t.guest, r.body AS quoted"
             " FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id"
             " LEFT JOIN chat_messages r ON r.id = m.reply_to"
             " WHERE t.owner = ? AND m.sender = 'owner' AND m.state = 'queued'"
             " AND ((m.pending IS NULL AND t.agent = ?) OR instr(m.pending, ?) > 0) ORDER BY m.id",
             (agent.owner.casefold(), agent.id, f",{agent.id},")).fetchall()
         out = []
+        takes_guests = _takes_guests(db, agent.id)
         for r in rows:
             thread = db.execute("SELECT * FROM chat_threads WHERE id = ?", (r["thread_id"],)).fetchone()
             command = r["body"] in COMMANDS
+            guest = r["guest"]
+            if guest and not (takes_guests and _is_operator(guest)):
+                continue  # never to a plugin that would run it as the owner's
             out.append({
-                # A guest has its own session for the thread, under the thread's number.
-                "id": r["id"], "chat": HOME if r["origin"] == HOME and thread["agent"] == agent.id else f"t{r['thread_id']}",
+                # An agent brought into a thread has its own session for it, under the thread's number.
+                "id": r["id"],
+                "chat": f"g{r['thread_id']}" if guest else
+                        HOME if r["origin"] == HOME and thread["agent"] == agent.id else f"t{r['thread_id']}",
+                **({"guest": {"name": guest.split("@")[0]}} if guest else {}),
                 "text": r["body"], "written_at": r["created_at"],
                 "quoted": r["quoted"][:1000] if r["quoted"] else None,
                 "file": json.loads(r["file"]) if r["file"] else None,
-                "context": [] if command else _context(db, agent, thread, r["id"])})
+                "context": [] if command or guest else _context(db, agent, thread, r["id"])})
     return out
+
+
+def helped_chats(agent) -> dict[str, int]:
+    """The guest conversations where this agent may use tools now, and for how many more seconds (the
+    host's clock does not matter): {"g12": 3500}. By conversation, because one gateway process may
+    serve several agents."""
+    with opstore.connect() as db:
+        until = help_until(db, agent)
+        if until is None:
+            return {}
+        rows = db.execute("SELECT id FROM chat_threads WHERE agent = ? AND owner = ? AND guest IS NOT NULL",
+                          (agent.id, agent.owner.casefold())).fetchall()
+    return {f"g{r['id']}": int(until - time.time()) for r in rows}
 
 
 def seen(agent_id: str, plugin: str | None, hermes: str | None) -> None:
@@ -459,15 +587,22 @@ def receipt(agent, ids: list[int]) -> None:
 def _agent_thread(db, agent, chat: str):
     """The owner's thread the plugin means; anything it does not know goes to the home thread."""
     owner = agent.owner.casefold()
+    if chat.startswith("g") and chat[1:].isdigit():
+        # A guest's conversation, never mixed into the owner's: gone, it takes nothing more.
+        row = db.execute("SELECT * FROM chat_threads WHERE id = ? AND owner = ? AND agent = ? AND guest IS NOT NULL",
+                         (int(chat[1:]), owner, agent.id)).fetchone()
+        if row is None:
+            raise ChatError(404, "no such conversation")
+        return row
     if chat.startswith("t") and chat[1:].isdigit():
         # Its own conversation, or one its owner brought it into.
         row = db.execute(
-            "SELECT * FROM chat_threads WHERE id = ? AND owner = ? AND (agent = ? OR EXISTS (SELECT 1 FROM chat_messages m"
+            "SELECT * FROM chat_threads WHERE id = ? AND owner = ? AND guest IS NULL AND (agent = ? OR EXISTS (SELECT 1 FROM chat_messages m"
             " WHERE m.thread_id = chat_threads.id AND m.sender = 'owner' AND instr(',' || m.agent || ',', ?) > 0))",
             (int(chat[1:]), owner, agent.id, f",{agent.id},")).fetchone()
         if row is not None:
             return row
-    row = db.execute("SELECT * FROM chat_threads WHERE agent = ? AND owner = ? AND origin = ?",
+    row = db.execute("SELECT * FROM chat_threads WHERE agent = ? AND owner = ? AND origin = ? AND guest IS NULL",
                      (agent.id, owner, HOME)).fetchone()
     if row is None:
         row_id = _thread(db, agent.id, owner, "Scheduled and other messages", HOME)
@@ -502,10 +637,13 @@ def agent_says(agent, chat: str, text: str, remote_id: str, final: bool, kind: s
         if db.execute("SELECT 1 FROM chat_messages WHERE thread_id = ? AND remote_id = ?",
                       (thread["id"], remote_id)).fetchone():
             return None  # sent again after a lost answer
+        if thread["guest"] and kind == "file" and help_until(db, agent) is None:
+            raise ChatError(403, "no files to a guest unless the owner lets them help")
         _message(db, thread["id"], "agent", text, "delivered", remote_id=remote_id, final=final, kind=kind, file=file,
                  who=agent.id if agent.id != thread["agent"] else None)
         # Once per thread until the owner reads it, and not while they are looking at it; never for activity.
-        if kind == "activity" or thread["notified"] or time.time() - thread["read_at"] < READING_SECONDS:
+        # A guest is at the page; the owner was told when the conversation started.
+        if thread["guest"] or kind == "activity" or thread["notified"] or time.time() - thread["read_at"] < READING_SECONDS:
             return None
         db.execute("UPDATE chat_threads SET notified = 1 WHERE id = ?", (thread["id"],))
         return thread["id"], agent.owner.casefold(), thread["agent"]
@@ -618,6 +756,10 @@ class NewThread(BaseModel):
     text: str
 
 
+class Help(BaseModel):
+    hours: int = Field(ge=0, le=24)
+
+
 class NewMessage(BaseModel):
     text: str
     reply_to: int | None = None
@@ -666,19 +808,43 @@ def unlock(request: Request) -> dict:
     return _answer(work)
 
 
+def _in_page(request: Request) -> bool:
+    """Guest conversations are in the web page only, until the app can show them."""
+    return getattr(request.state, "app_device", None) is None
+
+
 @router.get("/api/chat/agents")
 def chat_agents(request: Request) -> list[dict]:
-    return _answer(lambda: agents(_person(request)))
+    return _answer(lambda: agents(_person(request), guests=_in_page(request)))
 
 
 @router.get("/api/chat/threads")
 def chat_threads(request: Request, agent: str | None = None) -> list[dict]:
-    return _answer(lambda: threads(_person(request), agent))
+    return _answer(lambda: threads(_person(request), agent, guests=_in_page(request)))
 
 
 @router.post("/api/chat/threads")
-def new_thread(body: NewThread, request: Request) -> dict:
-    return _answer(lambda: start(_person(request), body.agent, body.text))
+def new_thread(body: NewThread, request: Request, background: BackgroundTasks) -> dict:
+    thread = _answer(lambda: start(_person(request), body.agent, body.text))
+    if thread["guest"]:
+        owner = store.get_agent(thread["agent"]).owner.casefold()
+        background.add_task(notify.guest_conversation, thread["agent"], owner, thread["guest"])
+    return thread
+
+
+@router.put("/api/chat/agents/{agent_id}/help")
+def operator_help(agent_id: str, body: Help, request: Request) -> dict:
+    def work():
+        email = _person(request, unlock=True)
+        # It lets someone else drive the agent with its tools: from a phone that takes Face ID.
+        if body.hours and getattr(request.state, "app_device", None) and not getattr(request.state, "app_verified", False):
+            raise ChatError(403, "confirm with Face ID or Touch ID in the app")
+        until = set_help(email, agent_id, body.hours)
+        clearance, _ = clearance_for("grant_operator_help")
+        audit.record(store.ACTOR.get(), audit.VIA.get(), "grant_operator_help", clearance.name, agent_id,
+                     f"let the operator help for {body.hours} h" if body.hours else "stopped the operator's help")
+        return {"help_until": until}
+    return _answer(work)
 
 
 @router.get("/api/chat/threads/{thread_id}")
@@ -746,7 +912,8 @@ def _plugin_agent(agent_id: str, authorization: str | None):
 @router.get("/mesh/{agent_id}/chat")
 async def agent_poll(agent_id: str, authorization: str | None = Header(None),
                      x_beacon_chat_plugin: str | None = Header(None, max_length=40),
-                     x_hermes_version: str | None = Header(None, max_length=40)) -> dict:
+                     x_hermes_version: str | None = Header(None, max_length=40),
+                     x_beacon_helping: str | None = Header(None, max_length=1)) -> dict:
     """The plugin's long poll: what its owner wrote, and answers to Hermes's approvals. Async, so that
     a waiting agent holds no thread."""
     from . import hermes_approvals  # it imports this module
@@ -758,9 +925,12 @@ async def agent_poll(agent_id: str, authorization: str | None = Header(None),
         messages = await asyncio.to_thread(waiting, agent)
         requests = pending_requests(agent)
         approvals, questions = await asyncio.to_thread(hermes_approvals.answers, agent)
-        if messages or requests or approvals or questions or time.monotonic() >= deadline:
+        helped = await asyncio.to_thread(helped_chats, agent)
+        # A switch of "let the operator help" answers the poll at once, so that stopping it stops now.
+        switched = x_beacon_helping is not None and (x_beacon_helping == "1") != bool(helped)
+        if messages or requests or approvals or questions or switched or time.monotonic() >= deadline:
             return {"messages": messages, "requests": requests, "approvals": approvals, "questions": questions,
-                    "relay_approvals": hermes_approvals.enabled(agent)}
+                    "relay_approvals": hermes_approvals.enabled(agent), "help": helped}
         await asyncio.sleep(POLL_STEP)
 
 

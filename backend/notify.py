@@ -398,6 +398,12 @@ def hermes_question(agent_id: str, owner: str, question_id: int) -> None:
           email=False, bucket="approval")
 
 
+def guest_conversation(agent_id: str, owner: str, operator: str) -> None:
+    """An operator started talking with this person's agent (docs/guest-help.md): they read it in the web page."""
+    _tell({owner}, f"{operator} started a conversation with {agent_id}",
+          f"It is in Beacon's web page, under Chat. Their agent uses no tools for a guest unless you let them help.")
+
+
 def waiting_for(email: str) -> dict:
     """What waits on this person, for the app's badge: pending requests they may answer, and
     conversations where their agent wrote something they have not read. Counts only."""

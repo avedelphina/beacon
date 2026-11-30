@@ -10,8 +10,18 @@
   let messages = [], questions = [], replying = null, attachment = null;
   let reading = null;       // aborts the running long poll
   let sending = false;
+  let me = null;            // this person's email, to tell a guest's conversation from their own
+  let helpUntil = null;     // how long the operator may still help in the open guest conversation
 
   const name = (id) => profiles[id]?.name || id;
+  const mine = (id) => agents.some((a) => a.id === id && !a.guest);
+  // A guest conversation (docs/guest-help.md): `own` when I am the guest, else I am the owner reading it.
+  const guestView = () => {
+    if (!open) return null;
+    const thread = threads.find((t) => t.id === open.thread);
+    if (thread) return thread.guest ? { own: thread.guest === me, who: thread.guest } : null;
+    return open.thread || mine(open.agent) ? null : { own: true, who: me };
+  };
   const shown = () => view.classList.contains("active") && !document.hidden;
 
   function el(tag, props = {}, ...children) {
@@ -58,11 +68,12 @@
 
   // ---- the list ----
   async function loadList() {
+    me ??= (await fetch("/auth/me").then((r) => (r.ok ? r.json() : null)).catch(() => null))?.email?.toLowerCase() ?? null;
     [agents, profiles, threads] = await Promise.all([
       json("/api/chat/agents"), json("/api/profiles").catch(() => profiles), json("/api/chat/threads"),
     ]);
     $("chat-tab").hidden = agents.length === 0;
-    const unread = threads.filter((t) => t.unread > 0).length;
+    const unread = threads.filter((t) => t.unread > 0 && !t.guest).length;
     $("chat-badge").textContent = unread;
     $("chat-badge").hidden = unread === 0;
     drawList();
@@ -71,13 +82,17 @@
   function drawList() {
     const select = $("chat-agent");
     const chosen = select.value;
-    select.replaceChildren(...agents.map((a) => el("option", { value: a.id, textContent: name(a.id) === a.id ? a.id : `${name(a.id)} (${a.id})` })));
+    const option = (a) => el("option", { value: a.id, textContent: name(a.id) === a.id ? a.id : `${name(a.id)} (${a.id})` });
+    const own = agents.filter((a) => !a.guest), others = agents.filter((a) => a.guest);
+    select.replaceChildren(...own.map(option),
+      ...(others.length ? [el("optgroup", { label: "As a guest (someone else's agent)" }, ...others.map(option))] : []));
     if (agents.some((a) => a.id === chosen)) select.value = chosen;
     $("chat-threads").replaceChildren(...threads.map((t) => {
       const button = el("button", { type: "button", className: "chat-thread" + (open?.thread === t.id ? " current" : "") },
         face(t.agent),
         el("span", { className: "chat-thread-text" },
-          el("span", { className: "chat-thread-name", textContent: name(t.agent) + (t.unread ? ` · ${t.unread} new` : "") }),
+          el("span", { className: "chat-thread-name", textContent: name(t.agent) + (t.unread && !t.guest ? ` · ${t.unread} new` : "") }),
+          t.guest ? el("span", { className: "chat-note", textContent: t.guest === me ? "you, as a guest" : `with ${t.guest}` }) : null,
           el("span", { textContent: t.title }),
           el("span", { className: "hint", textContent: t.last })));
       button.addEventListener("click", () => show(t.agent, t.id));
@@ -93,12 +108,14 @@
     questions = [];
     replying = null;
     attachment = null;
+    helpUntil = agents.find((a) => a.id === agent)?.help_until ?? null;
     problem("");
     view.querySelector(".chat").classList.add("opened");
     $("chat-empty").hidden = true;
     $("chat-pane").hidden = false;
-    $("chat-title").replaceChildren(face(agent), el("strong", { textContent: name(agent) }),
-      name(agent) === agent ? null : el("span", { className: "hint", textContent: agent }));
+    // append skips nothing: leave the second name out rather than pass nothing, which prints "null".
+    $("chat-title").replaceChildren(face(agent), el("strong", { textContent: name(agent) }));
+    if (name(agent) !== agent) $("chat-title").append(el("span", { className: "hint", textContent: agent }));
     $("chat-text").placeholder = `Message ${name(agent)}`;
     drawList();
     draw();
@@ -131,6 +148,7 @@
         answer.messages.forEach((m) => byId.set(m.id, m));
         messages = [...byId.values()].sort((a, b) => a.id - b.id);
         rev = answer.rev;
+        helpUntil = answer.help_until;
         draw();
       } catch (err) {
         if (mine.signal.aborted) return;
@@ -171,15 +189,18 @@
     const actions = el("div", { className: "chat-note" });
     const said = note(m, newest);
     if (said) actions.append(el("span", { textContent: said }));
+    const guest = guestView();
+    const reading = !!guest && !guest.own;  // the owner reads the operator's conversation: nothing to do to it
     const answer = el("button", { type: "button", className: "link-btn", textContent: "Reply" });
     answer.addEventListener("click", () => { replying = m; draw(); $("chat-text").focus(); });
-    actions.append(answer);
-    if (m.state === "queued") {
+    if (!reading) actions.append(answer);
+    if (m.state === "queued" && !reading) {
       const back = el("button", { type: "button", className: "link-btn", textContent: "Take back" });
       back.addEventListener("click", () => run(() => request(`/api/chat/messages/${m.id}`, "DELETE")));
       actions.append(back);
     }
-    const who = !m.agent ? null : owner ? `to ${m.agent.split(",").map(name).join(", ")}` : name(m.agent);
+    const who = owner && reading ? guest.who
+      : !m.agent ? null : owner ? `to ${m.agent.split(",").map(name).join(", ")}` : name(m.agent);
     return el("div", { className: "chat-message " + (owner ? "mine" : "theirs") },
       who ? el("div", { className: "chat-note", textContent: who }) : null, body, actions);
   }
@@ -190,8 +211,14 @@
     box.replaceChildren(...messages.map((m, i) => bubble(m, i === messages.length - 1)));
     if (!messages.length && open?.thread) box.append(el("p", { className: "hint", textContent: "What was said before stays with the agent and is not shown here; it remembers it." }));
     if (atEnd || messages.length < 2) box.scrollTop = box.scrollHeight;
-    $("chat-stop").hidden = $("chat-delete").hidden = !open?.thread;
-    $("chat-approval").hidden = !awaitsApproval();
+    const guest = guestView();
+    const reading = !!guest && !guest.own;  // the owner, in the operator's conversation
+    $("chat-delete").hidden = !open?.thread;
+    $("chat-stop").hidden = !open?.thread || reading;
+    $("chat-send").hidden = reading;
+    $("chat-attach").hidden = !!guest;  // a guest sends no files
+    $("chat-approval").hidden = !!guest || !awaitsApproval();
+    drawGuest(guest);
     const context = $("chat-context");
     context.replaceChildren();
     const drop = (label, clear) => {
@@ -202,6 +229,42 @@
     if (replying) drop(`Replying to: ${replying.text.slice(0, 80)}`, () => { replying = null; });
     if (attachment) drop(`Attached: ${attachment.name}`, () => { attachment = null; $("chat-file").value = ""; });
     drawQuestion();
+  }
+
+  const until = () => (helpUntil && helpUntil * 1000 > Date.now()
+    ? new Date(helpUntil * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" }) : null);
+
+  function drawGuest(guest) {
+    const box = $("chat-guest");
+    box.hidden = !guest;
+    if (!guest) return;
+    const yes = until();
+    if (guest.own) {
+      box.replaceChildren(el("span", { textContent: yes
+        ? `You are a guest, and the owner lets you help until ${yes}: the agent uses its tools for you.`
+        : "You are a guest: the agent uses no tools for you. Its owner can let you help. They can read this." }));
+      return;
+    }
+    const help = (hours) => run(async () => {
+      helpUntil = (await json(`/api/chat/agents/${encodeURIComponent(open.agent)}/help`, "PUT", { hours })).help_until;
+      draw();
+    });
+    const buttons = el("div", { className: "chat-buttons" });
+    if (yes) {
+      const stop = el("button", { type: "button", className: "btn", textContent: "Stop helping" });
+      stop.addEventListener("click", () => help(0));
+      buttons.append(stop);
+    } else {
+      for (const hours of [1, 4, 24]) {
+        const button = el("button", { type: "button", className: "btn", textContent: `${hours} h` });
+        button.addEventListener("click", () => {
+          if (confirm(`Let the operator help for ${hours} h? Your agent will use its tools for them.`)) help(hours);
+        });
+        buttons.append(button);
+      }
+    }
+    box.replaceChildren(el("span", { textContent: `${guest.who}'s conversation with your agent. ` + (yes
+      ? `You let them help until ${yes}.` : "The agent uses no tools for them. Let them help:") }), buttons);
   }
 
   // A question of Hermes asked in this conversation; typing an answer works too.

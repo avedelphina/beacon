@@ -617,3 +617,5 @@ td.sel input { width: 1.05rem; height: 1.05rem; cursor: pointer; }
   #chat-back { display: inline; }
 }
 #chat-agent, #chat-send textarea { font: inherit; background: var(--surface); color: var(--ink); border: 1px solid var(--line-soft); border-radius: 4px; padding: 0.45rem 0.6rem; }
+.chat-guest { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; background: var(--surface-2); border-radius: 8px; padding: 0.5rem 0.75rem; font-size: 0.9rem; }
+.chat-guest[hidden], #chat-send[hidden], #chat-attach[hidden] { display: none; }

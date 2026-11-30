@@ -111,6 +111,7 @@ def test_the_member_list_holds_only_what_the_design_names():
         # their own agent's other conversations; the plugin lists only what is theirs
         ("GET", "/api/chat/agents/[^/]+/sessions"), ("GET", "/api/chat/agents/[^/]+/sessions/[^/]+"),
         ("POST", "/api/chat/agents/[^/]+/sessions/[^/]+/continue"),
+        ("PUT", "/api/chat/agents/[^/]+/help"),  # their own agent only (backend/chat.py set_help)
     ]
 
 

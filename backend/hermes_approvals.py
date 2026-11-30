@@ -88,6 +88,8 @@ def raised(agent, request_id: str, command: str, reason: str, platform: str, ask
 
 def _thread_of(db, agent, owner: str, chat_id: str) -> int | None:
     """The Beacon conversation behind the plugin's chat id ("t12", or the home channel)."""
+    if re.fullmatch(r"g\d{1,12}", chat_id):
+        return None  # a guest's conversation: what waits there waits for the owner, outside it
     found = re.fullmatch(r"t(\d{1,12})", chat_id)
     if found:
         row = db.execute("SELECT id FROM chat_threads WHERE id = ? AND owner = ?", (int(found[1]), owner)).fetchone()
