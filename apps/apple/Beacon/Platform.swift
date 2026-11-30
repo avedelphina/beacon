@@ -87,6 +87,85 @@ extension View {
         #endif
     }
 
+    /// Who or what a pane is about, above it. A phone has its navigation bar for that.
+    func macHeader(@ViewBuilder _ header: () -> some View) -> some View {
+        #if os(macOS)
+        safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                header().padding(.horizontal, 20).padding(.vertical, 10).readableWidth()
+                Divider()
+            }
+            .background(.bar)
+        }
+        #else
+        self
+        #endif
+    }
+
+    /// The title a phone's navigation bar shows. A Mac shows it in the pane's own header.
+    func phoneTitle(_ title: String) -> some View {
+        #if os(macOS)
+        self
+        #else
+        navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+
+    /// An answer offered, as a card that shows its whole text.
+    func choiceStyle() -> some View {
+        #if os(macOS)
+        buttonStyle(ChoiceStyle())
+        #else
+        buttonStyle(.bordered)
+        #endif
+    }
+
+    /// The one answer among several that goes forward.
+    func primaryOnMac() -> some View {
+        #if os(macOS)
+        buttonStyle(.borderedProminent)
+        #else
+        self
+        #endif
+    }
+
+    /// A button that is a row of a list, without a Mac's button around it.
+    func rowButton() -> some View {
+        #if os(macOS)
+        buttonStyle(.plain)
+        #else
+        self
+        #endif
+    }
+
+    /// A menu that is only its icon.
+    func iconMenu() -> some View {
+        #if os(macOS)
+        menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .padding(.leading, 6).padding(.bottom, 7)  // level with the field's one line
+        #else
+        self
+        #endif
+    }
+
+    /// Return sends, as in a Mac's other chats (Option-Return makes a new line).
+    func sendsOnReturn(_ send: @escaping () -> Void) -> some View {
+        #if os(macOS)
+        onSubmit(send)
+        #else
+        self
+        #endif
+    }
+
+    /// A Mac's sheet is only as big as its content asks for, and a form asks for very little.
+    func sheetSize() -> some View {
+        #if os(macOS)
+        frame(minWidth: 560, minHeight: 480)
+        #else
+        self
+        #endif
+    }
+
     func hidesTabBar() -> some View {
         #if os(macOS)
         self
@@ -133,6 +212,83 @@ struct ListDetail<Sidebar: View, Detail: View>: View {
         }
         #else
         NavigationSplitView { sidebar } detail: { detail }
+        #endif
+    }
+}
+
+#if os(macOS)
+private struct ChoiceStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.tint.opacity(configuration.isPressed ? 0.2 : 0.07), in: .rect(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.tint.opacity(0.35)))
+            .contentShape(.rect)
+    }
+}
+#endif
+
+struct PaneHeader<Trailing: View>: View {
+    var agent: String?
+    let title: String
+    var subtitle: String?
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let agent { AgentFace(id: agent, size: 36) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: title).font(.title3.weight(.semibold)).lineLimit(2).textSelection(.enabled)
+                if let subtitle { Text(verbatim: subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            Spacer(minLength: 12)
+            trailing
+        }
+    }
+}
+
+extension PaneHeader where Trailing == EmptyView {
+    init(agent: String? = nil, title: String, subtitle: String? = nil) {
+        self.init(agent: agent, title: title, subtitle: subtitle) { EmptyView() }
+    }
+}
+
+/// A field for writing more than a word. In a Mac's form a plain one is a label with the text pushed
+/// to the right of it.
+struct WritingField: View {
+    let name: String
+    @Binding var text: String
+
+    init(_ name: String, text: Binding<String>) {
+        self.name = name
+        _text = text
+    }
+
+    var body: some View {
+        #if os(macOS)
+        TextField(name, text: $text, prompt: Text(name), axis: .vertical)
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+        #else
+        TextField(name, text: $text, axis: .vertical)
+        #endif
+    }
+}
+
+/// Several answers: side by side on a Mac, a row each on a phone.
+struct AnswerRow<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        #if os(macOS)
+        HStack(spacing: 10) {
+            content
+            Spacer(minLength: 0)
+        }
+        .controlSize(.large)
+        #else
+        content
         #endif
     }
 }

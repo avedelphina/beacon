@@ -157,7 +157,9 @@ struct ProjectView: View {
         Form {
             if let project {
                 Section {
+                    #if !os(macOS)  // the header says it
                     Text(verbatim: project.name).font(.headline)
+                    #endif
                     LabeledContent("State", value: project.state)
                     LabeledContent("Owner", value: project.owner ?? "operators")
                     if project.state == "paused", let by = project.pausedBy { LabeledContent("Paused by", value: by) }
@@ -186,7 +188,7 @@ struct ProjectView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if project.can.steer && !project.isClosed {
-                        TextField("New status", text: $status, axis: .vertical).lineLimit(1...5)
+                        WritingField("New status", text: $status).lineLimit(1...5)
                         Button("Post status") { change(ProjectChange(status: status.trimmingCharacters(in: .whitespacesAndNewlines))) }
                             .disabled(working || status.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
@@ -220,7 +222,7 @@ struct ProjectView: View {
                     }
                 }
                 Section {
-                    TextField("Comment", text: $comment, axis: .vertical).lineLimit(2...6)
+                    WritingField("Comment", text: $comment).lineLimit(2...6)
                     Button("Add comment", action: addComment)
                         .disabled(working || comment.trimmingCharacters(in: .whitespaces).isEmpty)
                         .keyboardShortcut(.return, modifiers: .command)
@@ -230,8 +232,10 @@ struct ProjectView: View {
             }
             if let problem { Section { Text(verbatim: problem).foregroundStyle(.red) } }
         }
-        .navigationTitle("Project")
-        .inlineTitle()
+        .phoneTitle("Project")
+        .macHeader {
+            if let project { PaneHeader(title: project.name, subtitle: "\(project.state) · \(project.owner ?? "operators")") }
+        }
         .task { await load() }
         .refreshable { await load() }
     }

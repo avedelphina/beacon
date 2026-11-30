@@ -89,6 +89,7 @@ struct AttachButton: View {
         .labelStyle(.iconOnly)
         .font(.title)
         .foregroundStyle(.secondary)
+        .iconMenu()
         .photosPicker(isPresented: $choosingPhoto, selection: $photo, matching: .images)
         .onChange(of: photo) {
             guard let item = photo else { return }

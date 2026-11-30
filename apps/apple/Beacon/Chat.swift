@@ -118,7 +118,7 @@ nonisolated struct ChatHistory: Decodable, Sendable {
 
 nonisolated struct ContinueTitle: Encodable, Sendable { let title: String }
 
-nonisolated struct SessionsTarget: Hashable, Sendable { let agent: String }
+nonisolated struct SessionsTarget: Hashable, Identifiable, Sendable { let agent: String; var id: String { agent } }
 nonisolated struct SessionTarget: Hashable, Sendable { let agent: String; let session: ChatSession }
 
 /// Face ID, then Beacon opens chat for this device.
@@ -137,19 +137,99 @@ struct ChatsView: View {
     @State private var path = NavigationPath()
     @State private var locked = false
     @State private var problem: String?
+    #if os(macOS)
+    @State private var selected: ChatTarget?
+    @State private var shown = 0                    // bumped to start a conversation view afresh
+    @State private var browsing: SessionsTarget?    // an agent's other conversations, in a sheet
+    #endif
 
     var body: some View {
-        NavigationStack(path: $path) {
-            List {
-                if let problem { Text(verbatim: problem).foregroundStyle(.red) }
-                if locked {
-                    Button("Unlock with \(Biometry.name)", systemImage: "lock") { Task { await unlock() } }
-                }
-                ForEach(threads) { thread in
-                    NavigationLink(value: ChatTarget(agent: thread.agent, thread: thread.id)) { ThreadRow(thread: thread) }
-                        .swipeActions { Button("Delete", role: .destructive) { delete(thread) } }
-                }
+        layout
+            .task { await load(); if locked { await unlock() } }
+            .onChange(of: path.isEmpty) { if path.isEmpty { Task { await load() } } }
+            .onChange(of: phase) { if phase == .active { Task { await load() } } }
+            .onChange(of: session.refreshes) { Task { await load() } }
+            // A tapped notification: that conversation. Taken only after the load: a Mac replaces the
+            // view it has just made, and the one that stays must still find it.
+            .task(id: session.openChat) {
+                guard let chat = session.openChat else { return }
+                await load()
+                guard !Task.isCancelled else { return }
+                show(chat)
+                session.openChat = nil
             }
+            .privacyBlank(phase != .active)
+    }
+
+    #if os(macOS)
+    /// The conversations beside the open one. Not a navigation stack for that one: on a Mac what it
+    /// pushes covers the list too.
+    private var layout: some View {
+        ListDetail {
+            list
+        } detail: {
+            if let selected {
+                conversation(selected).id(selected).id(shown)
+            } else {
+                ContentUnavailableView("No conversation selected", systemImage: "bubble.left.and.bubble.right")
+            }
+        }
+        .onChange(of: selected) { Task { await load() } }
+        .sheet(item: $browsing) { target in
+            NavigationStack {
+                destinations(SessionsView(agent: target.agent))
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { browsing = nil } } }
+            }
+            .sheetSize()
+        }
+    }
+    #else
+    private var layout: some View {
+        NavigationStack(path: $path) { destinations(list) }
+    }
+    #endif
+
+    private func show(_ target: ChatTarget) {
+        #if os(macOS)
+        browsing = nil
+        shown += 1
+        selected = target
+        #else
+        path = NavigationPath([target])
+        #endif
+    }
+
+    private func conversation(_ target: ChatTarget) -> some View {
+        ChatThreadView(target: target, onChange: { Task { await load() } })
+    }
+
+    private var rows: some View {
+        Group {
+            if let problem { Text(verbatim: problem).foregroundStyle(.red) }
+            if locked {
+                Button("Unlock with \(Biometry.name)", systemImage: "lock") { Task { await unlock() } }
+            }
+            ForEach(threads) { thread in
+                let target = ChatTarget(agent: thread.agent, thread: thread.id)
+                #if os(macOS)
+                ThreadRow(thread: thread).tag(target)
+                    .contextMenu { Button("Delete", role: .destructive) { delete(thread) } }
+                #else
+                NavigationLink(value: target) { ThreadRow(thread: thread) }
+                    .swipeActions { Button("Delete", role: .destructive) { delete(thread) } }
+                #endif
+            }
+        }
+    }
+
+    private var list: some View {
+        Group {
+            #if os(macOS)
+            List(selection: $selected) { rows }
+            #else
+            List { rows }
+            #endif
+        }
             .overlay {
                 if threads.isEmpty && !locked && problem == nil {
                     ContentUnavailableView("No conversations", systemImage: "bubble.left.and.bubble.right",
@@ -164,13 +244,19 @@ struct ChatsView: View {
                     Menu("New conversation", systemImage: "square.and.pencil") {
                         ForEach(agents) { agent in
                             Button(Profiles.nameAndID(agent.id, session.profiles) + (agent.isConnected() ? "" : " — away")) {
-                                path = NavigationPath([ChatTarget(agent: agent.id, thread: nil)])
+                                show(ChatTarget(agent: agent.id, thread: nil))
                             }
                         }
                         Menu("Continue another conversation") {
                             ForEach(agents) { agent in
                                 // Only a connected agent can say what else it has talked about.
-                                Button(Profiles.nameAndID(agent.id, session.profiles)) { path.append(SessionsTarget(agent: agent.id)) }
+                                Button(Profiles.nameAndID(agent.id, session.profiles)) {
+                                    #if os(macOS)
+                                    browsing = SessionsTarget(agent: agent.id)
+                                    #else
+                                    path.append(SessionsTarget(agent: agent.id))
+                                    #endif
+                                }
                                     .disabled(!agent.isConnected())
                             }
                         }
@@ -178,34 +264,22 @@ struct ChatsView: View {
                     .disabled(agents.isEmpty)
                 }
             }
+            .refreshable { await load() }
+    }
+
+    private func destinations(_ root: some View) -> some View {
+        root
             .navigationDestination(for: ChatTarget.self) { target in
                 // A different conversation is a different view: SwiftUI would otherwise keep the one
                 // that was open (its messages and thread) under the new title.
-                ChatThreadView(target: target, onChange: { Task { await load() } }).id(target)
+                conversation(target).id(target)
             }
             .navigationDestination(for: SessionsTarget.self) { SessionsView(agent: $0.agent) }
             .navigationDestination(for: SessionTarget.self) { target in
                 SessionView(target: target) { thread in
-                    path = NavigationPath([ChatTarget(agent: thread.agent, thread: thread.id)])
+                    show(ChatTarget(agent: thread.agent, thread: thread.id))
                 }
             }
-            .refreshable { await load() }
-        }
-        .task { await load(); if locked { await unlock() } }
-        .onChange(of: path.isEmpty) { if path.isEmpty { Task { await load() } } }
-        .onChange(of: phase) { if phase == .active { Task { await load() } } }
-        .onChange(of: session.refreshes) { Task { await load() } }
-        // A tapped notification: that conversation.
-        // Taken only after the load: a Mac replaces the view it has just made, and the one that stays
-        // must still find it.
-        .task(id: session.openChat) {
-            guard let chat = session.openChat else { return }
-            await load()
-            guard !Task.isCancelled else { return }
-            path = NavigationPath([chat])
-            session.openChat = nil
-        }
-        .privacyBlank(phase != .active)
     }
 
     private func load() async {
@@ -240,6 +314,9 @@ struct ChatsView: View {
     }
 
     private func delete(_ thread: ChatThread) {
+        #if os(macOS)
+        if selected?.thread == thread.id { selected = nil }
+        #endif
         Task {
             do {
                 let _: Empty = try await session.client!.send("DELETE", "/api/chat/threads/\(thread.id)", body: nil)
@@ -329,6 +406,7 @@ struct ChatThreadView: View {
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding()
+                .readableWidth()
             }
             .defaultScrollAnchor(.bottom)
             // The keyboard follows a drag down (also when the messages do not fill the screen), and a
@@ -340,8 +418,8 @@ struct ChatThreadView: View {
         }
         .safeAreaInset(edge: .bottom) { composer }
         .hidesTabBar()
-        .navigationTitle(Profiles.name(target.agent, session.profiles))
-        .inlineTitle()
+        .phoneTitle(Profiles.name(target.agent, session.profiles))
+        #if !os(macOS)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 8) {
@@ -354,11 +432,9 @@ struct ChatThreadView: View {
                     }
                 }
             }
-            ToolbarItem {
-                Button("Stop the agent", systemImage: "stop.circle") { send("/stop") }
-                    .disabled(threadID == nil || sending)
-            }
+            ToolbarItem { stopButton }
         }
+        #endif
         .onAppear {
             if threadID == nil { threadID = target.thread }
             if let draft = session.chatDraft, target.thread == nil, text.isEmpty {
@@ -367,6 +443,12 @@ struct ChatThreadView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { WaitingRequests(agent: target.agent) }
+        .macHeader {
+            PaneHeader(agent: target.agent, title: Profiles.name(target.agent, session.profiles),
+                       subtitle: session.profiles[target.agent]?.name != nil ? target.agent : nil) {
+                stopButton
+            }
+        }
         .environment(\.cardLinks, true)
         .environment(\.openURL, OpenURLAction { url in
             // Only the card links made here; there are no others, and none would be followed.
@@ -378,13 +460,19 @@ struct ChatThreadView: View {
                 CardView(id: card.id, onChange: {})
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { shownCard = nil } } }
             }
+            .sheetSize()
         }
-        .sheet(item: $carding) { message in MakeCardSheet(agent: target.agent, message: message.text) }
+        .sheet(item: $carding) { message in MakeCardSheet(agent: target.agent, message: message.text).sheetSize() }
         // Asks again and again while this conversation is in front; leaving it or the app ends that.
         .task(id: poll) { await follow() }
         .task(id: poll) { await followQuestions() }
         .onDisappear { ChatFiles.clear() }  // what was fetched to look at
         .privacyBlank(phase != .active)
+    }
+
+    private var stopButton: some View {
+        Button("Stop the agent", systemImage: "stop.circle") { send("/stop") }
+            .disabled(threadID == nil || sending)
     }
 
     private struct Poll: Equatable { let thread: Int?; let active: Bool; let locked: Bool }
@@ -404,6 +492,7 @@ struct ChatThreadView: View {
                 HStack {
                     Button("Approve the command") { send("/approve") }.buttonStyle(.borderedProminent)
                     Button("Deny", role: .destructive) { send("/deny") }.buttonStyle(.bordered)
+                    Spacer(minLength: 0)
                 }
                 .disabled(sending)
             }
@@ -442,11 +531,14 @@ struct ChatThreadView: View {
                 AttachButton(picked: { attachment = $0; problem = nil }, failed: { problem = $0 })
                     .disabled(sending)
                 TextField("Message \(Profiles.name(target.agent, session.profiles))", text: $text, axis: .vertical)
+                    .textFieldStyle(.plain)
                     .lineLimit(1...6)
                     .padding(.vertical, 6)
                     .focused($typing)
+                    .sendsOnReturn { send(text) }
                 Button("Send", systemImage: "arrow.up.circle.fill") { send(text) }
                     .labelStyle(.iconOnly).font(.title)
+                    .buttonStyle(.borderless)
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(sending || (attachment == nil && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
             }
@@ -455,6 +547,7 @@ struct ChatThreadView: View {
             .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(.quaternary))
         }
         .padding(10)
+        .readableWidth()
         .background(.bar)
     }
 

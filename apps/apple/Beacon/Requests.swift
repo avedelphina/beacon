@@ -25,14 +25,14 @@ struct RequestsSplitView: View {
                 if !questions.isEmpty {
                     Section("Questions") {
                         ForEach(questions, id: \.rowID) { asked in
-                            Button { question = asked } label: { QuestionRow(question: asked) }.tint(.primary)
+                            Button { question = asked } label: { QuestionRow(question: asked).contentShape(.rect) }.tint(.primary).rowButton()
                         }
                     }
                 }
                 if !approvals.isEmpty {
                     Section("Commands") {
                         ForEach(approvals, id: \.rowID) { held in
-                            Button { approval = held } label: { ApprovalRow(approval: held) }.tint(.primary)
+                            Button { approval = held } label: { ApprovalRow(approval: held).contentShape(.rect) }.tint(.primary).rowButton()
                         }
                     }
                 }
@@ -202,6 +202,7 @@ struct RequestDetailView: View {
     var body: some View {
         Form {
             Section {
+                #if !os(macOS)  // the header says them
                 LabeledContent("Kind", value: "\(request.kind.capitalized) · CL\(request.clearance)")
                 LabeledContent("From") {
                     HStack(spacing: 6) {
@@ -209,6 +210,7 @@ struct RequestDetailView: View {
                         Text(verbatim: Profiles.nameAndID(request.requester, session.profiles))
                     }
                 }
+                #endif
                 LabeledContent("To", value: request.responderLabel)
                 LabeledContent("Expires", value: Date(timeIntervalSince1970: request.expiresAt).formatted(date: .abbreviated, time: .shortened))
                 LabeledContent("State", value: request.state.replacingOccurrences(of: "_", with: " "))
@@ -226,8 +228,11 @@ struct RequestDetailView: View {
             answerSection
             if let problem { Section { Text(problem).foregroundStyle(.red) } }
         }
-        .navigationTitle(request.title)
-        .inlineTitle()
+        .phoneTitle(request.title)
+        .macHeader {
+            PaneHeader(agent: request.requester, title: request.title,
+                       subtitle: "\(request.kind.capitalized) · CL\(request.clearance) · from \(Profiles.nameAndID(request.requester, session.profiles))")
+        }
         .task {
             option = request.options.first ?? ""
             card = try? await session.client?.get("/api/board/cards/\(request.cardId)")
@@ -337,21 +342,28 @@ struct RequestDetailView: View {
             Section {
                 switch request.kind {
                 case "question":
-                    TextField("Your answer", text: $answer, axis: .vertical).lineLimit(3...8)
-                    answerButton("Send answer", .answered).disabled(answer.trimmingCharacters(in: .whitespaces).isEmpty)
-                    answerButton("Decline", .rejected, role: .destructive)
+                    WritingField("Your answer", text: $answer).lineLimit(3...8)
+                    AnswerRow {
+                        answerButton("Send answer", .answered).disabled(answer.trimmingCharacters(in: .whitespaces).isEmpty).primaryOnMac()
+                        answerButton("Decline", .rejected, role: .destructive)
+                    }
                 case "decision":
                     Picker("Option", selection: $option) { ForEach(request.options, id: \.self) { Text($0).tag($0) } }
                         .pickerStyle(.inline)
                     // Not a pop-up like the others: an option can be a paragraph, which a button cannot hold.
-                    Button(faceID("Choose this option")) { choosing = true }
-                    Button("Request changes") { note = ""; askingChanges = true }
-                    answerButton("Reject", .rejected, role: .destructive)
+                    AnswerRow {
+                        Button(faceID("Choose this option")) { choosing = true }.primaryOnMac()
+                        Button("Request changes") { note = ""; askingChanges = true }
+                        answerButton("Reject", .rejected, role: .destructive)
+                    }
                 default:
-                    answerButton(faceID(request.kind == "handoff" ? "Accept handoff" : "Approve"), .approved)
-                        .keyboardShortcut(.return, modifiers: .command)  // still asks to confirm
-                    Button("Request changes") { note = ""; askingChanges = true }
-                    answerButton(request.kind == "handoff" ? "Decline" : "Reject", .rejected, role: .destructive)
+                    AnswerRow {
+                        answerButton(faceID(request.kind == "handoff" ? "Accept handoff" : "Approve"), .approved)
+                            .keyboardShortcut(.return, modifiers: .command)  // still asks to confirm
+                            .primaryOnMac()
+                        Button("Request changes") { note = ""; askingChanges = true }
+                        answerButton(request.kind == "handoff" ? "Decline" : "Reject", .rejected, role: .destructive)
+                    }
                 }
             } footer: {
                 if request.needsFaceID { Text("CL\(request.clearance): \(Biometry.name) confirms that it is you.") }

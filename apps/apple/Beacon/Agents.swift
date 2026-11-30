@@ -183,7 +183,12 @@ struct AgentDetailView: View {
             }
             if let problem { Section { Text(problem).foregroundStyle(.red) } }
         }
-        .navigationTitle(agent.id)
+        .phoneTitle(agent.id)
+        .macHeader {
+            PaneHeader(agent: agent.id, title: Profiles.name(agent.id, session.profiles), subtitle: "\(agent.id) · \(agent.host)") {
+                AvailabilityPill(state: availability?.state ?? "unknown")
+            }
+        }
         .task { await load() }
         .sheet(isPresented: $showSecrets) { SecretsView(agent: agent.id) }
         .onChange(of: session.openSecrets, initial: true) {

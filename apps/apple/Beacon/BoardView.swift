@@ -317,7 +317,7 @@ struct CardView: View {
                     }
                 }
                 Section {
-                    TextField("Comment", text: $comment, axis: .vertical).lineLimit(2...6)
+                    WritingField("Comment", text: $comment).lineLimit(2...6)
                     Button("Add comment", action: addComment)
                         .disabled(working || comment.trimmingCharacters(in: .whitespaces).isEmpty)
                         .keyboardShortcut(.return, modifiers: .command)

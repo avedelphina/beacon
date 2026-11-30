@@ -141,6 +141,7 @@ struct WaitingRequests: View {
                 Divider()
             }
         }
+        .readableWidth()
         .background(.bar)
         .task { await load() }
         .onChange(of: session.refreshes) { Task { await load() } }
@@ -149,6 +150,7 @@ struct WaitingRequests: View {
                 RequestDetailView(request: request, onAnswered: { open = nil })
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { open = nil } } }
             }
+            .sheetSize()
         }
     }
 

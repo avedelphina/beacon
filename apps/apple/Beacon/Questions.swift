@@ -89,11 +89,11 @@ struct QuestionChoices: View {
                         Spacer(minLength: 0)
                     }
                 }
-                .buttonStyle(.bordered)
+                .choiceStyle()
             }
             if ownWords {
                 HStack(alignment: .bottom) {
-                    TextField(question.choices.isEmpty ? "Your answer" : "Other…", text: $text, axis: .vertical)
+                    WritingField(question.choices.isEmpty ? "Your answer" : "Other…", text: $text)
                         .textFieldStyle(.roundedBorder).lineLimit(1...5)
                     Button("Send", systemImage: "arrow.up.circle.fill") { answer(QuestionReply(text: text)) }
                         .labelStyle(.iconOnly).font(.title2).buttonStyle(.borderless)
@@ -177,5 +177,6 @@ struct QuestionSheet: View {
             .inlineTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
+        .sheetSize()
     }
 }

@@ -99,10 +99,12 @@ struct ApprovalSheet: View {
                 // After the command, so that it has been on screen.
                 if approval.isPending() {
                     Section {
-                        if !approval.cut {
-                            Button("Approve once with \(Biometry.name)") { answer(true) }
+                        AnswerRow {
+                            if !approval.cut {
+                                Button("Approve once with \(Biometry.name)") { answer(true) }.primaryOnMac()
+                            }
+                            Button("Deny", role: .destructive) { answer(false) }
                         }
-                        Button("Deny", role: .destructive) { answer(false) }
                         if let problem { Text(verbatim: problem).foregroundStyle(.red) }
                     }
                     .disabled(working)
@@ -112,6 +114,7 @@ struct ApprovalSheet: View {
             .inlineTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
+        .sheetSize()
     }
 
     private func answer(_ approve: Bool) {

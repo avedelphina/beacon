@@ -40,7 +40,7 @@ extension Session {
                 UserDefaults.standard.removeObject(forKey: key)
                 continue
             }
-            if UserDefaults.standard.integer(forKey: key) != version || !FileManager.default.fileExists(atPath: file.path()),
+            if UserDefaults.standard.integer(forKey: key) != version || !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)),
                let data = try? await client.data("/api/profiles/\(id)/avatar?v=\(version)"), (try? data.write(to: file)) != nil {
                 UserDefaults.standard.set(version, forKey: key)
             }
@@ -58,7 +58,7 @@ struct AgentFace: View {
     var body: some View {
         Group {
             if session.profiles[id]?.avatar != nil,
-               let image = PlatformImage(contentsOfFile: Shared.picture(id).path()) {
+               let image = PlatformImage(contentsOfFile: Shared.picture(id).path(percentEncoded: false)) {
                 Image(platform: image).resizable().scaledToFill()
             } else {
                 Color(hue: Profiles.hue(id), saturation: 0.45, brightness: 0.75)
@@ -103,12 +103,14 @@ struct ProfileSection: View {
             TextField(profile?.setHere == true ? "Name" : "Set a name (now the agent's own)", text: $name)
             Button("Save name") { send { try await $0.send("PUT", "/api/profiles/\(id)", json: ["name": name]) } }
                 .disabled(working || name.trimmingCharacters(in: .whitespaces).isEmpty)
-            PhotosPicker("Choose a picture…", selection: $picked, matching: .images)
-            if profile?.setHere == true {
-                Button("Use the agent's own") {
-                    send { client in
-                        let _: Empty = try await client.send("DELETE", "/api/profiles/\(id)/avatar", body: nil)
-                        return try await client.send("PUT", "/api/profiles/\(id)", json: ["name": String?.none])
+            AnswerRow {
+                PhotosPicker("Choose a picture…", selection: $picked, matching: .images)
+                if profile?.setHere == true {
+                    Button("Use the agent's own") {
+                        send { client in
+                            let _: Empty = try await client.send("DELETE", "/api/profiles/\(id)/avatar", body: nil)
+                            return try await client.send("PUT", "/api/profiles/\(id)", json: ["name": String?.none])
+                        }
                     }
                 }
             }
