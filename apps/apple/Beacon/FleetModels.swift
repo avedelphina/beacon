@@ -48,6 +48,13 @@ nonisolated struct HealthEvent: Decodable, Sendable {
 
 nonisolated struct Logs: Decodable, Sendable { let text: String }
 
+/// Where to open a terminal on an agent's host, if anywhere (backend/terminal.py).
+nonisolated struct TerminalLink: Decodable, Sendable {
+    let url: String?
+    /// Only a web page over https is opened.
+    var page: URL? { url.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil } }
+}
+
 /// What an action that needs confirmation answers first (backend/app.py, _confirm_gate).
 nonisolated struct WouldRun: Decodable, Sendable {
     let wouldRun: Bool

@@ -219,6 +219,9 @@
     <label>SSH config file <span class="hint">(a Teleport tbot host: /tbot-data/ssh_config)</span>
       <input name="ssh_config_file" placeholder="/tbot-data/ssh_config">
     </label>
+    <label>Terminal node <span class="hint">(a Teleport node id, for the Terminal link; empty: none)</span>
+      <input name="terminal_node" pattern="[A-Za-z0-9][A-Za-z0-9._\-]*">
+    </label>
     <label>Tags <span class="hint">(comma separated)</span> <input name="tags" placeholder="prod, edge, eu"></label>
     <div class="modal-actions">
       <button type="button" class="btn" data-close>Cancel</button>
@@ -342,6 +345,7 @@
       <span class="hint">Operate</span>
       <button type="button" class="link-btn" id="inspect-restart">Restart gateway</button>
       <button type="button" class="link-btn op-only" id="inspect-restart-agent">Restart agent</button>
+      <a class="link-btn" id="inspect-terminal" target="_blank" rel="noopener noreferrer" hidden>Open terminal</a>
     </div>
     <div id="inspect-restart-output" class="inspect-status" hidden></div>
 

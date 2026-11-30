@@ -8,6 +8,9 @@
   It has the Board as columns with a card panel and drag and drop, conversations beside their list,
   and a menu bar icon that counts what waits and approves or denies held commands (Touch ID),
   answers questions, and opens requests and unread chats. App 0.8.0 (build 11).
+- **A Terminal link on agents** (web and app), opening a browser terminal such as Teleport's
+  (`BEACON_TERMINAL_URL`, and `terminal_node` on each host; README, "Terminal link"). A member gets it
+  only for a host user that is theirs alone.
 - **Swipe a message to the right to reply** in the app; Reply is now on your own messages too.
 
 ### Fixed

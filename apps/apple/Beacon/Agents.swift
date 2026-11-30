@@ -122,6 +122,7 @@ struct AgentDetailView: View {
     @State private var result: CommandResult?
     @State private var problem: String?
     @State private var showSecrets = false
+    @State private var terminal: URL?
 
     private var isOperator: Bool { session.role == "operator" }
     /// Logs are an operator's, or the owner's where an operator turned them on.
@@ -164,6 +165,7 @@ struct AgentDetailView: View {
                 if mayReadLogs {
                     NavigationLink("Logs") { LogsView(agent: agent.id) }
                 }
+                if let terminal { Link("Terminal", destination: terminal) }
                 // A client is a program on someone's computer: there is no host to hold a file.
                 if agent.type != "client" {
                     Button("Secrets…") { showSecrets = true }
@@ -211,6 +213,9 @@ struct AgentDetailView: View {
             statusProblem = "unknown"
             problem = error.localizedDescription
         }
+        // An older Beacon has none (404).
+        let link: TerminalLink? = try? await client.get("/api/agents/\(agent.id)/terminal")
+        terminal = link?.page
         // Health events are not on a member's list, so they are not asked for.
         if isOperator { events = (try? await client.get("/api/agents/\(agent.id)/health-events?limit=20")) ?? [] }
     }

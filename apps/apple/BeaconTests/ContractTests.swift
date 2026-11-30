@@ -189,6 +189,10 @@ struct FleetDecodingTests {
     @Test func theBoardAndACardsHistoryDecode() throws {
         let cards = try decode([CardSummary].self, "board.json")
         #expect(cards.first?.assignee == "alpha" && Board.states.contains(cards.first!.state))
+        // The Terminal link: only a web page over https is opened.
+        let link = try decode(TerminalLink.self, "terminal.json")
+        #expect(link.page?.host() == "teleport.example.com")
+        #expect(TerminalLink(url: "ssh://root@host").page == nil && TerminalLink(url: nil).page == nil)
         // Columns: what is not moving goes first; a dragged card is told from other dragged text.
         let moving = cards[0]
         let stuck = try Client.decoder.decode(CardSummary.self, from: Data(
