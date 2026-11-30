@@ -40,8 +40,9 @@ COLUMNS = {
 }
 # Several ids in one value: "a,b" (who an owner's message is for) and ",a,b," (who still has to take it).
 LISTS = {"chat_messages": ("agent", "pending")}
-# JSON that names agents: a quoted value that is exactly the id.
-JSON_COLUMNS = {"workflow_requests": ("target_json", "consulted_json")}
+# JSON that names agents, and only under these keys: the rest of it is the requester's own data, where
+# a mailbox or an account may well be called what an agent is.
+JSON_COLUMNS = {"workflow_requests": {"target_json": ("agent_id", "agent"), "consulted_json": ("agent",)}}
 
 
 class RenameError(ValueError):
@@ -50,6 +51,16 @@ class RenameError(ValueError):
 
 def _listed(old: str, new: str, value: str) -> str:
     return ",".join(new if part == old else part for part in value.split(","))
+
+
+def _in_json(old: str, new: str, text: str, keys: tuple[str, ...]) -> str | None:
+    """The value with the id replaced where it names an agent (an object, or a list of them), else None."""
+    value = json.loads(text)
+    named = [(entry, key) for entry in (value if isinstance(value, list) else [value]) if isinstance(entry, dict)
+             for key in keys if entry.get(key) == old]
+    for entry, key in named:
+        entry[key] = new
+    return json.dumps(value) if named else None
 
 
 def _in_policy(old: str, new: str, text: str) -> str:
@@ -78,14 +89,14 @@ def _changes(db, old: str, new: str, apply: bool) -> dict[str, int]:
                 for row in rows:
                     db.execute(f"UPDATE {table} SET {column} = ? WHERE rowid = ?", (_listed(old, new, row["v"]), row["r"]))
     for table, columns in JSON_COLUMNS.items():
-        for column in columns:
+        for column, keys in columns.items():
             rows = db.execute(f"SELECT rowid AS r, {column} AS v FROM {table} WHERE instr({column}, ?) > 0",
                               (json.dumps(old),)).fetchall()
-            note(f"{table}.{column}", len(rows))
+            changed = [(value, row["r"]) for row in rows if (value := _in_json(old, new, row["v"], keys))]
+            note(f"{table}.{column}", len(changed))
             if apply:
-                for row in rows:
-                    db.execute(f"UPDATE {table} SET {column} = ? WHERE rowid = ?",
-                               (row["v"].replace(json.dumps(old), json.dumps(new)), row["r"]))
+                for value, rowid in changed:
+                    db.execute(f"UPDATE {table} SET {column} = ? WHERE rowid = ?", (value, rowid))
     return done
 
 

@@ -112,6 +112,21 @@ def test_rename_moves_what_refers_to_the_agent_and_nothing_else(renamed_fleet):
     assert rename.rename("fresh", "old-one")  # the old name is free again
 
 
+def test_only_the_keys_that_name_agents_count_in_a_requests_json(renamed_fleet):
+    with opstore.connect() as db:
+        db.execute("INSERT INTO workflow_requests (card_id, kind, state, requester, eligible_responder, capability, clearance,"
+                   " title, summary, target_json, consulted_json, plan_revision, plan_hash, expires_at, created_at, updated_at)"
+                   " VALUES (?, 'approval', 'expired', 'other', 'human', 'x', 4, 't', 's', ?, ?, 'r', 'h', 1, 1, 1)",
+                   (renamed_fleet, json.dumps({"agent_id": "old-one", "mailboxes": ["fresh", "old-one"], "account_login": "fresh"}),
+                    json.dumps([{"agent": "old-one", "said": "fresh"}])))
+    # A mailbox or account of the new name does not make it taken.
+    rename.rename("old-one", "fresh", apply=True)
+    with opstore.connect() as db:
+        target, consulted = db.execute("SELECT target_json, consulted_json FROM workflow_requests").fetchone()
+    assert json.loads(target) == {"agent_id": "fresh", "mailboxes": ["fresh", "old-one"], "account_login": "fresh"}
+    assert json.loads(consulted) == [{"agent": "fresh", "said": "fresh"}]
+
+
 def test_rename_refuses_an_id_in_use_or_a_bad_one(renamed_fleet):
     for new in ("old-one-b", "other", "owner"):
         with pytest.raises(rename.RenameError):
