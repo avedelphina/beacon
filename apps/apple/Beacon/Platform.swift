@@ -69,11 +69,70 @@ extension View {
         #endif
     }
 
+    /// A Mac's default form is two columns with right-aligned labels, and cuts long text to a line.
+    func macForms() -> some View {
+        #if os(macOS)
+        formStyle(.grouped)
+        #else
+        self
+        #endif
+    }
+
+    /// Text as wide as a big window is hard to read: kept to a column in the middle.
+    func readableWidth() -> some View {
+        #if os(macOS)
+        frame(maxWidth: 800).frame(maxWidth: .infinity)
+        #else
+        self
+        #endif
+    }
+
     func hidesTabBar() -> some View {
         #if os(macOS)
         self
         #else
         toolbar(.hidden, for: .tabBar)
+        #endif
+    }
+}
+
+/// A named value in a form. On a Mac the value goes under its name, so a long one wraps and reads from the left.
+struct Fact: View {
+    let name: String
+    let value: String
+
+    init(_ name: String, _ value: String) {
+        self.name = name
+        self.value = value
+    }
+
+    var body: some View {
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(.caption).foregroundStyle(.secondary)
+            Text(verbatim: value).textSelection(.enabled)
+        }
+        #else
+        LabeledContent(name, value: value)
+        #endif
+    }
+}
+
+/// A list beside what is picked in it.
+struct ListDetail<Sidebar: View, Detail: View>: View {
+    @ViewBuilder let sidebar: Sidebar
+    @ViewBuilder let detail: Detail
+
+    var body: some View {
+        #if os(macOS)
+        // Not NavigationSplitView: inside the sidebar's own split view, its detail is inset by the
+        // sidebar's width a second time, and its column widths are not kept to.
+        HSplitView {
+            sidebar.listStyle(.inset).frame(minWidth: 280, idealWidth: 340, maxWidth: 460, maxHeight: .infinity)
+            detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        #else
+        NavigationSplitView { sidebar } detail: { detail }
         #endif
     }
 }

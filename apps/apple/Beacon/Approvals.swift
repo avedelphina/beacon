@@ -5,6 +5,7 @@ import SwiftUI
 
 nonisolated struct HermesApproval: Decodable, Sendable, Identifiable, Equatable {
     let id: Int
+    var rowID: String { "command-\(id)" }  // shares a list with requests, which also count from 1
     let agent: String
     let command: String
     let cut: Bool          // too long to show whole: deny only

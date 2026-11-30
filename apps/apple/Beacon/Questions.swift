@@ -6,6 +6,7 @@ import SwiftUI
 
 nonisolated struct HermesQuestion: Decodable, Sendable, Identifiable, Equatable {
     let id: Int
+    var rowID: String { "question-\(id)" }  // shares a list with requests, which also count from 1
     let agent: String
     let question: String
     let choices: [String]

@@ -87,6 +87,18 @@ nonisolated enum Board {
     static let states = ["todo", "doing", "blocked", "review", "done"]
     /// A blocked card must say why (backend/board.py, BLOCKED_REASONS).
     static let blockedReasons = ["unclear", "waiting", "cannot"]
+
+    /// One column's cards: what is not moving first, else as Beacon ordered them.
+    static func column(_ cards: [CardSummary], _ state: String) -> [CardSummary] {
+        let column = cards.filter { $0.state == state }
+        return column.filter { $0.stuck == true } + column.filter { $0.stuck != true }
+    }
+
+    /// A dragged card, as text. Prefixed, so that other dragged text is not taken for one.
+    static func dragged(_ id: Int) -> String { "beacon-card:\(id)" }
+    static func droppedCard(_ text: String) -> Int? {
+        text.hasPrefix("beacon-card:") ? Int(text.dropFirst("beacon-card:".count)) : nil
+    }
 }
 
 /// A change to a card. Only what is set is sent: the rest is left as it is.

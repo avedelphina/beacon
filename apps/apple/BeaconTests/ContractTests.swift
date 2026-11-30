@@ -189,6 +189,12 @@ struct FleetDecodingTests {
     @Test func theBoardAndACardsHistoryDecode() throws {
         let cards = try decode([CardSummary].self, "board.json")
         #expect(cards.first?.assignee == "alpha" && Board.states.contains(cards.first!.state))
+        // Columns: what is not moving goes first; a dragged card is told from other dragged text.
+        let moving = cards[0]
+        let stuck = try Client.decoder.decode(CardSummary.self, from: Data(
+            #"{"id": 99, "title": "t", "state": "\#(moving.state)", "updated_at": 0, "stuck": true}"#.utf8))
+        #expect(Board.column([moving, stuck], moving.state).map(\.id) == [99, moving.id])
+        #expect(Board.droppedCard(Board.dragged(99)) == 99 && Board.droppedCard("99") == nil)
         #expect(try decode(Card.self, "card.json").events?.isEmpty == false)
     }
 

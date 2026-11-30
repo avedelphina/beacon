@@ -105,7 +105,7 @@ struct PreviewSection: View {
         } header: {
             Text("Chat notifications")
         } footer: {
-            Text("The start of an agent's message, encrypted for this phone so that Apple cannot read it. Whether a locked screen shows it is set in the system's Settings, under Notifications, Show Previews.")
+            Text("The start of an agent's message, encrypted for this device so that Apple cannot read it. Whether a locked screen shows it is set in the system's Settings, under Notifications, Show Previews.")
         }
     }
 

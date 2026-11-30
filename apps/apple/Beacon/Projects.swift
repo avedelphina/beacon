@@ -79,7 +79,7 @@ struct ProjectsView: View {
     @State private var problem: String?
 
     var body: some View {
-        NavigationSplitView {
+        ListDetail {
             List(selection: $selected) {
                 if let problem { Text(verbatim: problem).foregroundStyle(.red) }
                 ForEach(projects) { project in
@@ -114,15 +114,17 @@ struct ProjectsView: View {
                     ContentUnavailableView("No project selected", systemImage: "flag")
                 }
             }
+            .readableWidth()
         }
         .task(id: showClosed) { await load() }
-        .onChange(of: session.openProject, initial: true) {
-            // A tapped notification. The project is fetched by id, so a closed one opens too.
-            if let id = session.openProject {
-                selected = id
-                session.openProject = nil
-                Task { await load() }
-            }
+        // A tapped notification. The project is fetched by id, so a closed one opens too. Cleared only
+        // after the load: a Mac replaces the view it has just made.
+        .task(id: session.openProject) {
+            guard let id = session.openProject else { return }
+            await load()
+            guard !Task.isCancelled else { return }
+            selected = id
+            session.openProject = nil
         }
     }
 
@@ -174,7 +176,7 @@ struct ProjectView: View {
                 Section("Goal") {
                     Text(project.goal.isEmpty ? AttributedString("None set") : AgentText.render(project.goal)).textSelection(.enabled)
                     if let done = project.doneWhen, !done.isEmpty {
-                        LabeledContent("Done when") { Text(verbatim: done) }
+                        Fact("Done when", done)
                     }
                 }
                 Section {

@@ -12,7 +12,7 @@ struct BeaconApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView().environment(delegate.session)
+            RootView().environment(delegate.session).macForms()
         }
         #if os(macOS)
         .defaultSize(width: 1100, height: 760)
@@ -152,7 +152,7 @@ struct MainView: View {
             Tab("Projects", systemImage: "flag", value: Tabs.projects) { ProjectsView() }
             // A phone's tab bar holds five: there Settings is the gear on Requests.
             if width != .compact {
-                Tab("Settings", systemImage: "gearshape", value: Tabs.settings) { SettingsView() }
+                Tab("Settings", systemImage: "gearshape", value: Tabs.settings) { SettingsView().readableWidth() }
             }
         }
         .tabViewStyle(.sidebarAdaptable)

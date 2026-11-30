@@ -11,7 +11,7 @@ struct AgentsView: View {
     @State private var problem: String?
 
     var body: some View {
-        NavigationSplitView {
+        ListDetail {
             List(selection: $selected) {
                 if let problem { Text(problem).foregroundStyle(.red) }
                 ForEach(Self.matching(agents, search)) { agent in
@@ -50,6 +50,7 @@ struct AgentsView: View {
                     ContentUnavailableView("No agent selected", systemImage: "cpu")
                 }
             }
+            .readableWidth()
         }
         .task { await load() }
         .onChange(of: session.openSecrets, initial: true) { if let id = session.openSecrets { selected = id } }

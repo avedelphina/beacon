@@ -196,11 +196,14 @@ struct ChatsView: View {
         .onChange(of: phase) { if phase == .active { Task { await load() } } }
         .onChange(of: session.refreshes) { Task { await load() } }
         // A tapped notification: that conversation.
-        .onChange(of: session.openChat, initial: true) {
-            if let chat = session.openChat {
-                session.openChat = nil
-                path = NavigationPath([chat])
-            }
+        // Taken only after the load: a Mac replaces the view it has just made, and the one that stays
+        // must still find it.
+        .task(id: session.openChat) {
+            guard let chat = session.openChat else { return }
+            await load()
+            guard !Task.isCancelled else { return }
+            path = NavigationPath([chat])
+            session.openChat = nil
         }
         .privacyBlank(phase != .active)
     }

@@ -17,21 +17,21 @@ struct RequestsSplitView: View {
     @State private var problem: String?
 
     var body: some View {
-        NavigationSplitView {
+        ListDetail {
             List(selection: $selected) {
                 if let problem {
                     Text(problem).foregroundStyle(.red)
                 }
                 if !questions.isEmpty {
                     Section("Questions") {
-                        ForEach(questions) { asked in
+                        ForEach(questions, id: \.rowID) { asked in
                             Button { question = asked } label: { QuestionRow(question: asked) }.tint(.primary)
                         }
                     }
                 }
                 if !approvals.isEmpty {
                     Section("Commands") {
-                        ForEach(approvals) { held in
+                        ForEach(approvals, id: \.rowID) { held in
                             Button { approval = held } label: { ApprovalRow(approval: held) }.tint(.primary)
                         }
                     }
@@ -60,7 +60,7 @@ struct RequestsSplitView: View {
             .refreshable { await load() }
         } detail: {
             if let request = requests.first(where: { $0.id == selected }) {
-                RequestDetailView(request: request, onAnswered: { Task { await load() } }).id(request.id)
+                RequestDetailView(request: request, onAnswered: { Task { await load() } }).id(request.id).readableWidth()
             } else if selected != nil && !requests.isEmpty {
                 // A notification about a request that is gone, or not this person's to see.
                 ContentUnavailableView("Request not available", systemImage: "tray",
@@ -296,8 +296,8 @@ struct RequestDetailView: View {
         Section("Card #\(request.cardId)") {
             if let card {
                 LabeledContent(card.title, value: card.state)
-                if let next = card.nextAction { LabeledContent("Next action", value: next) }
-                if let done = card.doneWhen { LabeledContent("Done when", value: done) }
+                if let next = card.nextAction { Fact("Next action", next) }
+                if let done = card.doneWhen { Fact("Done when", done) }
                 SourceLinks(card: card)
                 if card.sources.isEmpty {
                     Text("The card links to nothing outside Beacon. Ask the requester to add the PR or ticket to it.")
