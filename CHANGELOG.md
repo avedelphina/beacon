@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Agents served by another agent's gateway** (`reach.via`): each profile of a multiplexed Hermes gateway
+  can be called on its own. They share the gateway's tokens, so access rules are not enforced between them
+  (README, "Agents served by another's gateway").
+
 ### Fixed
 
 - **Rename no longer refuses a name that is only a mailbox or an account** in an old request: in a

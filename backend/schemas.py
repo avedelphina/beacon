@@ -116,6 +116,20 @@ class AgentReach(BaseModel):
         return v
     callers: list[str] | None = None
     capabilities: list[str] = Field(default_factory=list)
+    # Served by another agent's gateway, on a path of its own: a profile of a multiplexed Hermes
+    # gateway. One port, so one set of tokens, that agent's: a caller gets the token for it, and
+    # whoever may call any agent behind that gateway can technically call all of them. Such an
+    # agent has no host sync of its own, so nothing that needs one (board, chat).
+    via: str | None = None
+
+    @model_validator(mode="after")
+    def _served_needs_no_sync(self) -> "AgentReach":
+        if self.via is not None:
+            if not ID_RE.fullmatch(self.via):
+                raise ValueError(f"via {self.via!r} must be an agent id")
+            if self.board or self.chat or self.chat_local or self.chat_approvals:
+                raise ValueError("an agent served by another's gateway has no sync: no board or chat for it")
+        return self
 
     @field_validator("bind")
     @classmethod

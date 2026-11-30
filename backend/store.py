@@ -45,6 +45,10 @@ class HostInUse(Exception):
     status, deploy and logs calls failing with "host not found"."""
 
 
+class DoorInUse(Exception):
+    """An agent whose gateway serves other agents (reach.via)."""
+
+
 class InvalidId(Exception):
     pass
 
@@ -181,11 +185,36 @@ def upsert_agent(agent: Agent) -> Agent:
     with opstore.connect() as db:
         if db.execute("SELECT 1 FROM fleet_records WHERE kind = 'host' AND id = ?", (agent.host,)).fetchone() is None:
             raise NotFound(f"host {agent.host!r} not in the fleet")
+        _check_door(db, agent)
         put(db, "agent", agent.id, encode(agent))
     return agent
 
 
+def _served(db, id_: str) -> list[str]:
+    """Who is served by this agent's gateway."""
+    rows = db.execute("SELECT id, body FROM fleet_records WHERE kind = 'agent'").fetchall()
+    return sorted(r["id"] for r in rows if (json.loads(r["body"]).get("reach") or {}).get("via") == id_)
+
+
+def _check_door(db, agent: Agent) -> None:
+    """`reach.via` names an agent on the same host that has a gateway of its own, and stays so."""
+    served = _served(db, agent.id)
+    if served and (agent.reach is None or agent.reach.via):
+        raise DoorInUse(f"{agent.id}'s gateway serves {', '.join(served)}: move those first")
+    via = agent.reach.via if agent.reach else None
+    if via is None:
+        return
+    row = db.execute("SELECT body FROM fleet_records WHERE kind = 'agent' AND id = ?", (via,)).fetchone()
+    door = json.loads(row["body"]) if row else None
+    if (via == agent.id or door is None or door.get("host") != agent.host
+            or not door.get("reach") or door["reach"].get("via")):
+        raise DoorInUse(f"via {via!r} must be another agent on the same host, with a reach block and a gateway of its own")
+
+
 def delete_agent(id_: str) -> None:
+    with opstore.connect() as db:
+        if served := _served(db, id_):
+            raise DoorInUse(f"{id_}'s gateway serves {', '.join(served)}: move those first")
     delete_record("agent", id_)
 
 
@@ -198,6 +227,8 @@ def archive_agent(id_: str) -> None:
     ones — kept for history rather than deleted outright.
     """
     with opstore.connect() as db:
+        if served := _served(db, id_):
+            raise DoorInUse(f"{id_}'s gateway serves {', '.join(served)}: move those first")
         row = db.execute("SELECT body FROM fleet_records WHERE kind = 'agent' AND id = ?", (id_,)).fetchone()
         if row is None:
             raise NotFound(id_)

@@ -121,7 +121,7 @@ def send(caller: str, target_id: str, text: str, context_id: str | None) -> dict
     message_id = enqueue(caller, target_id, "message", text, context_id, state="relaying")
     url = push_url(target_id, message_id)
     try:
-        view = bus.call(agent, text, context_id, token=mesh.token(caller, target_id),
+        view = bus.call(agent, text, context_id, token=mesh.call_token(caller, target_id),
                         timeout=HANDOFF_SECONDS, push_url=url)
     except bus.Unreachable as exc:
         if exc.transient:
@@ -335,7 +335,7 @@ def _delivery_token(row, recipient_id: str) -> str:
     which every agent trusts: the policy is one-way, and answering a call that
     was allowed must not need the answerer to be allowed to call back."""
     sender = row["sender"] if row["kind"] == "message" else mesh.BEACON_PEER
-    return mesh.token(sender, recipient_id)
+    return mesh.call_token(sender, recipient_id)
 
 
 def _allowed(row, agent) -> bool:

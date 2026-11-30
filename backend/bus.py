@@ -91,7 +91,7 @@ def _rpc(agent: Agent, method: str, params: dict, token: str | None, client: htt
     reach = agent.reach
     if token is None:
         try:
-            token = mesh.token(mesh.BEACON_PEER, agent.id)
+            token = mesh.call_token(mesh.BEACON_PEER, agent)
         except mesh.MissingSecret as exc:
             raise Unreachable(str(exc)) from exc
 

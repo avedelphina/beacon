@@ -109,6 +109,8 @@ def _records(db, old: str, new: str, apply: bool, actor: str) -> dict[str, int]:
             data = json.loads(body)
             if id_ == old:
                 data["id"] = new
+            if (data.get("reach") or {}).get("via") == old:
+                data["reach"]["via"] = new
             callers = (data.get("reach") or {}).get("callers")
             if callers and old in callers:
                 data["reach"]["callers"] = [new if c == old else c for c in callers]
