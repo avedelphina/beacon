@@ -15,6 +15,7 @@
 
 ### Fixed
 
+- **Long lines in the client token dialog wrap** instead of running past it.
 - **A locked conversation shows nothing** in the app: before, only new messages were held back.
 - **A chat notification opens its own conversation**, not the one already open under another name.
 - **The Requests list no longer shows one row in place of another**: a request, a held command and a
