@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Rename an agent**: `python -m backend.fleet rename OLD NEW --apply` moves everything that refers to
+  it, and `python -m backend.mesh rekey NEW` gives its host's sync the new id (README, "Renaming an agent").
 - **Chat in the web page** for your own agents: conversations, files, replies, stop, approve or deny a
   command, Hermes's questions. Same rules as in the app; the browser session stands in for Face ID.
 
