@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.52.0] — 2026-11-30
+
+Profiles behind one gateway can be agents of their own.
+
+### Upgrading
+
+1. **Back up the database** (stop `beacon` and `mcp`, copy `state/` outside the repository).
+2. `git fetch --tags && git checkout v0.52.0 && docker compose up -d --build`
+
+No new settings, no database change and no new sync. **To go back to 0.51.0**, first remove `reach.via`
+from the agents that have it, then check out `v0.51.0` and rebuild.
+
 ### Added
 
 - **Agents served by another agent's gateway** (`reach.via`): each profile of a multiplexed Hermes gateway
