@@ -291,7 +291,8 @@ td[data-label="ID"] .chip { margin-left: 0.4rem; }
   background: var(--paper);
   border: 1px solid var(--line-soft);
   padding: 0.7rem 0.9rem;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;   /* a token or a long command has no space to break at */
 }
 
 .inspect-logs-head { display: flex; align-items: center; justify-content: space-between; }
