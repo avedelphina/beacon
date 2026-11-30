@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.53.1] — 2026-11-30
+
+Wider project and card dialogs in the web page.
+
+### Upgrading
+
+1. **Back up the database** (stop `beacon` and `mcp`, copy `state/` outside the repository).
+2. `git fetch --tags && git checkout v0.53.1 && docker compose up -d --build`
+
+No database or plugin change; agents' gateways are not restarted. **To go back to 0.53.0**, check out
+`v0.53.0` and rebuild.
+
 ### Changed
 
 - The project and card dialogs of the web page are wider (880px instead of 460px and 640px), so long goals,
