@@ -2,10 +2,18 @@
 
 ## [Unreleased]
 
+## [0.53.0] — 2026-11-30
+
+The operator can talk with an agent as a guest.
+
 ### Upgrading
 
-Chat plugin 1.10.0 reaches hosts through their sync, as any plugin change. A new column and table are
-added on the first start. Guest conversations need Hermes 0.23.
+1. **Back up the database** (stop `beacon` and `mcp`, copy `state/` outside the repository).
+2. `git fetch --tags && git checkout v0.53.0 && docker compose up -d --build`
+
+A column and a table are added on the first start. Chat plugin 1.10.0 reaches hosts through their sync,
+as any plugin change, and restarts their gateway once. Guest conversations need Hermes 0.23. **To go back
+to 0.52.0**, restore the backup, check out `v0.52.0` and rebuild.
 
 ### Added
 
