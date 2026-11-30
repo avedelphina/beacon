@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Agents served by another agent's gateway** (`reach.via`): each profile of a multiplexed Hermes gateway
+  can be called on its own. They share the gateway's tokens, so access rules are not enforced between them
+  (README, "Agents served by another's gateway").
+
 ## [0.51.0] — 2026-11-30
 
 Chat in the web page, and renaming agents.

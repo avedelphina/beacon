@@ -525,6 +525,34 @@ manage the terminator. Any CA works; step-ca with ACME is a good fit.
 The bearer tokens still carry identity. Mutual TLS waits until Hermes
 supports client certificates.
 
+### Agents served by another's gateway
+
+One Hermes gateway can serve several profiles, each on a path of its own. Each
+can be an agent in Beacon: its `reach.endpoint` carries the path and `reach.via`
+names the agent whose gateway it is (same host).
+
+```yaml
+# config.yaml of the gateway's own (default) profile, then restart the gateway
+platforms:
+  a2a:
+    extra:
+      agents:
+        kid: {profile: kid}
+```
+
+```yaml
+# the agent's record in Beacon
+reach: {endpoint: "http://100.64.0.9:9901/kid", network: tailnet, via: house}
+```
+
+Callers get the token for `house`, whose sync lets in whoever may call any agent
+behind it. **The access rules are therefore not enforced between them:** one port,
+one set of tokens, so a caller allowed one can technically reach every agent that
+gateway serves. A served agent has no sync of its own: it can be called, and
+cannot call, take board cards or chat. The gateway's own agent cannot be deleted
+while others are served by it. To keep it as only the door, give it
+`reach.callers: []`.
+
 ### Access policy
 
 Who may call whom is decided by one policy (exported as `fleet/policy.yaml`),

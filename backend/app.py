@@ -244,6 +244,7 @@ app.add_exception_handler(NoSSH, _error_handler(409))
 app.add_exception_handler(projects.NotAllowed, _error_handler(403))
 app.add_exception_handler(SecretError, _error_handler(409))
 app.add_exception_handler(store.HostInUse, _error_handler(409))
+app.add_exception_handler(store.DoorInUse, _error_handler(409))
 
 
 def _started(lines: Iterator[str]) -> Iterator[str]:
@@ -1359,7 +1360,7 @@ def _access_fields(agent: Agent | None) -> tuple:
     return (sorted(agent.tags) if agent else [], sorted(reach.callers) if reach and reach.callers is not None else None,
             bool(reach and reach.board), agent.owner if agent else None, bool(agent and agent.member_logs),
             bool(reach and reach.chat), sorted(reach.chat_ids) if reach else [], bool(reach and reach.chat_local),
-            bool(reach and reach.chat_approvals))
+            bool(reach and reach.chat_approvals), reach.via if reach else None)
 
 
 class ChatSettings(BaseModel):

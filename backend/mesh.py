@@ -139,6 +139,17 @@ def board_allowed(agent: Agent, exposure: dict[str, list[str]] | None = None) ->
     return not (open_chats() if exposure is None else exposure).get(agent.id)
 
 
+def call_token(caller: str, target: Agent | str) -> str:
+    """The token `caller` presents to `target`'s gateway. For an agent served by another's gateway
+    (reach.via) that is the other's: one gateway has one set of tokens."""
+    if isinstance(target, str):
+        try:
+            target = store.get_agent(target)
+        except (store.NotFound, store.InvalidId):
+            return token(caller, target)
+    return token(caller, (target.reach.via if target.reach else None) or target.id)
+
+
 def may_call(caller: str, target: Agent, fleet: list[Agent] | None = None) -> bool:
     """The access policy, in one place: Beacon (operators) always; otherwise
     fleet/policy.yaml must allow it (backend/policy.py; no file means Beacon
@@ -195,6 +206,7 @@ def config(agent_id: str) -> dict:
     direct_ids = {p.id for p in direct}
     # Everyone else with a reach block: on another network, or on none.
     relayed = [a for a in fleet if a.id != agent.id and a.reach is not None and a.id not in direct_ids]
+    served = [a for a in fleet if a.reach is not None and a.reach.via == agent.id]
     endpoint = urlsplit(agent.reach.endpoint)
     listen = urlsplit(f"//{agent.reach.bind}") if agent.reach.bind else endpoint
     loopback = listen.hostname in ("127.0.0.1", "localhost", "::1")
@@ -205,7 +217,7 @@ def config(agent_id: str) -> dict:
     # only ever be refused.
     for p in (p for p in direct if may_call(agent.id, p, fleet)):
         if not beacon_url:
-            outbound.append({"name": p.id, "url": p.reach.endpoint, "token": token(agent.id, p.id),
+            outbound.append({"name": p.id, "url": p.reach.endpoint, "token": call_token(agent.id, p),
                              "capabilities": p.reach.capabilities})
             continue
         # The plain name goes through Beacon's mailbox: an answer that outlasts the
@@ -217,7 +229,7 @@ def config(agent_id: str) -> dict:
                       "capabilities": [*p.reach.capabilities, "mailbox"]}
         outbound.append({"name": p.id, **via_beacon})
         outbound.append({"name": f"{p.id}-mailbox", **via_beacon})
-        outbound.append({"name": f"{p.id}-direct", "url": p.reach.endpoint, "token": token(agent.id, p.id),
+        outbound.append({"name": f"{p.id}-direct", "url": p.reach.endpoint, "token": call_token(agent.id, p),
                          "capabilities": p.reach.capabilities})
     if beacon_url:
         # No direct path to these: one entry under the plain name, through
@@ -243,8 +255,10 @@ def config(agent_id: str) -> dict:
         },
         # Callers from every network: a relayed caller arrives through Beacon
         # with its own token. The access policy still decides who.
+        # Whoever may call this agent, or one its gateway serves, gets in at the door.
         "inbound": {name: token(name, agent.id)
-                    for name in (BEACON_PEER, *(p.id for p in [*direct, *relayed] if may_call(p.id, agent, fleet)))},
+                    for name in (BEACON_PEER, *(p.id for p in fleet if p.id != agent.id and p.reach is not None and any(
+                        may_call(p.id, behind, fleet) for behind in (agent, *served) if p.id != behind.id)))},
         "outbound": outbound,
         # The agent signs in to the board with its pull token, which it has.
         "board": {"url": f"{beacon_url}/board/mcp"} if beacon_url and board_allowed(agent) else None,
@@ -283,6 +297,8 @@ def install_script(agent_id: str, docker: str | None = None, docker_user: str = 
     agent = store.get_agent(agent_id)
     if agent.reach is None:
         raise ValueError(f"agent {agent_id!r} has no reach block; nothing to install")
+    if agent.reach.via:
+        raise ValueError(f"agent {agent_id!r} is served by {agent.reach.via}'s gateway: there is nothing to install for it")
     beacon_url = public_url()
     if not beacon_url:
         raise ValueError(f"{PUBLIC_URL_ENV} is not set; agents need it to reach Beacon")
