@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.50.0] — 2026-11-30
+
+A Terminal link on agents, and the app on macOS.
+
+### Upgrading
+
+1. **Back up the database** (stop `beacon` and `mcp`, copy `state/` outside the repository).
+2. `git fetch --tags && git checkout v0.50.0 && docker compose up -d --build`
+3. **For the Terminal link** (optional): set `BEACON_TERMINAL_URL` in `.env` and each host's
+   `terminal_node` (README, "Terminal link"). Without them nothing changes.
+
+No database change and no new sync. **To go back to 0.49.0**, check out `v0.49.0` and rebuild; a host
+saved while on 0.49.0 loses its `terminal_node`.
+
 ### Added
 
 - **The app runs on macOS** (15 or later; build and notarize it yourself, `apps/apple/TESTFLIGHT.md`).

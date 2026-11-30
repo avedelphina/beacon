@@ -84,7 +84,7 @@ async def lifespan(_app):
         yield
 
 
-VERSION = "0.49.0"
+VERSION = "0.50.0"
 
 
 async def _record_actor(request: Request) -> None:
