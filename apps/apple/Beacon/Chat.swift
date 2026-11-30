@@ -641,7 +641,7 @@ struct Bubble: View {
             .contextMenu {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
                 if message.file == nil { Button("Make a card…", systemImage: "rectangle.badge.plus", action: makeCard) }
-                if !message.fromOwner { Button("Reply", systemImage: "arrowshape.turn.up.left", action: reply) }
+                Button("Reply", systemImage: "arrowshape.turn.up.left", action: reply)
                 if message.state == "queued" { Button("Do not send", systemImage: "trash", role: .destructive, action: cancel) }
             }
             if let note = Self.note(message, newest: newest) { Text(note).font(.caption2).foregroundStyle(.secondary) }
@@ -649,7 +649,37 @@ struct Bubble: View {
         .frame(maxWidth: .infinity, alignment: message.fromOwner ? .trailing : .leading)
         // Room at the other side, so that who is speaking shows at a glance.
         .padding(message.fromOwner ? .leading : .trailing, 28)
+        .offset(x: swipe)
+        .overlay(alignment: .leading) {
+            // What a swipe to the right does, shown while it is pulled.
+            Image(systemName: "arrowshape.turn.up.left.fill").foregroundStyle(.secondary)
+                .opacity(min(1, Double(swipe) / Double(Self.swipeToReply)))
+                .offset(x: -28)
+        }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24, coordinateSpace: .local)
+                .onChanged { value in
+                    // Mostly sideways only: scrolling the conversation stays scrolling.
+                    guard abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
+                    swipe = max(0, min(value.translation.width, Self.swipeToReply + 20))
+                }
+                .onEnded { value in
+                    let engaged = value.translation.width > Self.swipeToReply
+                        && abs(value.translation.width) > abs(value.translation.height) * 1.5
+                    withAnimation(.spring(duration: 0.25)) { swipe = 0 }
+                    if engaged {
+                        #if os(iOS)
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        #endif
+                        reply()
+                    }
+                }
+        )
     }
+
+    /// Swipe to the right, about a finger's width, to reply to this message.
+    static let swipeToReply: CGFloat = 60
+    @State private var swipe: CGFloat = 0
 
     /// Only the newest message can still be growing: Hermes leaves its progress lines open for good.
     static func note(_ message: ChatMessage, newest: Bool) -> String? {
