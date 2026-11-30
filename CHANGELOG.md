@@ -16,6 +16,11 @@ added on the first start. Guest conversations need Hermes 0.23.
 
 ### Fixed
 
+- **Rename leaves tags alone.** It renamed a tag in the policy's `tags` list when the tag was spelled
+  as the agent's id.
+- **The Mac app keeps the width you give the list** when you switch views or restart it.
+- **A waiting question or held command shows its text** in the Mac app's Requests list; the row could
+  come up cut to the sender's name.
 - **The chat plugin reports Hermes's real version**; recent installs showed "0.0.0".
 - **No stray "null" beside an agent's name** in the web page's chat header.
 
