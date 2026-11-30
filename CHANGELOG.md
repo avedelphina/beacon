@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Mac app keeps the width you give the list** when you switch views or restart it.
+
 ## [0.52.0] — 2026-11-30
 
 Profiles behind one gateway can be agents of their own.
