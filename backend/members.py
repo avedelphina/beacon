@@ -106,6 +106,9 @@ _ROUTES = [(method, re.compile(pattern), subject) for method, pattern, subject i
     ("GET", r"/api/chat/agents", None),
     # Letting the operator help with an agent: its owner only, which backend/chat.py checks.
     ("PUT", r"/api/chat/agents/[^/]+/help", None),
+    # Yolo mode: their own agents only, which backend/yolo.py checks.
+    ("PUT", r"/api/agents/[^/]+/yolo", None),
+    ("GET", r"/api/yolo", None),
     ("GET", r"/api/chat/threads", None),
     ("POST", r"/api/chat/threads", None),
     ("GET", r"/api/chat/threads/\d+", None),

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Yolo mode**: an agent's owner switches it on for 1, 4 or 24 hours, and Beacon answers for them the
+  commands that agent's Hermes holds and its approval requests up to CL4 that they could answer. Never CL5,
+  requests to others, decisions, questions or enrollments. Each answer is marked and audited as yolo.
+  In the agent's dialog on the web page and in the app. A table is added on the first start.
+
 ## [0.53.1] — 2026-11-30
 
 Wider project and card dialogs in the web page.

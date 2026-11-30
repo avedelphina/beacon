@@ -983,6 +983,34 @@ Questions:
 | `GET /api/hermes-questions` | owner | as above, for questions |
 | `POST /api/hermes-questions/{id}` | owner | `{picked: [n]}`, `{text}` or `{skip: true}`; from the app needs the chat unlock |
 
+### Yolo mode
+
+For a long job full of gates, an agent's owner can say yes in advance: **Yolo mode**
+for 1, 4 or 24 hours, switched on in the agent's dialog (web) or screen (app, with
+Face ID or Touch ID). While it lasts Beacon answers for them:
+
+- commands the agent's Hermes holds, "once" each (only where the agent passes them to
+  Beacon, `reach.chat_approvals`);
+- its approval and review requests up to CL4 that the owner could answer themselves.
+
+It never answers CL5, a request to another agent or person, one sent to a person on
+purpose, a decision or a question, an enrollment (approving it hands out a token), a
+command too long to show whole, or one from a guest conversation; while the operator
+may help, commands from Beacon conversations wait too. Hermes's outright blocks and
+deny rules still apply. What was already waiting when it was switched on stays waiting.
+
+**What it risks:** Beacon cannot tell who in a conversation set a command off. While it
+is on, anyone the agent takes instructions from can get a held command run.
+
+Only the owner switches it on, never an AI client; the owner or an operator switches it
+off, and it ends by itself. A request it approves says "Approved by yolo mode … Nobody
+read this plan", and each answer is in the audit with `via` `yolo`.
+
+| Route | Who | |
+|---|---|---|
+| `GET /api/yolo` | operators; a member sees their own | `{agent: until}` |
+| `PUT /api/agents/{id}/yolo` | owner (`hours: 0` also an operator) | `{hours: 0\|1\|4\|24}` |
+
 ### Names and pictures
 
 An agent may have a display name and a picture. It can say them itself

@@ -24,6 +24,7 @@ unless the owner says so.
 - Scheduling a job or delegating to a subagent (`cronjob`, `delegate_task`): both
   would go on acting after the help is switched off.
 - Slash commands other than `/stop`.
+- The owner's yolo mode answering for a command a guest may have set off: it leaves those waiting.
 - Sending files to the agent, or bringing other agents in with `@name`.
 
 ## Without help, also

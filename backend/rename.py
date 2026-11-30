@@ -36,6 +36,7 @@ COLUMNS = {
     "chat_threads": ("agent",),
     "chat_seen": ("agent",),
     "chat_help": ("agent",),
+    "yolo": ("agent",),
     "hermes_approvals": ("agent",),
     "agent_profiles": ("agent",),
 }

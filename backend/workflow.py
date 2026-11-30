@@ -545,6 +545,9 @@ def create(*, card_id: int, kind: str, requester: str, eligible_responder: str,
             db.execute("UPDATE cards SET waiting_on = ? WHERE id = ? AND waiting_on = ?",
                        (f"workflow:{request_id}", card_id, f"workflow:{replaces}"))
     created = get(request_id)
+    from . import yolo  # it imports this module's callers
+    if (answered := yolo.answer(created)) is not None:
+        return answered  # nobody to ask: the owner said yes in advance
     _tell(notify.workflow_created, created)  # after the commit: a notice must never undo the request
     return created
 
@@ -606,7 +609,8 @@ def get(request_id: int, actor: str | None = None, human: bool = False) -> dict:
 
 
 def respond(request_id: int, *, actor: str, human: bool, action: str,
-            response: Any, plan_revision: str, plan_hash: str, context_id: str | None = None) -> dict:
+            response: Any, plan_revision: str, plan_hash: str, context_id: str | None = None,
+            yolo: bool = False) -> dict:
     """Record a response if actor, plan binding, and lifecycle all permit it."""
     actor = _validate_actor(actor)
     if action not in RESPONSE_ACTIONS:
@@ -672,6 +676,8 @@ def respond(request_id: int, *, actor: str, human: bool, action: str,
         expires_at = max(request["expires_at"], now + CHANGES_WINDOW_SECONDS) if state == "changes_requested" \
             else request["expires_at"]
         answered_by, on_behalf_of = (actor, delegate[0]) if delegate is not None else (None, None)
+        if yolo:  # not the person themselves: the record says so wherever it is read
+            answered_by, on_behalf_of = "yolo", actor
         db.execute(
             "UPDATE workflow_requests SET state = ?, response_json = ?, responded_at = ?, updated_at = ?,"
             " expires_at = ?, answered_by = ?, on_behalf_of = ? WHERE id = ?",
@@ -898,6 +904,9 @@ def revise(request_id: int, *, actor: str, plan_revision: str, plan_hash: str,
             "plan_revision": plan_revision, "plan_hash": plan_hash, "previous_plan_hash": request["plan_hash"],
         }, context_id)
     revised = get(request_id)
+    from . import yolo
+    if (answered := yolo.answer(revised)) is not None:
+        return answered
     _tell(notify.workflow_created, revised, revised=True)
     return revised
 
