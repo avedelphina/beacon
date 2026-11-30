@@ -42,12 +42,66 @@ same Zitadel application and APNs key serve it; there is nothing to add in Beaco
 
 - **Run it:** in Xcode choose **My Mac** and Run. Both targets (Beacon and
   BeaconNotifications) need your team under Signing & Capabilities.
-- **Release it** outside the App Store, notarized: choose **Any Mac**, Product,
-  Archive, Distribute App, **Developer ID**, Upload. When Apple has accepted it,
-  export it and move `Beacon.app` to `/Applications`.
+- **Release it** outside the App Store: push a tag, see "Mac releases and updates"
+  below. By hand it still works (**Any Mac**, Product, Archive, Distribute App,
+  **Developer ID**, Upload), but such a copy never updates itself.
 - The icon stays in the menu bar; the Dock shows the app only while it has a
   window. A copy in `/Applications` starts at login once you have logged in
   (turn that off in the menu); a build run from Xcode adds no login item.
+
+## Mac releases and updates
+
+A tag `app-vX.Y.Z` on `main` runs `.github/workflows/mac-release.yml`: tests,
+build, Developer ID signing, notarization, then a download and an update feed as
+GitHub pre-releases. The installed app checks the feed daily and on **Beacon,
+Check for Updates…**, and installs only what is signed with your update key. A
+build without a feed and a key, like any other build of these sources, never
+checks.
+
+```bash
+git tag -a app-v0.9.0 origin/main -m "Beacon for Mac 0.9.0" && git push origin app-v0.9.0
+```
+
+The version is the tag's. The build number is the number of commits, so there is
+nothing to raise. Anyone can download what is published, and the signature
+carries your name, team ID and bundle id.
+
+### Once, before the first release
+
+1. **Profiles** (developer.apple.com, Profiles): two of type **Developer ID**,
+   one for your bundle id and one for `<bundle id>.notifications`. Download both.
+   The profiles Xcode manages by itself cannot be used here.
+2. **Certificate:** in Keychain Access, export **Developer ID Application** with
+   its private key as `cert.p12`, with a password.
+3. **Notarization key** (App Store Connect, Users and Access, Integrations): a
+   team key with the Developer role. Download the `.p8`; note the key ID and the
+   issuer ID.
+4. **Update key:** build once, then run Sparkle's `generate_keys` (under
+   `SourcePackages/artifacts/sparkle/Sparkle/bin/` in the derived data). It keeps
+   the private key in your keychain and prints the public one;
+   `generate_keys -x sparkle.key` writes the private one to a file. **Keep a
+   backup:** without it, installed copies cannot be updated.
+5. **GitHub:** in the repository's Settings, Environments, make `mac-release`.
+   Under "Deployment branches and tags" allow only the tag pattern `app-v*`.
+6. Fill it, from a folder outside the repository that holds the files:
+
+```bash
+R=owner/beacon
+for v in DEVELOPMENT_TEAM BEACON_BUNDLE_ID SPARKLE_PUBLIC_KEY; do gh variable set $v --env mac-release -R $R; done
+base64 -i cert.p12 | gh secret set DEVELOPER_ID_P12 --env mac-release -R $R
+gh secret set DEVELOPER_ID_P12_PASSWORD --env mac-release -R $R            # asks for it
+base64 -i app.provisionprofile | gh secret set APP_PROFILE --env mac-release -R $R
+base64 -i notifications.provisionprofile | gh secret set NOTIFICATIONS_PROFILE --env mac-release -R $R
+gh secret set NOTARY_KEY --env mac-release -R $R < AuthKey_XXXXXXXXXX.p8
+gh secret set NOTARY_KEY_ID --env mac-release -R $R
+gh secret set NOTARY_ISSUER_ID --env mac-release -R $R
+gh secret set SPARKLE_PRIVATE_KEY --env mac-release -R $R < sparkle.key
+```
+
+Then delete `cert.p12` and `sparkle.key`, once the update key is backed up.
+
+The first copy that updates itself has to be installed by hand: download it from
+the release and move it to `/Applications`.
 
 ## TestFlight
 

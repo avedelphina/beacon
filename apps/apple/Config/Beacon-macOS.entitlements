@@ -9,6 +9,12 @@
 	<true/>
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
+	<!-- Only to talk to Sparkle's installer, which updates the app from outside the sandbox. -->
+	<key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER)-spks</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER)-spki</string>
+	</array>
 	<!-- Exporting for distribution signs with "production" itself. -->
 	<key>com.apple.developer.aps-environment</key>
 	<string>development</string>

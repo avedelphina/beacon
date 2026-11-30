@@ -118,6 +118,7 @@ final class AppDelegate: NSObject, PlatformApplicationDelegate, UNUserNotificati
     func applicationDidFinishLaunching(_ notification: Notification) {
         DockIcon.follow()
         DockIcon.closeIfStartedAtLogin()
+        _ = Updates.controller
         Task { await menu.watch(session) }
     }
 

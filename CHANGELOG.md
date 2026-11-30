@@ -8,6 +8,10 @@
   commands that agent's Hermes holds and its approval requests up to CL4 that they could answer. Never CL5,
   requests to others, decisions, questions or enrollments. Each answer is marked and audited as yolo.
   In the agent's dialog on the web page and in the app. A table is added on the first start.
+- **The Mac app updates itself** (Sparkle): it checks daily and on "Check for Updates…", and installs only
+  what is signed with the publisher's update key. A build made without a feed and that key never checks.
+- **Mac releases from a tag:** `app-vX.Y.Z` on `main` tests, signs, notarizes and publishes the app
+  (`apps/apple/TESTFLIGHT.md` lists what to set up first).
 
 ## [0.53.1] — 2026-11-30
 
