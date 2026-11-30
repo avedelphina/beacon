@@ -4,9 +4,7 @@
 
 ### Fixed
 
-- **The Mac app keeps the width you give the list** when you switch views or restart it.
-- **A waiting question or held command shows its text** in the Mac app's Requests list; the row could
-  come up cut to the sender's name.
+
 
 ## [0.52.0] — 2026-11-30
 

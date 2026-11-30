@@ -127,6 +127,12 @@ def test_only_the_keys_that_name_agents_count_in_a_requests_json(renamed_fleet):
     assert json.loads(consulted) == [{"agent": "fresh", "said": "fresh"}]
 
 
+@pytest.mark.parametrize("declared", ["tags: [old-one, x]\n", "tags:\n  - old-one\n  - x\n", "tags: [x,\n  old-one]\n"])
+def test_a_tag_spelled_as_the_id_keeps_its_name(declared):
+    text = declared + "rules:\n  - {from: [old-one], to: [\"tag:old-one\"]}\n"
+    assert rename._in_policy("old-one", "fresh", text) == declared + "rules:\n  - {from: [fresh], to: [\"tag:old-one\"]}\n"
+
+
 def test_rename_refuses_an_id_in_use_or_a_bad_one(renamed_fleet):
     for new in ("old-one-b", "other", "owner"):
         with pytest.raises(rename.RenameError):

@@ -63,9 +63,20 @@ def _in_json(old: str, new: str, text: str, keys: tuple[str, ...]) -> str | None
     return json.dumps(value) if named else None
 
 
+# The policy's `tags:` list: names of tags, which may be spelled as an agent's id is.
+_DECLARED_TAGS = re.compile(r"(?m)^tags:[ \t]*(?:\[[^\]]*\]|(?:\n[ \t]*-[^\n]*)+)")
+
+
 def _in_policy(old: str, new: str, text: str) -> str:
-    """The id as a selector, wherever it stands alone: not inside a longer id, not a tag's name."""
-    return re.sub(rf"(?<![\w:*-]){re.escape(old)}(?![\w*-])", new, text)
+    """The id as a selector, wherever it stands alone: not inside a longer id, not a tag's name,
+    neither after `tag:` nor in the list of declared tags."""
+    def renamed(part: str) -> str:
+        return re.sub(rf"(?<![\w:*-]){re.escape(old)}(?![\w*-])", new, part)
+    parts, end = [], 0
+    for declared in _DECLARED_TAGS.finditer(text):
+        parts += [renamed(text[end:declared.start()]), declared.group()]
+        end = declared.end()
+    return "".join(parts) + renamed(text[end:])
 
 
 def _changes(db, old: str, new: str, apply: bool) -> dict[str, int]:
