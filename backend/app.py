@@ -16,7 +16,7 @@ from pydantic import AliasChoices, BaseModel, Field, field_validator, Validation
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import app_devices, audit, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, hermes_approvals, intake, mailbox, members, mesh, notify, onboarding, opstore, policy, profiles, projects, push, scheduler, secret_pipe, store, templates, terminal, workflow, workhours, yolo
+from . import app_devices, audit, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, hermes_approvals, intake, inventory, mailbox, members, mesh, notify, onboarding, opstore, policy, profiles, projects, push, scheduler, secret_pipe, store, templates, terminal, workflow, workhours, yolo
 from .board_mcp import board_app
 from .drivers import NoSSH, for_agent
 from .schemas import Agent, AgentClient, CronJob, Host, SecretError
@@ -1311,6 +1311,35 @@ def mesh_config(id_: str, background: BackgroundTasks, authorization: str | None
         # by calling the agent, after this response.
         background.add_task(mailbox.deliver_pending, id_)
     return config
+
+
+@app.post("/mesh/{id_}/inventory")
+async def mesh_inventory(id_: str, request: Request, authorization: str | None = Header(None)) -> dict:
+    """What an agent's host runs, from its sync (backend/inventory.py). Only
+    that agent's pull token. The size is checked before the body is read."""
+    if not mesh.may_pull(id_, authorization):
+        raise HTTPException(401, "not authorized for this agent's mesh config")
+    length = request.headers.get("content-length", "")
+    if not length.isdigit() or int(length) > inventory.MAX_REPORT_BYTES:
+        raise HTTPException(413, f"a report is at most {inventory.MAX_REPORT_BYTES} bytes")
+    try:
+        report = inventory.Report.model_validate_json(await request.body())
+    except ValidationError as exc:
+        raise HTTPException(422, f"not a report: {exc.errors()[0]['msg']}")
+    inventory.record(store.get_agent(id_), report)
+    return {"ok": True}
+
+
+@app.get("/api/inventory")
+def get_inventory() -> list[dict]:
+    """Every agent with what its host last reported, how old that is, and why it needs attention."""
+    return inventory.view(store.list_agents())
+
+
+@app.get("/api/agents/{id_}/inventory/changes")
+def get_inventory_changes(id_: str, limit: int = 50) -> list[dict]:
+    store.get_agent(id_)
+    return inventory.history(id_, min(max(limit, 1), inventory.HISTORY_PER_AGENT))
 
 
 @app.get("/mesh/{id_}/sync.py")

@@ -1,0 +1,155 @@
+"""Fleet inventory: what the host sync reads, what Beacon keeps of it, and what it says needs attention."""
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend import inventory, mesh, store
+from backend.app import app
+from backend.schemas import Agent, Host
+
+SYNC_PATH = Path(__file__).parents[1] / "backend" / "drivers" / "hermes_mesh_sync.py"
+GOOD = {"hermes": "0.23.5", "commit": "a428f5344f77", "runtime": "systemd", "active_state": "active",
+        "sub_state": "running", "plugins": [{"name": "p", "version": "1.0", "status": "enabled", "source": "git"}],
+        "disk_free_mb": 100, "disk_total_mb": 200, "mem_free_mb": 1, "mem_total_mb": 2}
+
+
+@pytest.fixture
+def sync():
+    spec = importlib.util.spec_from_file_location("hermes_mesh_sync", SYNC_PATH)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def client(fleet, monkeypatch):
+    monkeypatch.setenv(mesh.SECRET_ENV, "s")
+    store.upsert_host(Host.model_validate({"id": "h1", "address": "10.0.0.1", "ssh": {"user": "u", "key": "/k"}}))
+    store.upsert_agent(_agent("alpha"))
+    store.upsert_agent(_agent("bravo"))
+    return TestClient(app)
+
+
+def _agent(id_, via=None):
+    record = {"id": id_, "type": "hermes", "host": "h1"}
+    if via:
+        record["reach"] = {"network": "n", "endpoint": "http://127.0.0.1:9", "via": via}
+    return Agent.model_validate(record)
+
+
+def _post(client, agent_id, body, token_for=None):
+    return client.post(f"/mesh/{agent_id}/inventory", json=body,
+                       headers={"Authorization": f"Bearer {mesh.token(token_for or agent_id, mesh.BEACON_PEER)}"})
+
+
+def _rows(client):
+    return {row["id"]: row for row in client.get("/api/inventory").json()}
+
+
+def test_only_the_agents_own_token_reports_and_the_size_is_limited(client):
+    assert _post(client, "alpha", GOOD, token_for="bravo").status_code == 401
+    assert client.post("/mesh/alpha/inventory", json=GOOD).status_code == 401
+    assert _post(client, "alpha", {"hermes": "x" * inventory.MAX_REPORT_BYTES}).status_code == 413
+    assert _post(client, "alpha", {"hermes": "x" * 100}).status_code == 422
+    assert _rows(client)["alpha"]["freshness"] == "not reporting"
+    assert _post(client, "alpha", GOOD).status_code == 200
+
+
+def test_the_view_says_what_needs_attention(client):
+    _post(client, "alpha", GOOD)
+    rows = _rows(client)
+    assert (rows["alpha"]["state"], rows["alpha"]["freshness"], rows["alpha"]["attention"]) == ("active", "current", [])
+    assert rows["bravo"]["attention"] == ["not reporting"]
+    assert rows["bravo"]["state"] == "unknown" and rows["bravo"]["plugins"] is None
+
+    agents = store.list_agents()
+    late = {r["id"]: r for r in inventory.view(agents, now=inventory.time.time() + inventory.STALE_SECONDS + 1)}
+    assert late["alpha"]["attention"] == ["report is stale"]
+
+
+def test_an_operators_client_is_not_part_of_the_fleet_view(client):
+    store.upsert_agent(Agent.model_validate({"id": "claude-1", "type": "client", "host": "h1",
+                                             "client": {"board": True, "acts_for": "a@b.example"}}))
+    assert set(_rows(client)) == {"alpha", "bravo"}
+
+
+def test_history_holds_changes_between_values_that_were_read(client):
+    _post(client, "alpha", GOOD)  # where history starts: no change
+    _post(client, "alpha", {**GOOD, "hermes": None, "plugins": None, "active_state": None})  # a failed check
+    _post(client, "alpha", GOOD)
+    assert client.get("/api/agents/alpha/inventory/changes").json() == []
+
+    _post(client, "alpha", {**GOOD, "commit": "bbbbbbb", "active_state": "failed",
+                            "plugins": [{"name": "q", "version": "2", "status": "enabled"}]})
+    changes = {c["field"]: (c["old"], c["new"]) for c in client.get("/api/agents/alpha/inventory/changes").json()}
+    assert changes == {"commit": ("a428f5344f77", "bbbbbbb"), "state": ("active", "failed"),
+                       "plugin:p": ("1.0 enabled", None), "plugin:q": (None, "2 enabled")}
+
+
+def test_a_served_profile_shows_its_doors_gateway_but_not_plugins(client):
+    door = _agent("door")
+    door.reach = Agent.model_validate({"id": "x", "type": "hermes", "host": "h1",
+                                       "reach": {"network": "n", "endpoint": "http://127.0.0.1:8"}}).reach
+    store.upsert_agent(door)
+    store.upsert_agent(_agent("served", via="door"))
+    _post(client, "door", GOOD)
+    row = _rows(client)["served"]
+    assert (row["via"], row["hermes"], row["state"], row["plugins"]) == ("door", "0.23.5", "active", None)
+
+
+def test_sync_reads_the_version_line(sync, monkeypatch):
+    line = "Hermes Agent v0.23.5 (2026.9.24) · stable · local a428f5344f77\nInstall directory: /x\n"
+    monkeypatch.setattr(sync, "output_of", lambda *a, **k: line)
+    assert sync.version_facts({"hermes": ["hermes"]}) == {"hermes": "0.23.5", "commit": "a428f5344f77"}
+    monkeypatch.setattr(sync, "output_of", lambda *a, **k: "Hermes Agent v0.21.0 (2026.1.1)\n")
+    assert sync.version_facts({"hermes": ["hermes"]}) == {"hermes": "0.21.0", "commit": None}
+    monkeypatch.setattr(sync, "output_of", lambda *a, **k: None)
+    assert sync.version_facts({"hermes": ["hermes"]}) == {"hermes": None, "commit": None}
+
+
+def test_sync_asks_the_service_manager_that_runs_the_agent(sync, monkeypatch):
+    asked = []
+
+    def answer(command, env=None, timeout=60):
+        asked.append(command)
+        if command[1:2] == ["inspect"]:
+            return "running\n"
+        return "LoadState=loaded\nActiveState=activating\nSubState=auto-restart\n"
+
+    monkeypatch.setattr(sync, "output_of", answer)
+    monkeypatch.setattr(sync.sys, "platform", "linux")
+    assert sync.service_facts({}, {"service": "hermes-gateway"}) == {
+        "runtime": "systemd", "active_state": "activating", "sub_state": "auto-restart"}
+    docker = {"restart": ["docker", "restart", "-t", "120", "box"]}
+    assert sync.service_facts(docker, {})["active_state"] == "running"
+    assert asked[-1][-1] == "box"
+    # A name that is not a unit name never reaches a command.
+    asked.clear()
+    assert sync.service_facts({}, {"service": "--help"})["runtime"] is None
+    assert not asked
+
+
+def test_sync_report_round_trips_into_beacons_model(sync, tmp_path, monkeypatch):
+    (tmp_path / "meminfo").write_text("MemTotal:  2048 kB\nMemAvailable: 1024 kB\n")
+    assert sync.host_facts(tmp_path, tmp_path / "meminfo")["mem_free_mb"] == 1
+    sent = {}
+
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self, n): return b""
+
+    monkeypatch.setattr(sync.urllib.request, "urlopen",
+                        lambda request, timeout: sent.update(url=request.full_url, body=request.data) or Response())
+    monkeypatch.setattr(sync, "output_of", lambda command, *a, **k:
+                        "No plugins installed" if "plugins" in command else None)
+    cfg = {"beacon": "https://b.example", "env_file": str(tmp_path / ".env"), "hermes": ["hermes"]}
+    sync.report_inventory(cfg, tmp_path, "t", {"url": "https://elsewhere.example/x"})
+    assert not sent  # the token goes only to Beacon's own address
+    sync.report_inventory(cfg, tmp_path, "t", {"url": "https://b.example/mesh/alpha/inventory", "service": "s"})
+    report = inventory.Report.model_validate(json.loads(sent["body"]))
+    assert report.plugins == [] and report.hermes is None and report.disk_total_mb
+    assert not (tmp_path / "inventory.json").exists()  # a failed version check is asked again

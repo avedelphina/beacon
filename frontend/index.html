@@ -22,6 +22,7 @@
     <button class="tab" data-tab="chat" id="chat-tab" hidden>Chat<span class="tab-badge" id="chat-badge" hidden></span></button>
     <button class="tab op-only" data-tab="hosts">Hosts</button>
     <button class="tab" data-tab="agents">Agents</button>
+    <button class="tab op-only" data-tab="fleet">Fleet</button>
     <button class="tab op-only" data-tab="policy">Policy</button>
     <button class="tab op-only" data-tab="templates">Templates</button>
     <button class="tab op-only" data-tab="cron-jobs">Cron jobs</button>
@@ -99,6 +100,22 @@
         </table>
       </div>
     </section>
+  </section>
+
+  <section id="fleet-view" class="view">
+    <div class="view-head">
+      <h1>Fleet</h1>
+      <label><input type="checkbox" id="fleet-attention-only"> Needs attention only</label>
+      <span class="hint" id="fleet-summary"></span>
+    </div>
+    <p class="hint">What each host's sync last reported, as it reported it. No SSH.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Agent</th><th>Needs attention</th><th>Gateway</th><th>Hermes</th><th>Plugins</th><th>Disk free</th><th>Memory free</th><th>Reported</th><th></th></tr></thead>
+        <tbody id="fleet-body"></tbody>
+      </table>
+    </div>
+    <p class="empty" id="fleet-empty" hidden>Nothing to show.</p>
   </section>
 
   <section id="templates-view" class="view">
@@ -512,6 +529,19 @@
     <h2 id="cron-job-view-title">Cron job</h2>
     <div class="inspect-status" id="cron-job-view-meta"></div>
     <pre id="cron-job-view-output" class="inspect-logs">loading…</pre>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close>Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="fleet-detail-modal">
+  <div class="modal">
+    <h2 id="fleet-detail-title">Agent</h2>
+    <div class="inspect-status">Plugins as last reported</div>
+    <pre id="fleet-detail-plugins" class="inspect-logs">loading…</pre>
+    <div class="inspect-status">Changes, newest first</div>
+    <pre id="fleet-detail-changes" class="inspect-logs">loading…</pre>
     <div class="modal-actions">
       <button type="button" class="btn" data-close>Close</button>
     </div>

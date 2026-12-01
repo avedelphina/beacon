@@ -165,6 +165,21 @@ _CONTAINER_STATES = {"running": "active", "restarting": "crashlooping", "created
                      "paused": "inactive", "removing": "stopping", "dead": "failed"}
 
 
+def service_names(agent: Agent) -> dict:
+    """What the host sync asks its service manager about (backend/mesh.py)."""
+    return {"service": service_name(agent), "launchd": launchd_label(agent)}
+
+
+def service_state(runtime: str | None, active_state: str | None, sub_state: str | None) -> str:
+    """Beacon's state for what a host reported its service manager said."""
+    if active_state == "not-found":
+        return "not-installed"
+    if runtime == "systemd" and active_state == "activating" and sub_state == "auto-restart":
+        return "crashlooping"
+    table = {"systemd": _STATES, "launchd": _LAUNCHD_STATES, "docker": _CONTAINER_STATES}.get(runtime or "", {})
+    return table.get(active_state or "", "unknown")
+
+
 def _pid(value: str | None) -> int | None:
     return int(value) if value and value.isdigit() and value != "0" else None
 

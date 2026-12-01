@@ -323,6 +323,25 @@ CREATE TABLE IF NOT EXISTS agent_seen (
     sync_hash TEXT  -- sha256 of the sync script the host runs, as it reports it
 );
 
+-- What each agent's host sync last reported it runs (backend/inventory.py). `known` keeps
+-- the last value each tracked field was actually read as: a check that fails once is no change.
+CREATE TABLE IF NOT EXISTS agent_reports (
+    agent       TEXT PRIMARY KEY,
+    at          REAL NOT NULL,
+    report      TEXT NOT NULL,      -- JSON, inventory.Report
+    known       TEXT NOT NULL       -- JSON
+);
+
+CREATE TABLE IF NOT EXISTS agent_report_changes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent       TEXT NOT NULL,
+    field       TEXT NOT NULL,      -- hermes | commit | runtime | state | plugin:<name>
+    old         TEXT,
+    new         TEXT,
+    at          REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS agent_report_changes_by_agent ON agent_report_changes (agent, id);
+
 -- Every change of an agent's health as its host sync reports it, kept as the
 -- record of what self-healing did and why (backend/availability.py).
 CREATE TABLE IF NOT EXISTS health_events (

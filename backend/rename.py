@@ -32,6 +32,8 @@ COLUMNS = {
     "host_actions": ("target",),
     "agent_seen": ("agent",),
     "health_events": ("agent",),
+    "agent_reports": ("agent",),
+    "agent_report_changes": ("agent",),
     "enrollments": ("agent",),
     "chat_threads": ("agent",),
     "chat_seen": ("agent",),
