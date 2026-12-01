@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Discuss with an agent from a project in the web app**, as in the app: the owner's agent you chat with
+  opens a new conversation with the project in the message box.
+
 ## [0.60.0] — 2026-12-01
 
 Beacon shows where a host differs from its record, tells operators about it once, and can back up its own

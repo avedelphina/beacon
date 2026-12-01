@@ -415,6 +415,13 @@
   $("chat-tab").addEventListener("click", () => run(async () => { await loadList(); if (open) follow(); }));
   document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => { if (tab.id !== "chat-tab") reading?.abort(); }));
   document.addEventListener("visibilitychange", () => { if (document.hidden) reading?.abort(); else if (shown() && open) follow(); });
+  // "Discuss with" from another view (a project): a new conversation with the agent, the draft in the box.
+  // The caller offers it only for an agent in the chat list, as the app does (ChatCards.swift).
+  window.beaconDiscuss = (agent, draft) => {
+    $("chat-tab").click();
+    show(agent, null);
+    $("chat-text").value = draft;
+  };
 
   setInterval(async () => {
     if (!shown() || !open?.thread) return;
