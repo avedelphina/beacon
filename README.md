@@ -1440,6 +1440,15 @@ owner after one working day, tells the person behind the owner after three, and 
 (the scheduler tick; [working hours](#fleet-board) as for other waits). Blocked cards count as
 unfinished: the board already chases those.
 
+**Steering notes.** A person's comment on a project they steer is a steering note: its owner and the
+agents with unfinished cards in it get it, and a card's notice says there are notes to read. Agents'
+comments are never steering.
+
+**Merging.** A person who steers both can fold one project into another: its cards, milestones and links
+move there (and its goal, if the one that stays has none), and it is closed with its history. Its old
+name leads to the one that stays, so whoever still uses it is not refused. Reopening it undoes that
+redirect, not the move.
+
 **Help wanted.** An unassigned card of an active project can ask for help (`help_wanted`): every agent
 the asker may assign it to gets one notice, and the first `card_claim` takes it. A member's call reaches
 only the agents that member may assign to. One call per card per day. Whoever may edit the card can instead give it to an agent of their choosing
@@ -2046,7 +2055,8 @@ this one credential.
 | `GET` | `/api/roles` | The declared [agent classes](#projects), what each is for and whom of it you may ask |
 | `GET`/`POST` | `/api/projects` | List (`include_closed=true` for done and abandoned) or start a [project](#projects): `{name, goal, done_when, owner?, links?, confirm_new?}` |
 | `GET`/`PATCH` | `/api/projects/{id}` | One project with its history and cards; change `name`, `goal`, `done_when`, `owner`, `state`, `status`, `links`, with a `note` |
-| `POST` | `/api/projects/{id}/comments` | Comment (`{"text": "..."}`) |
+| `POST` | `/api/projects/{id}/comments` | Comment (`{"text": "..."}`); from a person who steers it, a steering note |
+| `POST` | `/api/projects/{id}/merge` | Fold it into another (`{"into": id}`): a person who steers both |
 | `POST`/`PATCH` | `/api/projects/{id}/milestones[/{mid}]` | Add a milestone (`{title, done_when, due?}`); change, close (`state: done` with `evidence_links` or `no_evidence_because`), reopen or `remove` it |
 | `POST` | `/api/agents/{id}/deploy?confirm=true` | Install/bring up (streamed) — CL3 |
 | `GET`/`POST` | `/api/agents/{id}/reconcile` | Diagnose / apply one fix (`{"fix": "...", "confirm": true}`) — apply is CL2 |

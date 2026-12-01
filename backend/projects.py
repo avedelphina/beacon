@@ -23,6 +23,10 @@ Who may do what, and why:
   the reason there is none: a claim others can follow up, never checked here.
 - A project with nothing unfinished and no goal reached is stalled: the scheduler reminds the
   owner, then tells the person behind it, then pauses (check_stalled).
+- A person's comment on a project they steer is a steering note: it reaches the owner and the
+  agents with unfinished cards in it, and a card's notice says there are notes to read.
+- Two projects that are one are merged by a person who steers both. The folded one stays,
+  closed, and its name leads to the other, so whoever still uses it is not refused.
 - Everyone who has no part reads: agents see all projects, as they see the board. A member
   sees only the ones they or their agents take part in (visible_to).
 """
@@ -244,6 +248,10 @@ def resolve(actor: str, name: str) -> str:
         rows = [p for p in _rows(db) if _may_see(actor, p["name"], seen)]
     for project in rows:
         if _same(project["name"], name.strip()):
+            followed = set()
+            while project["merged_into"] and project["id"] not in followed:  # to where it was folded
+                followed.add(project["id"])
+                project = find(project["merged_into"])
             if project["state"] in CLOSED:
                 raise ValueError(f"project {project['name']!r} is {project['state']}: reopen it before adding cards")
             return project["name"]
@@ -358,6 +366,8 @@ def update(actor: str, ref, *, name: str | None = None, goal: str | None = None,
             raise NotAllowed(f"{project['paused_by']} paused this project: only a person can restart or close it")
         steered.append(("state", new_state, "state", f"{project['state']} -> {new_state}"))
         steered.append(("paused_by", actor if new_state == "paused" else None, "", ""))
+        if new_state == "active" and project["merged_into"]:
+            steered.append(("merged_into", None, "", ""))  # reopened: a project of its own again
         if project["state"] == "done":
             steered.append(("evidence", None, "", ""))
     if steered and not owner_side(actor, project):
@@ -407,16 +417,84 @@ def update(actor: str, ref, *, name: str | None = None, goal: str | None = None,
 
 
 def comment(actor: str, ref, text: str) -> dict:
+    """A line in the project's history; from a person who steers it, a steering note."""
     project = find(ref)
     if not _may_see(actor, project["name"], _seen_by(actor)):
         raise store.NotFound(f"project {ref} not found")
     text = _text(text, "comment")
+    # Only from a person: agents hold "beacon", and an agent does not steer others by commenting.
+    steers = _is_person(actor) and owner_side(actor, project)
     with opstore.connect() as db:
-        _event(db, project["id"], actor, "comment", text)
+        _event(db, project["id"], actor, "steer" if steers else "comment", text)
         db.execute("UPDATE projects SET updated_at = ? WHERE id = ?", (time.time(), project["id"]))
-    if project["owner"]:
-        _tell_agent(project, project["owner"], actor, f"{actor} commented:\n{text[:600]}")
+        agents = _working_on(db, project["name"]) if steers else set()
+    if steers:
+        text = (f"Steering note from {actor}, who steers this project:\n{text[:2000]}\n"
+                "Take it into account in your work on this project. If you cannot, say why with project_comment.")
+    else:
+        text = f"{actor} commented:\n{text[:600]}"
+    for agent_id in agents | ({project["owner"]} if project["owner"] else set()):
+        _tell_agent(project, agent_id, actor, text)
     return get(actor, project["id"])
+
+
+def has_steering(project_id: int) -> bool:
+    with opstore.connect() as db:
+        return db.execute("SELECT 1 FROM project_events WHERE project_id = ? AND kind = 'steer'",
+                          (project_id,)).fetchone() is not None
+
+
+def _working_on(db, name: str) -> set[str]:
+    return {r["assignee"] for r in db.execute(
+        "SELECT DISTINCT assignee FROM cards WHERE project = ? COLLATE NOCASE AND state != 'done'"
+        " AND assignee IS NOT NULL", (name,))}
+
+
+def merge(actor: str, ref, into) -> dict:
+    """Fold the project `ref` into `into`: its cards, milestones and links move there, and it is
+    closed with its history kept. For a person who steers both: it rearranges others' work."""
+    source, target = find(ref), find(into)
+    seen = _seen_by(actor)
+    for project in (source, target):
+        if not _may_see(actor, project["name"], seen):
+            raise store.NotFound(f"project {project['id']} not found")
+    if not (_is_person(actor) and owner_side(actor, source) and owner_side(actor, target)):
+        raise NotAllowed("merging projects is for a person who steers both")
+    if source["id"] == target["id"]:
+        raise ValueError("a project cannot be merged into itself")
+    if source["merged_into"]:
+        raise ValueError(f"{source['name']!r} is already merged")
+    if target["state"] in CLOSED:
+        raise ValueError(f"{target['name']!r} is {target['state']}: reopen it first")
+    now = time.time()
+    with opstore.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        count = db.execute("SELECT count(*) FROM project_milestones WHERE project_id IN (?, ?)",
+                           (source["id"], target["id"])).fetchone()[0]
+        if count > MAX_MILESTONES:
+            raise ValueError(f"together they have more than {MAX_MILESTONES} milestones: remove some first")
+        agents = _working_on(db, source["name"])
+        cards = db.execute("UPDATE cards SET project = ? WHERE project = ? COLLATE NOCASE",
+                           (target["name"], source["name"])).rowcount
+        milestones = db.execute("UPDATE project_milestones SET project_id = ? WHERE project_id = ?",
+                                (target["id"], source["id"])).rowcount
+        links = target["links"] + [link for link in source["links"] if link not in target["links"]]
+        db.execute("UPDATE projects SET links = ?, active_at = ?, updated_at = ? WHERE id = ?",
+                   (json.dumps(links), now, now, target["id"]))
+        if not target["goal"] and source["goal"]:  # the one that stays had none: the folded one's, and whose it was
+            db.execute("UPDATE projects SET goal = ?, done_when = ?, goal_by = ? WHERE id = ?",
+                       (source["goal"], source["done_when"], source["goal_by"], target["id"]))
+        db.execute("UPDATE projects SET state = 'abandoned', merged_into = ?, paused_by = NULL, updated_at = ?"
+                   " WHERE id = ?", (target["id"], now, source["id"]))
+        moved = f"{cards} cards, {milestones} milestones"
+        _event(db, target["id"], actor, "edit", f"merged in {source['name']!r} (project #{source['id']}): {moved}"
+               + (f"\nits goal was: {source['goal']}" if source["goal"] and target["goal"] else ""))
+        _event(db, source["id"], actor, "state", f"merged into {target['name']!r} (project #{target['id']})")
+    target = find(target["id"])
+    for agent_id in agents | {p["owner"] for p in (source, target) if p["owner"]}:
+        _tell_agent(target, agent_id, actor, f"The project {source['name']!r} was merged into this one: {moved} "
+                                             "moved here. Use this project's name from now on.")
+    return get(actor, target["id"])
 
 
 # --- milestones ---------------------------------------------------------------
@@ -608,9 +686,7 @@ def _announce(project: dict, actor: str, note: str | None) -> None:
     behind the owner by push and email: informed, not asked."""
     from . import notify
     with opstore.connect() as db:
-        agents = {r["assignee"] for r in db.execute(
-            "SELECT DISTINCT assignee FROM cards WHERE project = ? COLLATE NOCASE AND state != 'done'"
-            " AND assignee IS NOT NULL", (project["name"],))}
+        agents = _working_on(db, project["name"])
     why = f"\n{note[:600]}" if note else ""
     for agent_id in agents | ({project["owner"]} if project["owner"] else set()):
         _tell_agent(project, agent_id, actor, f"The project {_WHAT[project['state']]}{why}")

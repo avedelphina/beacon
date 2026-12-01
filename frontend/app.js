@@ -1379,14 +1379,14 @@ function deliveryChip(d) {
 // Comments and answers are what people and agents wrote, so they read as text;
 // moves, edits, notices and reminders are Beacon's record and stay one quiet line.
 function cardEvent(e, when) {
-  const comment = e.kind === "comment" || e.kind === "answer";
+  const comment = e.kind === "comment" || e.kind === "answer" || e.kind === "steer";
   const notice = e.notice && (NOTICE_WORDS[e.notice.state] || (() => e.notice.state))(e.notice.to);
   return `<li class="${comment ? "card-comment" : "card-event"}">
-    <div class="card-event-head"><strong>${esc(e.author)}</strong>${e.kind === "comment" ? "" : `<span>${esc(e.kind.replace("_", " "))}</span>`}<time>${
+    <div class="card-event-head"><strong>${esc(e.author)}</strong>${e.kind === "comment" ? "" : `<span>${esc(e.kind === "steer" ? "steering note" : e.kind.replace("_", " "))}</span>`}<time>${
       when(e.created_at)}</time>${e.notice ? `<span class="chip${["failed", "expired"].includes(e.notice.state) ? " chip-warn" : ""}"${
         e.notice.last_error ? ` title="${esc(e.notice.last_error)}"` : ""}>${esc(notice)}</span>` : ""}${
       e.context_id ? `<code title="A2A context">${esc(e.context_id)}</code>` : ""}</div>
-    <div class="card-text">${esc(e.body)}</div></li>`;
+    <div class="card-text"${e.kind === "milestone" ? " data-plain" : ""}>${esc(e.body)}</div></li>`;  // its "#1" is a milestone
 }
 
 // One link per line: the URL, then the rest of the line as its label.
@@ -1500,11 +1500,11 @@ async function openProject(id) {
     <span class="chip">${esc(c.state)}</span> <span class="hint">${esc(c.assignee ?? "unassigned")}</span></li>`).join("");
   document.getElementById("project-detail").innerHTML = `
     <h2>${esc(p.name)}</h2>
-    <p class="hint">#${esc(p.id)} · ${esc(p.state)} · owner ${esc(projectOwner(p))} · started by ${esc(p.created_by)} · ${when(p.created_at)}</p>
+    <p class="hint">#${esc(p.id)} · ${p.merged_into ? `merged into project #${esc(p.merged_into)}` : esc(p.state)} · owner ${esc(projectOwner(p))} · started by ${esc(p.created_by)} · ${when(p.created_at)}</p>
     <dl class="card-plan">
-      <dt>Goal</dt><dd>${p.goal ? esc(p.goal) : '<span class="hint">not set</span>'}${p.goal_by ? ` <span class="hint">(set by ${esc(p.goal_by)})</span>` : ""}</dd>
-      <dt>Done when</dt><dd>${p.done_when ? esc(p.done_when) : '<span class="hint">not set</span>'}</dd>
-      <dt>Status</dt><dd>${p.status ? `${esc(p.status)} <span class="hint">(${when(p.status_at)})</span>` : '<span class="hint">none yet</span>'}</dd>
+      <dt>Goal</dt><dd class="project-text">${p.goal ? esc(p.goal) : '<span class="hint">not set</span>'}${p.goal_by ? ` <span class="hint">(set by ${esc(p.goal_by)})</span>` : ""}</dd>
+      <dt>Done when</dt><dd class="project-text">${p.done_when ? esc(p.done_when) : '<span class="hint">not set</span>'}</dd>
+      <dt>Status</dt><dd class="project-text">${p.status ? `${esc(p.status)} <span class="hint">(${when(p.status_at)})</span>` : '<span class="hint">none yet</span>'}</dd>
       ${links ? `<dt>Links</dt><dd><ul class="card-list">${links}</ul></dd>` : ""}
       <dt>Milestones</dt><dd>${milestoneList(p, when)}</dd>
       <dt>Cards</dt><dd>${cards ? `<ul class="card-list">${cards}</ul>` : '<span class="hint">none</span>'}</dd>
@@ -1512,6 +1512,7 @@ async function openProject(id) {
     </dl>
     <h3 class="card-section">History <span class="hint">${p.events.length}</span></h3>
     <ol class="card-history">${p.events.map((e) => cardEvent(e, when)).join("")}</ol>`;
+  linkNumbersIn(document.getElementById("project-detail"));
   document.querySelectorAll("#project-detail [data-open-card]").forEach((a) => a.addEventListener("click", (e) => {
     e.preventDefault();
     openCard(a.dataset.openCard);
@@ -1522,6 +1523,14 @@ async function openProject(id) {
   document.getElementById("milestone-add").hidden = !p.can.steer || p.state === "done" || p.state === "abandoned";
   form.ms_title.value = form.ms_done_when.value = form.ms_due.value = "";
   form.status.value = p.status ?? "";
+  form.elements.name.value = p.name;
+  form.elements.name.disabled = !p.can.steer;
+  // Merging is for a person who steers both: offered when this one can be steered, and Beacon checks both.
+  const others = p.can.steer && !p.merged_into
+    ? (await json("/api/projects").catch(() => [])).filter((o) => o.id !== p.id && o.can.steer) : [];
+  document.getElementById("project-merge").hidden = !others.length;
+  form.merge_into.innerHTML = `<option value="">choose the project that stays</option>${
+    others.sort((a, b) => a.name.localeCompare(b.name)).map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join("")}`;
   form.goal.value = p.goal;
   form.done_when.value = p.done_when ?? "";
   form.owner.value = p.owner ?? "";
@@ -1599,6 +1608,7 @@ document.getElementById("milestone-add-button").addEventListener("click", async 
 async function changeProject(extra) {
   const f = document.getElementById("project-form"), p = openedProject;
   const body = { ...extra };
+  if (p.can.steer && f.elements.name.value.trim() !== p.name) body.name = f.elements.name.value.trim();
   if (p.can.steer && f.status.value.trim() !== (p.status ?? "")) body.status = f.status.value;
   if (p.can.steer && f.owner.value.trim() !== (p.owner ?? "")) body.owner = f.owner.value.trim();
   if (p.can.goal && f.goal.value.trim() !== p.goal) body.goal = f.goal.value;
@@ -1620,6 +1630,19 @@ document.querySelectorAll("[data-project-state]").forEach((b) => b.addEventListe
   const evidence = state === "done" ? askEvidence(openedProject.name) : {};
   if (evidence) changeProject({ state, ...evidence });
 }));
+document.getElementById("project-merge-button").addEventListener("click", async () => {
+  const select = document.getElementById("project-form").merge_into, into = Number(select.value);
+  if (!into) return;
+  const kept = select.selectedOptions[0].textContent;
+  if (!confirm(`Merge “${openedProject.name}” into “${kept}”? Its cards and milestones move there and it is closed.`)) return;
+  try {
+    await json(`/api/projects/${openedProject.id}/merge`, "POST", { into });
+    await openProject(into);
+    renderProjects();
+  } catch (err) {
+    alert(err.message);
+  }
+});
 document.querySelector("[data-project-comment]").addEventListener("click", async () => {
   const note = document.getElementById("project-form").note.value.trim();
   if (!note) return;
@@ -1681,7 +1704,7 @@ function linkNumbers(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const texts = [];
   while (walker.nextNode()) {
-    if (!walker.currentNode.parentElement?.closest("a, code, pre")) texts.push(walker.currentNode);
+    if (!walker.currentNode.parentElement?.closest("a, code, pre, [data-plain]")) texts.push(walker.currentNode);
   }
   for (const node of texts) {
     const text = node.textContent, parts = [];
@@ -1698,7 +1721,7 @@ function linkNumbers(root) {
     if (parts.length) node.replaceWith(...parts, text.slice(done));
   }
 }
-const linkNumbersIn = (root) => root.querySelectorAll(".card-body, .card-text, .wf-plan, .wf-note").forEach(linkNumbers);
+const linkNumbersIn = (root) => root.querySelectorAll(".card-body, .card-text, .wf-plan, .wf-note, .project-text").forEach(linkNumbers);
 
 document.addEventListener("click", (e) => {
   const link = e.target.closest?.("[data-ref-card], [data-ref-request]");

@@ -39,7 +39,8 @@ A project is long-term work with a goal and an owner who is responsible for deli
 (project_create) when work will take more than one card or more than one agent; a single task with
 several steps is a card. Look first (project_list): add to a project that already has your goal. Before
 working on a card in a project, read its goal with project_get. If you own one, keep its status current,
-and keep at least one card open until the goal is met. Beacon only coordinates: evidence stays in
+and keep at least one card open until the goal is met. A steering note from a person (a "steer" entry in
+the history) says how they want the work done: follow it, or say why you cannot (project_comment). Beacon only coordinates: evidence stays in
 tickets and repositories, linked from the project and its cards. Never work on a paused project.
 
 If you are an operator's own AI client (an agent bound to a person, `acts_for`), you also read what

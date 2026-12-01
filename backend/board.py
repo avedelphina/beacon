@@ -981,6 +981,8 @@ def _project_lines(card: dict) -> str:
         lines += f"Project goal: {project['goal'][:NOTICE_BODY]}\n"
     if project["done_when"]:
         lines += f"Project done when: {project['done_when'][:NOTICE_BODY]}\n"
+    if projects.has_steering(project["id"]):
+        lines += "People left steering notes on this project: read them (project_get) before you start.\n"
     return lines
 
 

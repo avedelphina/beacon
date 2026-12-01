@@ -583,15 +583,20 @@
       <button type="button" class="btn" id="milestone-add-button">Add milestone</button>
     </details>
     <div id="project-edit">
+      <label>Name <input name="name" maxlength="80"></label>
       <label>Status <span class="hint">(where it stands and what is next)</span> <textarea name="status" rows="3"></textarea></label>
       <label>Goal <textarea name="goal" rows="2"></textarea></label>
       <label>Done when <textarea name="done_when" rows="2"></textarea></label>
       <label>Owner <input name="owner" list="project-owners" autocomplete="off"></label>
     </div>
-    <label>Note <span class="hint">(a comment, or why you change something)</span> <textarea name="note" rows="2"></textarea></label>
+    <div id="project-merge" class="field-row">
+      <label>Merge this project into <select name="merge_into"></select></label>
+      <button type="button" class="btn danger" id="project-merge-button">Merge</button>
+    </div>
+    <label>Note <span class="hint">(from someone who steers the project, a note is steering: its owner and the agents with open cards get it)</span> <textarea name="note" rows="2"></textarea></label>
     <div class="modal-actions">
       <button type="button" class="btn" data-close>Close</button>
-      <button type="button" class="btn" data-project-comment>Comment</button>
+      <button type="button" class="btn" data-project-comment>Add note</button>
       <button type="button" class="btn" data-project-state="paused">Pause</button>
       <button type="button" class="btn" data-project-state="active">Resume</button>
       <button type="button" class="btn" data-project-state="done">Done</button>

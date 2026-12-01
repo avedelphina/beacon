@@ -4,6 +4,14 @@
 
 ### Added
 
+- **Steering notes on projects:** a comment from a person who steers a project is a steering note. Its
+  owner and the agents with open cards are told, and a card's notice says there are notes to read.
+- **Merge projects** (web page and app): cards, milestones and links move to the one that stays, the other
+  is closed with its history, and its old name leads there. For a person who steers both.
+- **Edit and rename projects** in the app (name, goal, done-when, owner, status); a name field on the web.
+- Card and request numbers in project text open them, on the web page and in the app.
+- **"Discuss" on a project** in the app: a conversation with its owner agent, if it is one you chat
+  with. Needs a new app build; no server change.
 - **Status says what runs the agent** (`runtime`): systemd, launchd, Docker, or another agent's gateway.
   Macs are read from launchd. For agents in Docker, status comes from Docker, and logs, configuration and
   plugins are read inside the container, never from the host's own Hermes (README, "Where an agent runs").
@@ -16,9 +24,6 @@
 - **A Reconcile fix runs only if Reconcile offers it at that moment.**
 - **Commands for an agent with its own `os_user` run through `sudo -n -u <user> -H bash -lc`**, not `sudo -i`.
   If a sudoers rule allows only the old form, change it.
-
-- **"Discuss" on a project** in the app: a conversation with its owner agent, if it is one you chat
-  with. Needs a new app build; no server change.
 
 ### Fixed
 

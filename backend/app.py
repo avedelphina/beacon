@@ -763,6 +763,10 @@ class ProjectCreate(BaseModel):
     confirm_new: bool = False  # create it although a similar one is open
 
 
+class ProjectMerge(BaseModel):
+    into: int  # the project that stays
+
+
 class ProjectUpdate(BaseModel):
     name: str | None = None
     goal: str | None = None
@@ -833,6 +837,11 @@ def project_update(project_id: int, body: ProjectUpdate, request: Request) -> di
     if "owner" not in body.model_fields_set:
         given["owner"] = projects.DEFAULT
     return _project_for_viewer(request, projects.update(_board_author(request), project_id, **given))
+
+
+@app.post("/api/projects/{project_id}/merge")
+def project_merge(project_id: int, body: ProjectMerge, request: Request) -> dict:
+    return _project_for_viewer(request, projects.merge(_board_author(request), project_id, body.into))
 
 
 @app.post("/api/projects/{project_id}/comments")
