@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [0.58.0] — 2026-12-01
+
+Projects can be steered, edited and merged; the app stays current and asks for Face ID only to confirm;
+agents are read where they run.
+
+### Upgrading
+
+1. **Check sudo** for agents with their own `os_user`: `sudo -n -u <user> -H bash -lc true` must work for
+   the login user.
+2. **Back up the database** (stop `beacon` and `mcp`, copy `state/` outside the repository).
+3. `git fetch --tags && git checkout v0.58.0 && docker compose up -d --build`
+
+Columns are added on the first start. The agent-mesh skill (1.31.0) reaches hosts through their sync; no
+gateway restarts. The app changes need a new app build; the first time it opens chat it asks once for
+Face ID or Touch ID. **To go back to 0.57.0**, check out `v0.57.0` and rebuild, then log out of the app
+and in again, or it cannot open chat.
+
 ### Added
 
 - **The app no longer asks for Face ID or Touch ID to open chat.** The device's lock screen guards it, and
