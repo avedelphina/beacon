@@ -31,6 +31,7 @@ struct AgentsView: View {
                     .tag(agent.id)
                 }
             }
+            .sizesRows(onceFilled: !agents.isEmpty)
             .overlay {
                 if agents.isEmpty && problem == nil {
                     ContentUnavailableView("No agents", systemImage: "cpu")

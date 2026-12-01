@@ -129,6 +129,16 @@ extension View {
         #endif
     }
 
+    /// For a list filled after it appears. Inside the sidebar-style tabs a Mac gives a list that began
+    /// empty one-line rows and cuts the rest off; made anew when its first rows arrive, it measures them.
+    func sizesRows(onceFilled: Bool) -> some View {
+        #if os(macOS)
+        id(onceFilled)
+        #else
+        self
+        #endif
+    }
+
     /// A button that is a row of a list, without a Mac's button around it.
     func rowButton() -> some View {
         #if os(macOS)

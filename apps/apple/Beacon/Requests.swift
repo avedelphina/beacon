@@ -44,6 +44,7 @@ struct RequestsSplitView: View {
                     Section(split.mine.isEmpty ? "Requests" : "Others") { ForEach(split.others) { RequestRow(request: $0).tag($0.id) } }
                 }
             }
+            .sizesRows(onceFilled: !(requests.isEmpty && approvals.isEmpty && questions.isEmpty))
             .overlay {
                 if requests.isEmpty && approvals.isEmpty && questions.isEmpty && problem == nil {
                     ContentUnavailableView("Nothing waiting", systemImage: "checkmark.circle",
