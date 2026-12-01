@@ -21,6 +21,47 @@ extension Image {
     }
 }
 
+/// Keeps a screen current. A Mac app stays open for days, has no pull-to-refresh, and its scene stays
+/// "active" behind other apps: so this listens for the app coming forward itself, and while the app is in
+/// front looks again every `every` seconds.
+struct KeepsFresh: ViewModifier {
+    let seconds: Int?
+    let load: () async -> Void
+    @Environment(\.scenePhase) private var phase
+
+    static var inFront: Bool {
+        #if os(macOS)
+        NSApp.isActive
+        #else
+        UIApplication.shared.applicationState == .active
+        #endif
+    }
+
+    func body(content: Content) -> some View {
+        content
+            #if os(macOS)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                Task { await load() }
+            }
+            #else
+            .onChange(of: phase) { if phase == .active { Task { await load() } } }
+            #endif
+            .task {
+                guard let seconds else { return }
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(seconds))
+                    if Self.inFront && !Task.isCancelled { await load() }
+                }
+            }
+    }
+}
+
+extension View {
+    func keepsFresh(every seconds: Int? = nil, _ load: @escaping () async -> Void) -> some View {
+        modifier(KeepsFresh(seconds: seconds, load: load))
+    }
+}
+
 extension ScenePhase {
     /// Whether what is on screen is being looked at, so worth keeping fresh. A Mac window beside
     /// another app is not "active", and still being read.

@@ -16,6 +16,7 @@ struct BoardView: View {
     var body: some View {
         layout
             .task(id: showDone) { await load() }
+            .keepsFresh(every: 30) { await load() }
             // A tapped "cards not moving" notice: they are at the top; a single one is opened.
             .task(id: session.openCards) {
                 guard let ids = session.openCards else { return }
@@ -333,6 +334,7 @@ struct CardView: View {
         .inlineTitle()
         #endif
         .task(id: revision) { await load() }
+        .keepsFresh(every: 30) { await load() }
         .refreshable { await load() }
         .sheet(isPresented: $blocking) {
             BlockedSheet { reason, waitingOn in change(CardChange(state: "blocked", blockedReason: reason, waitingOn: waitingOn)) }
