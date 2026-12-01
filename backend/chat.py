@@ -363,7 +363,8 @@ def _thread_view(db, row) -> dict:
     last = db.execute("SELECT body, kind, file FROM chat_messages WHERE thread_id = ? AND kind != 'activity'"
                       " ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
     return {"id": row["id"], "agent": row["agent"], "title": row["title"], "origin": row["origin"],
-            "updated_at": row["updated_at"], "unread": unread, "last": _preview(last), "guest": row["guest"]}
+            "updated_at": row["updated_at"], "unread": unread, "last": _preview(last), "guest": row["guest"],
+            "pinned": bool(row["pinned"])}
 
 
 def _own_thread(db, email: str, thread_id: int):
@@ -450,7 +451,8 @@ def threads(email: str, agent_id: str | None = None, guests: bool = False) -> li
             r["owner"] == email or (r["guest"] == email and _is_operator(email)))
 
     with opstore.connect() as db:
-        rows = db.execute("SELECT * FROM chat_threads WHERE owner = ? OR guest = ? ORDER BY updated_at DESC", (email, email))
+        rows = db.execute("SELECT * FROM chat_threads WHERE owner = ? OR guest = ? ORDER BY pinned DESC, updated_at DESC",
+                          (email, email))
         return [_thread_view(db, r) for r in rows.fetchall() if shown(r)]
 
 
@@ -496,6 +498,21 @@ def cancel(email: str, message_id: int) -> None:
     if not changed:
         raise ChatError(409, "the agent already has this message")
     sweep_files()
+
+
+def change_thread(email: str, thread_id: int, title: str | None, pinned: bool | None) -> dict:
+    """The person's own name for a conversation, and whether it stays on top of their list."""
+    if title is not None:
+        title = " ".join(title.split())[:60]
+        if not title:
+            raise ChatError(422, "a name needs at least one character")
+    with opstore.connect() as db:
+        _own_thread(db, email, thread_id)
+        if title is not None:
+            db.execute("UPDATE chat_threads SET title = ?, named = 1 WHERE id = ?", (title, thread_id))
+        if pinned is not None:
+            db.execute("UPDATE chat_threads SET pinned = ? WHERE id = ?", (int(pinned), thread_id))
+        return _thread_view(db, db.execute("SELECT * FROM chat_threads WHERE id = ?", (thread_id,)).fetchone())
 
 
 def delete_thread(email: str, thread_id: int) -> None:
@@ -765,6 +782,11 @@ class NewMessage(BaseModel):
     reply_to: int | None = None
 
 
+class ThreadChange(BaseModel):
+    title: str | None = Field(None, max_length=300)
+    pinned: bool | None = None
+
+
 def _person(request: Request, unlock: bool = False) -> str:
     """The owner's email. Never the MCP bearer or an agent token; an app device needs a live grant."""
     if getattr(request.state, "auth_via_mcp", False):
@@ -876,6 +898,11 @@ def new_message(thread_id: int, body: NewMessage, request: Request) -> dict:
 def cancel_message(message_id: int, request: Request) -> dict:
     _answer(lambda: cancel(_person(request), message_id))
     return {"ok": True}
+
+
+@router.patch("/api/chat/threads/{thread_id}")
+def change(thread_id: int, body: ThreadChange, request: Request) -> dict:
+    return _answer(lambda: change_thread(_person(request), thread_id, body.title, body.pinned))
 
 
 @router.delete("/api/chat/threads/{thread_id}")

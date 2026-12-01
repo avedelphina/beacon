@@ -54,7 +54,7 @@
     },
     {
       "author": "alpha",
-      "body": "workflow #1 (decision) Which key size?: asked human, URGENT (expires Friday) (after consulting beta)",
+      "body": "workflow !1 (decision) Which key size?: asked human, URGENT (expires Friday) (after consulting beta)",
       "card_id": 1,
       "context_id": null,
       "created_at": 1795000000.0,

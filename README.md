@@ -922,6 +922,7 @@ plugin, quoting the message.
 
 | Route | Who | |
 |---|---|---|
+| `PATCH /api/chat/threads/{id}` | whose conversation it is | `title`: your name for it; `pinned`: keep it on top |
 | `POST /api/chat/unlock` | owner | the app's signed request that opens chat |
 | `GET /api/chat/agents` | owner | their agents with chat on, and when the plugin was last there |
 | `GET`, `POST /api/chat/threads` | owner | list; start one with `{agent, text}` |

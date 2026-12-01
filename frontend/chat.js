@@ -89,12 +89,17 @@
       ...(others.length ? [el("optgroup", { label: "As a guest (someone else's agent)" }, ...others.map(option))] : []));
     if (agents.some((a) => a.id === chosen)) select.value = chosen;
     $("chat-threads").replaceChildren(...threads.map((t) => {
-      const button = el("button", { type: "button", className: "chat-thread" + (open?.thread === t.id ? " current" : "") },
+      const unread = !t.guest && t.unread > 0;
+      const button = el("button", { type: "button",
+        className: "chat-thread" + (open?.thread === t.id ? " current" : "") + (unread ? " unread" : "") },
         face(t.agent),
         el("span", { className: "chat-thread-text" },
-          el("span", { className: "chat-thread-name", textContent: name(t.agent) + (t.unread && !t.guest ? ` · ${t.unread} new` : "") }),
+          el("span", { className: "chat-thread-name" },
+            name(t.agent),
+            t.pinned ? el("span", { className: "chat-pinned", textContent: "pinned" }) : "",
+            unread ? el("span", { className: "tab-badge", textContent: t.unread, ariaLabel: `${t.unread} unread` }) : ""),
           t.guest ? el("span", { className: "chat-note", textContent: t.guest === me ? "you, as a guest" : `with ${t.guest}` }) : null,
-          el("span", { textContent: t.title }),
+          el("span", { className: "chat-thread-title", textContent: t.title }),
           el("span", { className: "hint", textContent: t.last })));
       button.addEventListener("click", () => show(t.agent, t.id));
       return el("li", {}, button);
@@ -215,6 +220,8 @@
     const guest = guestView();
     const reading = !!guest && !guest.own;  // the owner, in the operator's conversation
     $("chat-delete").hidden = !open?.thread;
+    $("chat-pin").hidden = $("chat-rename").hidden = !open?.thread || reading;
+    $("chat-pin").textContent = current()?.pinned ? "Unpin" : "Pin";
     $("chat-stop").hidden = !open?.thread || reading;
     $("chat-send").hidden = reading;
     $("chat-attach").hidden = !!guest;  // a guest sends no files
@@ -347,7 +354,19 @@
     $("chat-text").focus();
   }
 
+  const current = () => threads.find((t) => t.id === open?.thread);
+  const changeThread = (change) => run(async () => {
+    await json(`/api/chat/threads/${open.thread}`, "PATCH", change);
+    await loadList();
+    draw();
+  });
+
   // ---- wiring ----
+  $("chat-pin").addEventListener("click", () => changeThread({ pinned: !current()?.pinned }));
+  $("chat-rename").addEventListener("click", () => {
+    const title = prompt("Name this conversation", current()?.title ?? "")?.trim();
+    if (title) changeThread({ title });
+  });
   $("chat-text").addEventListener("paste", (e) => {
     const file = e.clipboardData.files[0];
     const words = e.clipboardData.getData("text/plain");

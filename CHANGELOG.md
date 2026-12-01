@@ -4,6 +4,9 @@
 
 ### Added
 
+- **Pin and rename chats**, on the web page and in the app. Pinned ones stay on top. Unread chats stand
+  out (bold, with a count); read ones are quieter. Two columns are added on the first start. Pinned
+  chats still expire after 30 days like others.
 - **Paste or drop a picture or file into chat.** Web: ⌘V / Ctrl+V in the message field, or drag onto the
   conversation. Mac: ⌘V, drag, or "Paste" in the + menu. iPhone and iPad: "Paste" in the + menu, or drag.
   It is attached as a picked file is, and goes only with Send.
