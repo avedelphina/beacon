@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.57.0] — 2026-12-01
+
+Chat titles follow the conversation.
+
+### Upgrading
+
+1. **Back up the database** (stop `beacon` and `mcp`, copy `state/` outside the repository).
+2. `git fetch --tags && git checkout v0.57.0 && docker compose up -d --build`
+
+A column is added on the first start. Chat plugin 1.11.0 reaches hosts through their sync, as any plugin
+change, and restarts each chat agent's gateway once. A gateway busy with a turn can refuse that restart;
+the sync retries it, and its Beacon chat and A2A may be off until it succeeds. **To go back to 0.56.0**,
+check out `v0.56.0` and rebuild; agents keep the newer plugin until their next sync.
+
 ### Added
 
 - **Chat titles follow the conversation**: after the first answer, and then every ten messages, the
