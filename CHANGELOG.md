@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## [0.60.0] — 2026-12-01
+
+Beacon shows where a host differs from its record, tells operators about it once, and can back up its own
+database.
+
+### Upgrading
+
+1. **Back up the database** (stop `beacon` and `mcp`, copy `state/` outside the repository).
+2. `git fetch --tags && git checkout v0.60.0 && docker compose up -d --build`
+3. **Get the new host sync to the hosts** (version 7). With `update_sync` in the policy a host takes it by
+   itself; otherwise install the sync again.
+4. **Let each backup job report success**, or the backup age stays `unknown`: add the `touch` of
+   `backup.local` or `backup.offhost` shown in [Fleet inventory](README.md#fleet-inventory).
+5. **Reload open web pages** to see the new columns.
+
+One table is added on the first start, and the database gets schema version 1. The first check after the
+upgrade sends operators one notice with every problem that is already there. No gateway restarts and no
+app update. To go back to 0.59.0, first remove `hermes` from any template (0.59.0 refuses such a
+template), then check 0.59.0 out and rebuild.
+
 ### Added
 
 - **Backup and restore for Beacon's database:** `python -m backend.db backup|restore`. The database
