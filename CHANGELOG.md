@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- **"Discuss" on a project** in the app: a conversation with its owner agent, if it is one you chat
+  with. Needs a new app build; no server change.
+
 ## [0.57.0] — 2026-12-01
 
 Chat titles follow the conversation.
