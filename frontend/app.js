@@ -1578,9 +1578,14 @@ async function openProject(id) {
   const links = p.links.map((l) => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label || l.url)}</a></li>`).join("");
   const cards = p.card_list.map((c) => `<li><a href="#" data-open-card="${esc(c.id)}">#${esc(c.id)} ${esc(c.title)}</a>
     <span class="chip">${esc(c.state)}</span> <span class="hint">${esc(c.assignee ?? "unassigned")}</span></li>`).join("");
+  // Offered only for an agent you chat with, as in the app (ChatCards.swift, DiscussButton).
+  const chatAgents = (await json("/api/chat/agents").catch(() => [])).map((a) => a.id);
+  const discuss = p.owner && chatAgents.includes(p.owner)
+    ? `<p><button class="btn" id="project-discuss">Discuss with ${esc(p.owner)}</button></p>` : "";
   document.getElementById("project-detail").innerHTML = `
     <h2>${esc(p.name)}</h2>
     <p class="hint">#${esc(p.id)} · ${p.merged_into ? `merged into project #${esc(p.merged_into)}` : esc(p.state)} · owner ${esc(projectOwner(p))} · started by ${esc(p.created_by)} · ${when(p.created_at)}</p>
+    ${discuss}
     <dl class="card-plan">
       <dt>Goal</dt><dd class="project-text">${p.goal ? esc(p.goal) : '<span class="hint">not set</span>'}${p.goal_by ? ` <span class="hint">(set by ${esc(p.goal_by)})</span>` : ""}</dd>
       <dt>Done when</dt><dd class="project-text">${p.done_when ? esc(p.done_when) : '<span class="hint">not set</span>'}</dd>
@@ -1593,6 +1598,9 @@ async function openProject(id) {
     <h3 class="card-section">History <span class="hint">${p.events.length}</span></h3>
     <ol class="card-history">${p.events.map((e) => cardEvent(e, when)).join("")}</ol>`;
   linkNumbersIn(document.getElementById("project-detail"));
+  // The same draft the app writes (ChatCards.draft(project:)).
+  document.getElementById("project-discuss")?.addEventListener("click", () =>
+    window.beaconDiscuss(p.owner, `About project #${p.id}: `));
   document.querySelectorAll("#project-detail [data-open-card]").forEach((a) => a.addEventListener("click", (e) => {
     e.preventDefault();
     openCard(a.dataset.openCard);
