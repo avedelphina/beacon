@@ -247,7 +247,9 @@ nonisolated struct Client: Sendable {
                                           + "finger added since you logged in ends this device's key. Log out and log in again.")
             }
             request.setValue(signedAt, forHTTPHeaderField: "X-Beacon-Signed-At")
-            request.setValue(signature.base64EncodedString(), forHTTPHeaderField: "X-Beacon-Signature")
+            // The quiet key's signature goes by another name: Beacon never takes it for a confirmation.
+            request.setValue(signature.base64EncodedString(),
+                             forHTTPHeaderField: key.quiet ? "X-Beacon-Presence-Signature" : "X-Beacon-Signature")
         }
         let (data, response) = try await Self.session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0

@@ -16,6 +16,11 @@ leaked ID token cannot register some other device.
 The token alone counts as a person for what a person may do up to CL3: that is what lets a lock-screen
 Approve work. CL4 and CL5 need more: each such request carries a signature by the device key
 (verify_request), which the device makes only after Face ID. A stolen token is not a CL4/CL5 approver.
+
+Reading and writing chat is not a confirmation, and is not asked for each time: the device has a second
+key in its Secure Enclave that signs without asking while the device is unlocked, and it opens chat
+only (verify_presence). The device's lock screen keeps people out; the key keeps a copied token out.
+Beacon takes that key once, in a request signed after Face ID, so a token alone cannot name its own.
 """
 
 import base64
@@ -142,7 +147,7 @@ def resolve(presented: str) -> dict | None:
         return None
     now = time.time()
     with opstore.connect() as db:
-        row = db.execute("SELECT id, email, name, public_key, last_seen_at FROM app_devices WHERE token_hash = ?",
+        row = db.execute("SELECT id, email, name, public_key, presence_key, last_seen_at FROM app_devices WHERE token_hash = ?",
                          (_hash(presented),)).fetchone()
         if row is None:
             return None
@@ -151,23 +156,40 @@ def resolve(presented: str) -> dict | None:
             return None
         if now - row["last_seen_at"] > TOUCH_AFTER:
             db.execute("UPDATE app_devices SET last_seen_at = ? WHERE id = ?", (now, row["id"]))
-    return {k: row[k] for k in ("id", "email", "name", "public_key")}
+    return {k: row[k] for k in ("id", "email", "name", "public_key", "presence_key")}
 
 
 def verify_request(device: dict, method: str, path: str, signed_at: str, body: bytes, signature: str) -> str | None:
     """None when the device signed this very request just now; else why not. Each signature works once:
     its time must be later than the last one this device used, which needs no table of used nonces."""
+    return _verify(device["id"], device["public_key"], "last_signed_at", method, path, signed_at, body, signature)
+
+
+def verify_presence(device: dict, method: str, path: str, signed_at: str, signature: str) -> str | None:
+    """The same for the key that signs without asking. Its times are counted apart: a signature that
+    waited for Face ID must not be refused because a silent one was made meanwhile."""
+    return _verify(device["id"], device["presence_key"], "presence_signed_at", method, path, signed_at, b"", signature)
+
+
+def set_presence_key(device_id: str, public_key: str) -> None:
+    _raw_key(public_key)  # ValueError for anything but a P-256 point
+    with opstore.connect() as db:
+        db.execute("UPDATE app_devices SET presence_key = ?, presence_signed_at = 0 WHERE id = ?", (public_key, device_id))
+
+
+def _verify(device_id: str, public_key: str, column: str, method: str, path: str, signed_at: str, body: bytes,
+            signature: str) -> str | None:
     try:
         when = float(signed_at)
     except ValueError:
         return "X-Beacon-Signed-At must be the signing time in Unix seconds"
     if not math.isfinite(when) or abs(time.time() - when) > SIGNED_WINDOW_SECONDS:
         return "the signature's time is too far from Beacon's clock: check the device's date and time"
-    if not verify(device["public_key"], request_message(method, path, signed_at, body), signature):
+    if not verify(public_key, request_message(method, path, signed_at, body), signature):
         return "the signature does not match this request and device"
     with opstore.connect() as db:
-        moved = db.execute("UPDATE app_devices SET last_signed_at = ? WHERE id = ? AND last_signed_at < ?",
-                           (when, device["id"], when)).rowcount
+        moved = db.execute(f"UPDATE app_devices SET {column} = ? WHERE id = ? AND {column} < ?",
+                           (when, device_id, when)).rowcount
     return None if moved else "this signature was already used"
 
 
@@ -320,6 +342,25 @@ def choose_preview(body: Preview, request: Request) -> dict:
         except ValueError:
             raise HTTPException(400, "key is 32 bytes, base64")
     set_preview_key(device["id"], body.key)
+    return {"ok": True}
+
+
+class PresenceKey(BaseModel):
+    public_key: str = Field(max_length=200)
+
+
+@router.put("/api/app/devices/self/presence-key")
+def register_presence_key(body: PresenceKey, request: Request) -> dict:
+    """The device names the key that will open chat without asking: in a request signed after Face ID."""
+    device = getattr(request.state, "app_device", None)
+    if device is None:
+        raise HTTPException(409, "only a device logged in through the app has such a key")
+    if not getattr(request.state, "app_verified", False):
+        raise HTTPException(403, "confirm with Face ID or Touch ID in the app")
+    try:
+        set_presence_key(device["id"], body.public_key)
+    except ValueError:
+        raise HTTPException(400, "public_key is not a base64 P-256 point (X9.63)")
     return {"ok": True}
 
 

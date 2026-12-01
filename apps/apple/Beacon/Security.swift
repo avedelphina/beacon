@@ -33,25 +33,36 @@ nonisolated enum Keychain {
 /// (`.biometryCurrentSet`: adding a face or finger destroys it, and the app must log in again).
 /// Beacon checks its signature on every CL4/CL5 answer (backend/app_devices.py), so the token alone
 /// never approves those.
+///
+/// There is a second, quiet one: in the Enclave too, but it signs without asking while the device is
+/// unlocked. It opens chat, nothing more: it says "this device", never "this person, now".
 nonisolated struct DeviceKey: Sendable {
     let blob: Data            // the Secure Enclave key's handle (or, in the simulator, the key itself)
     let publicKeyX963: Data
+    var quiet = false
 
-    private static let account = "device-key"
+    private static func account(quiet: Bool) -> String { quiet ? "presence-key" : "device-key" }
 
-    static func load() -> DeviceKey? {
-        guard let blob = Keychain.get(account), let key = try? restore(blob, context: nil) else { return nil }
-        return DeviceKey(blob: blob, publicKeyX963: key.publicKeyX963)
+    static func load(quiet: Bool = false) -> DeviceKey? {
+        guard let blob = Keychain.get(account(quiet: quiet)), let key = try? restore(blob, context: nil) else { return nil }
+        return DeviceKey(blob: blob, publicKeyX963: key.publicKeyX963, quiet: quiet)
     }
 
-    /// A new key, replacing any old one: made at each login.
-    static func create() throws -> DeviceKey {
-        let made = try make()
-        try Keychain.set(made.blob, for: account)
+    /// A new key, replacing any old one of its kind: the first at each login, the quiet one when chat
+    /// is first opened.
+    static func create(quiet: Bool = false) throws -> DeviceKey {
+        var made = try make(quiet: quiet)
+        made.quiet = quiet
+        try Keychain.set(made.blob, for: account(quiet: quiet))
         return made
     }
 
-    static func forget() { Keychain.delete(account) }
+    static func forgetQuiet() { Keychain.delete(account(quiet: true)) }
+
+    static func forget() {
+        Keychain.delete(account(quiet: false))
+        forgetQuiet()
+    }
 
     /// Signs `message` (ECDSA P-256 over SHA-256, DER). On a phone this shows Face ID with `reason`;
     /// it blocks until the person answers, so call it off the main actor.
@@ -67,7 +78,7 @@ nonisolated struct DeviceKey: Sendable {
         var publicKeyX963: Data { key.publicKey.x963Representation }
         func sign(_ m: Data) throws -> Data { try key.signature(for: m).derRepresentation }
     }
-    private static func make() throws -> DeviceKey {
+    private static func make(quiet: Bool) throws -> DeviceKey {
         let key = P256.Signing.PrivateKey()
         return DeviceKey(blob: key.rawRepresentation, publicKeyX963: key.publicKey.x963Representation)
     }
@@ -79,10 +90,10 @@ nonisolated struct DeviceKey: Sendable {
         var publicKeyX963: Data { key.publicKey.x963Representation }
         func sign(_ m: Data) throws -> Data { try key.signature(for: m).derRepresentation }
     }
-    private static func make() throws -> DeviceKey {
+    private static func make(quiet: Bool) throws -> DeviceKey {
         var error: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-                                                           [.privateKeyUsage, .biometryCurrentSet], &error) else {
+                                                           quiet ? [.privateKeyUsage] : [.privateKeyUsage, .biometryCurrentSet], &error) else {
             throw error!.takeRetainedValue() as Error
         }
         let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)

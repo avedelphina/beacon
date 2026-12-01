@@ -4,6 +4,10 @@
 
 ### Added
 
+- **The app no longer asks for Face ID or Touch ID to open chat.** The device's lock screen guards it, and
+  a second key in the Secure Enclave opens chat silently; the first time, one confirmation registers it.
+  Confirmations (CL4 and CL5, held commands, secrets, yolo, chat settings) still ask each time. Anyone
+  holding your unlocked device can read chats and write to your agents.
 - **Steering notes on projects:** a comment from a person who steers a project is a steering note. Its
   owner and the agents with open cards are told, and a card's notice says there are notes to read.
 - **Merge projects** (web page and app): cards, milestones and links move to the one that stays, the other
@@ -34,7 +38,7 @@
   behind another agent's gateway, or when systemd does not answer. That could start a second gateway.
 - **No answer is `unknown`, not `inactive`**, and a configuration that cannot be read is an error, not drift.
 - The app keeps what is on screen current: it reloads when you come back to it, requests every 15 seconds,
-  the board and projects every 30, agents every 60, and chats when something new arrives. Before, most
+  the board and projects every 30, agents every 60, and the chat list every 10. Before, most
   screens loaded only when opened. Needs a new app build.
 - Mac app: lists showed only the first line of each row (a project's owner, card counts and status, and
   the same in other lists, were cut off). Needs a new app build.

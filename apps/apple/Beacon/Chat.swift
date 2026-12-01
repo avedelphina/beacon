@@ -127,12 +127,44 @@ nonisolated struct ContinueTitle: Encodable, Sendable { let title: String }
 nonisolated struct SessionsTarget: Hashable, Identifiable, Sendable { let agent: String; var id: String { agent } }
 nonisolated struct SessionTarget: Hashable, Sendable { let agent: String; let session: ChatSession }
 
-/// Face ID, then Beacon opens chat for this device.
+/// Opens chat for this device, without asking: the quiet key says it is this device, and its lock screen
+/// guards the rest. The first time, Face ID lets Beacon take that key.
 func unlockChat(_ client: Client) async throws {
+    if let quiet = DeviceKey.load(quiet: true) {
+        do {
+            let _: Empty = try await client.send("POST", "/api/chat/unlock", body: nil, signedBy: quiet)
+            return
+        } catch APIError.refused(409, _) {}  // Beacon does not have it: name a new one
+    }
     guard let key = DeviceKey.load() else {
         throw APIError.unreadable("This device has no signing key any more. Log out and log in again.")
     }
-    let _: Empty = try await client.send("POST", "/api/chat/unlock", body: nil, signedBy: key, reason: "Open chat with your agents")
+    let quiet = try DeviceKey.create(quiet: true)
+    do {
+        let _: Empty = try await client.send("PUT", "/api/app/devices/self/presence-key",
+                                             json: ["public_key": quiet.publicKeyX963.base64EncodedString()],
+                                             signedBy: key, reason: "From now on, open chat without asking")
+    } catch APIError.refused(404, _) {  // an older Beacon: Face ID each time, as before
+        DeviceKey.forgetQuiet()
+        let _: Empty = try await client.send("POST", "/api/chat/unlock", body: nil, signedBy: key, reason: "Open chat with your agents")
+        return
+    } catch {
+        DeviceKey.forgetQuiet()  // kept only once Beacon has it
+        throw error
+    }
+    let _: Empty = try await client.send("POST", "/api/chat/unlock", body: nil, signedBy: quiet)
+}
+
+/// Runs a chat call; where Beacon says chat is closed, opens it and runs the call once more. `asking`:
+/// whether this may put Face ID on screen (the first time only); a silent opening is always tried.
+func inChat<T>(_ client: Client, asking: Bool, _ call: () async throws -> T) async throws -> T {
+    do {
+        return try await call()
+    } catch let closed as APIError {
+        guard case .refused(423, _) = closed, asking || DeviceKey.load(quiet: true) != nil else { throw closed }
+        do { try await unlockChat(client) } catch { throw closed }
+        return try await call()
+    }
 }
 
 struct ChatsView: View {
@@ -153,12 +185,9 @@ struct ChatsView: View {
 
     var body: some View {
         layout
-            .task { await load(); if locked { await unlock() } }
+            .task { await load() }
             .onChange(of: path.isEmpty) { if path.isEmpty { Task { await load() } } }
-            // No timer here: every look at chats keeps their Face ID unlock alive, so an app left alone
-            // would never lock. Coming back to the app, or a new message, is what reloads.
-            .keepsFresh { await load() }
-            .onChange(of: session.waiting.chats) { if KeepsFresh.inFront && !locked { Task { await load() } } }
+            .keepsFresh(every: 10) { await load() }
             .onChange(of: session.refreshes) { Task { await load() } }
             // A tapped notification: that conversation. Taken only after the load: a Mac replaces the
             // view it has just made, and the one that stays must still find it.
@@ -333,7 +362,7 @@ struct ChatsView: View {
         do {
             agents = try await client.get("/api/chat/agents")
             session.chatAgents = agents.map(\.id)
-            threads = try await client.get("/api/chat/threads")
+            threads = try await inChat(client, asking: !locked) { try await client.get("/api/chat/threads") }
             locked = false
             problem = nil
             await session.refreshBadge()
@@ -628,7 +657,9 @@ struct ChatThreadView: View {
         while !Task.isCancelled {
             do {
                 let path = "/api/chat/threads/\(thread)" + (revision.map { "?since=\($0)" } ?? "")
-                let answer: ChatAnswer = try await client.send("GET", path, body: nil, timeout: Chat.pollTimeout)
+                let answer: ChatAnswer = try await inChat(client, asking: true) {
+                    try await client.send("GET", path, body: nil, timeout: Chat.pollTimeout)
+                }
                 messages = revision == nil ? answer.messages : Chat.merge(messages, answer.messages)
                 revision = answer.rev
                 problem = nil
@@ -678,19 +709,21 @@ struct ChatThreadView: View {
         Task {
             defer { sending = false }
             do {
-                if let file {
-                    let into: ChatThread = try await client.send(
-                        "POST", ChatFiles.uploadPath(agent: target.agent, thread: threadID ?? target.thread, name: file.name, text: words),
-                        body: file.data, contentType: "application/octet-stream", timeout: 120)
-                    threadID = into.id
-                    attachment = nil
-                } else if let thread = threadID ?? target.thread {
-                    let _: ChatMessage = try await client.send("POST", "/api/chat/threads/\(thread)/messages",
-                                                              json: ChatSend(text: words, replyTo: reply))
-                } else {
-                    let started: ChatThread = try await client.send("POST", "/api/chat/threads",
-                                                                    json: ChatSend(agent: target.agent, text: words))
-                    threadID = started.id
+                try await inChat(client, asking: true) {
+                    if let file {
+                        let into: ChatThread = try await client.send(
+                            "POST", ChatFiles.uploadPath(agent: target.agent, thread: threadID ?? target.thread, name: file.name, text: words),
+                            body: file.data, contentType: "application/octet-stream", timeout: 120)
+                        threadID = into.id
+                        attachment = nil
+                    } else if let thread = threadID ?? target.thread {
+                        let _: ChatMessage = try await client.send("POST", "/api/chat/threads/\(thread)/messages",
+                                                                  json: ChatSend(text: words, replyTo: reply))
+                    } else {
+                        let started: ChatThread = try await client.send("POST", "/api/chat/threads",
+                                                                        json: ChatSend(agent: target.agent, text: words))
+                        threadID = started.id
+                    }
                 }
                 if words == text.trimmingCharacters(in: .whitespacesAndNewlines) { text = "" }
                 replying = nil
