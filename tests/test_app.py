@@ -208,10 +208,20 @@ def test_apply_fix_without_confirm_does_not_touch_ssh(client, host_and_agent, fa
 
 
 def test_apply_fix_with_confirm_runs(client, host_and_agent, fake_ssh):
-    fake_ssh.result = SSHResult(ok=True, stdout="started", stderr="", returncode=0)
+    # What Reconcile finds now: installed but stopped, so it offers "start".
+    fake_ssh.result = SSHResult(ok=True, stderr="", returncode=0, stdout=(
+        "HERMES_PRESENT=yes\nPROFILE_DIR=yes\nLoadState=loaded\nActiveState=inactive\nSubState=dead\nLINGER=yes"))
     r = client.post("/api/agents/a1/reconcile", json={"fix": "start", "confirm": True})
     assert r.status_code == 200
     assert r.json()["ok"] is True
+
+
+def test_apply_fix_refuses_what_reconcile_does_not_offer(client, host_and_agent, fake_ssh):
+    fake_ssh.result = SSHResult(ok=False, stdout="", stderr="Failed to connect to bus", returncode=1)
+    r = client.post("/api/agents/a1/reconcile", json={"fix": "install-and-start", "confirm": True})
+    assert r.status_code == 400
+    assert "Nothing was changed" in r.json()["detail"]
+    assert not any("gateway install" in call for call in fake_ssh.calls)
 
 
 def test_push_config_without_confirm_does_not_touch_ssh(client, fake_ssh):

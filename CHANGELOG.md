@@ -12,9 +12,27 @@
 - Card and request numbers in project text open them, on the web page and in the app.
 - **"Discuss" on a project** in the app: a conversation with its owner agent, if it is one you chat
   with. Needs a new app build; no server change.
+- **Status says what runs the agent** (`runtime`): systemd, launchd, Docker, or another agent's gateway.
+  Macs are read from launchd. For agents in Docker, status comes from Docker, and logs, configuration and
+  plugins are read inside the container, never from the host's own Hermes (README, "Where an agent runs").
+
+### Changed
+
+- **Actions that Beacon does not support where an agent runs are refused before they change anything.** In
+  Docker only Restart agent is supported. A profile behind another agent's gateway (`reach.via`) has none.
+  Without systemd, Deploy, config push, Restart agent and removing a user are refused.
+- **A Reconcile fix runs only if Reconcile offers it at that moment.**
+- **Commands for an agent with its own `os_user` run through `sudo -n -u <user> -H bash -lc`**, not `sudo -i`.
+  If a sudoers rule allows only the old form, change it.
 
 ### Fixed
 
+- **Agents with their own `os_user` are read correctly.** `sudo -i` dropped the line breaks of longer scripts,
+  so Reconcile and the configuration check did not run as written and could report a missing agent or
+  drift. Config push, Update and Decommission used the same path.
+- **Reconcile no longer offers to install and start a gateway that may already run**: on a Mac, for a profile
+  behind another agent's gateway, or when systemd does not answer. That could start a second gateway.
+- **No answer is `unknown`, not `inactive`**, and a configuration that cannot be read is an error, not drift.
 - Mac app: lists showed only the first line of each row (a project's owner, card counts and status, and
   the same in other lists, were cut off). Needs a new app build.
 
