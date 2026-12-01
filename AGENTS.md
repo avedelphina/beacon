@@ -46,6 +46,8 @@ backend/
   members.py      what a member (anyone named as an agent's owner) may reach: one default-deny
                   route list, ownership checks, and the trimmed views they get
   store.py        the fleet in the operational store: records + change history
+  db.py           back up and restore state/beacon.db (`python -m backend.db`); bump
+                  opstore.SCHEMA_VERSION with every table or column change
   fleet.py        YAML import/export, first-start import, `python -m backend.fleet`
   cron_store.py   cron job records
   scheduler.py    CLI cron dispatcher — no background scheduler in the app

@@ -18,6 +18,16 @@ from pathlib import Path
 
 STATE_DIR = Path(os.environ.get("BEACON_STATE_DIR", Path(__file__).resolve().parent.parent / "state"))
 
+# Written into the database (PRAGMA user_version). Raise it with every change to the
+# tables or columns (tests/test_db.py holds you to it): a Beacon refuses a database
+# with a higher number than its own, instead of writing into one it does not know.
+SCHEMA_VERSION = 1
+
+
+class SchemaTooNew(RuntimeError):
+    pass
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mailbox (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -509,9 +519,16 @@ def connect() -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(STATE_DIR / "beacon.db", timeout=30)
     conn.row_factory = sqlite3.Row
     try:
+        # Before anything is written: a newer database is left exactly as it is.
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA_VERSION:
+            raise SchemaTooNew(f"{STATE_DIR / 'beacon.db'} has schema version {version}, and this Beacon supports "
+                               f"{SCHEMA_VERSION}: run the newer Beacon, or restore a backup (python -m backend.db)")
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA)
         _migrate(conn)
+        if version != SCHEMA_VERSION:
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         with conn:
             yield conn
     finally:
