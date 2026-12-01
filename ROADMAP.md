@@ -69,7 +69,7 @@ what comes next, 1.0 included. Agreed 2026-12-01.
 
 ### Observation
 
-**0.58 — correct readings**
+**0.58 — correct readings** (released as 0.58.0 and 0.58.1)
 
 - Status, logs, Reconcile, config and plugins are read from where the agent runs: a systemd user
   service, launchd on a Mac, or a Docker container.
@@ -81,8 +81,11 @@ what comes next, 1.0 included. Agreed 2026-12-01.
 - The quiet-agent check also runs on the scheduler tick, so it works when no agent syncs. An outside
   monitor can watch the tick. A Beacon outage must not make every agent look quiet.
 - The scheduler's own runs are in the audit log.
-- If Hermes refuses the restart after a chat plugin update, the agent keeps its Beacon chat and A2A
-  until a restart succeeds.
+- Not done in Beacon: keeping chat and A2A up when Hermes refuses the restart after a chat plugin
+  update. The refused restart turned out not to be the cause. A Hermes bug stops platforms that are
+  set only in `.env` when `config.yaml` or `.env` changes
+  ([hermes-agent#162458](https://github.com/NousResearch/hermes-agent/issues/162458)). A gateway
+  restart brings them back.
 
 **0.59 — fleet inventory**
 
