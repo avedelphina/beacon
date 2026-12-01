@@ -108,10 +108,10 @@
       <label><input type="checkbox" id="fleet-attention-only"> Needs attention only</label>
       <span class="hint" id="fleet-summary"></span>
     </div>
-    <p class="hint">What each host's sync last reported, as it reported it. No SSH.</p>
+    <p class="hint">What each host's sync last reported, as it reported it, and where that differs from the record. No SSH.</p>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Agent</th><th>Needs attention</th><th>Gateway</th><th>Hermes</th><th>Plugins</th><th>Disk free</th><th>Memory free</th><th>Reported</th><th></th></tr></thead>
+        <thead><tr><th>Agent</th><th>Needs attention</th><th>Gateway</th><th>Hermes</th><th>Record</th><th>Plugins</th><th>Disk free</th><th>Memory free</th><th>Reported</th><th></th></tr></thead>
         <tbody id="fleet-body"></tbody>
       </table>
     </div>
@@ -122,7 +122,7 @@
     <div class="view-head">
       <h1>Templates</h1>
     </div>
-    <p class="hint" style="margin:-0.6rem 0 1rem">Shared config fragments (<code>config</code> + <code>env_keys</code>) merged under an agent's <code>desired</code> — model stacks, fallbacks, auxiliary-task models declared once. Create and edit them as files under <code>fleet/templates/*.yaml</code>; apply them to agents here.</p>
+    <p class="hint" style="margin:-0.6rem 0 1rem">Shared config fragments (<code>config</code>, <code>env_keys</code>, <code>hermes</code>) merged under an agent's <code>desired</code> — model stacks, fallbacks, auxiliary-task models declared once. Create and edit them as files under <code>fleet/templates/*.yaml</code>; apply them to agents here.</p>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Name</th><th>Used by</th><th></th></tr></thead>
@@ -538,6 +538,8 @@
 <div class="modal-backdrop" id="fleet-detail-modal">
   <div class="modal">
     <h2 id="fleet-detail-title">Agent</h2>
+    <div class="inspect-status">Compared with the record</div>
+    <pre id="fleet-detail-drift" class="inspect-logs"></pre>
     <div class="inspect-status">Plugins as last reported</div>
     <pre id="fleet-detail-plugins" class="inspect-logs">loading…</pre>
     <div class="inspect-status">Changes, newest first</div>

@@ -2,8 +2,8 @@
 agents at once, so "every EU relay runs this model stack" is declared in one
 place instead of copied into every agent file.
 
-A template carries only `config` and `env_keys` (the same shape as those two
-keys inside an agent's `desired`). Host-shaping fields — install_mode,
+A template carries only `config`, `env_keys` and `hermes` (the same shape as
+those keys inside an agent's `desired`). Host-shaping fields — install_mode,
 os_user, service, log_path — stay per-agent on purpose: a shared
 install_mode is a good way to break several installs at once.
 
@@ -17,10 +17,10 @@ permanently.
 import json
 
 from . import store
-from .schemas import ID_RE as NAME_RE, Agent
+from .schemas import ID_RE as NAME_RE, Agent, check_hermes_commit
 from .store import NotFound
 
-ALLOWED_KEYS = {"config", "env_keys"}
+ALLOWED_KEYS = {"config", "env_keys", "hermes"}
 
 
 def check_name(name: str) -> None:
@@ -40,6 +40,7 @@ def validate(name: str, data: object) -> dict:
         raise ValueError(
             f"template {name!r} has unsupported keys {sorted(extra)} — only {sorted(ALLOWED_KEYS)} are allowed"
         )
+    check_hermes_commit(data)
     return data
 
 

@@ -26,6 +26,14 @@ def _reject_ssh_option_injection(value: str, field: str) -> str:
     return value
 
 
+# `desired.hermes`: the Hermes commit an agent should run, in an agent record or a
+# template. Compared with what the host reports (backend/inventory.py).
+def check_hermes_commit(desired: dict) -> None:
+    commit = desired.get("hermes")
+    if commit is not None and not (isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{7,40}", commit)):
+        raise ValueError(f"hermes {commit!r} must be a commit, 7 to 40 hex characters, as a quoted string")
+
+
 class SecretError(Exception):
     """A secret could not be moved. The message never carries the value."""
 
@@ -251,6 +259,12 @@ class Agent(BaseModel):
     reach: AgentReach | None = None
     # Present for an operator's own AI client instead of a reach block (see AgentClient).
     client: AgentClient | None = None
+
+    @field_validator("desired")
+    @classmethod
+    def _wanted_commit(cls, v: dict) -> dict:
+        check_hermes_commit(v)
+        return v
 
     @model_validator(mode="after")
     def _client_has_no_reach(self):

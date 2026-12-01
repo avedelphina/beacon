@@ -71,7 +71,7 @@ MAX_LOG_BYTES = 1_000_000
 MAX_SYNC_BYTES = 1_000_000
 UPDATE_RETRY_SECONDS = 3600
 # Announces that this sync delivers held messages itself (pull delivery).
-SYNC_VERSION = "5"
+SYNC_VERSION = "6"
 # How long to wait for the agent's answer before leaving it to the agent's
 # push to Beacon (backend/mailbox.py), so one long task never holds the sync.
 LOCAL_REPLY_TIMEOUT = 60
@@ -788,6 +788,67 @@ def slow_facts(cfg: dict, state: Path, home: Path) -> dict:
     return facts
 
 
+def read_section(cfg: dict, key: str) -> tuple:
+    """("found", value) as Hermes itself resolves it, ("missing", None), or ("unknown", None).
+    `--raw` keeps secrets unmasked so they compare; the value is never logged or sent."""
+    if not UNIT_RE.fullmatch(key) or "." in key:  # never an option, never a deeper path
+        return "unknown", None
+    try:
+        done = subprocess.run(cfg["hermes"] + ["config", "get", "--json", "--raw", key],
+                              capture_output=True, text=True, timeout=60)
+        if done.returncode == 0:
+            return "found", json.loads(done.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "unknown", None
+    return ("missing" if "Config key not set" in done.stdout + done.stderr else "unknown"), None
+
+
+def compare(name: str, want, state: str, live, out: dict) -> None:
+    """One verdict per declared leaf, named the way Beacon names it."""
+    if isinstance(want, dict) and want:
+        for key, child in want.items():
+            if state != "found":
+                compare(f"{name}.{key}", child, state, None, out)
+            elif isinstance(live, dict) and key in live:
+                compare(f"{name}.{key}", child, "found", live[key], out)
+            else:
+                compare(f"{name}.{key}", child, "missing", None, out)
+    elif want is not None:  # None: no opinion
+        if state == "found" and "${" in json.dumps(want):
+            out[name] = "unknown"  # Hermes expands it: what is read is not what was written
+        else:
+            out[name] = ("match" if live == want else "differs") if state == "found" else state
+
+
+def setting_facts(cfg: dict, state: Path, home: Path, wanted: dict | None) -> dict:
+    """The declared settings against this host's own. Asked again after an hour, or at
+    once when the list, the config or .env changed: each section starts Hermes."""
+    if not wanted:
+        return {}
+    cache = state / "settings.json"
+    stamp = [str(wanted.get("digest")), stamp_of(home / "config.yaml"), stamp_of(home / ".env")]
+    try:
+        kept = json.loads(cache.read_text())
+        if kept["stamp"] == stamp and time.time() - kept["at"] < SLOW_FACTS_SECONDS:
+            return kept["facts"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    verdicts = {}
+    for section, want in (wanted.get("config") or {}).items():
+        if want is not None:
+            compare(section, want, *read_section(cfg, section), verdicts)
+    try:
+        lines = (home / ".env").read_text().splitlines() if (home / ".env").exists() else []
+        names = {found.group(1) for found in map(ENV_LINE_RE.match, lines) if found}
+        verdicts.update({f"env:{key}": "match" if key in names else "missing" for key in wanted.get("env_keys") or []})
+    except (OSError, ValueError):
+        verdicts.update({f"env:{key}": "unknown" for key in wanted.get("env_keys") or []})
+    facts = {"settings": dict(list(verdicts.items())[:500]), "compared": str(wanted.get("digest"))[:64]}
+    if "unknown" not in verdicts.values():  # a failed check is tried again next run
+        cache.write_text(json.dumps({"stamp": stamp, "at": time.time(), "facts": facts}))
+    return facts
+
+
 def report_inventory(cfg: dict, state: Path, pull_token: str, offer: dict | None) -> None:
     """Send what this host runs. Never stops the sync: Beacon shows the age of the last report."""
     url = str((offer or {}).get("url") or "")
@@ -795,7 +856,8 @@ def report_inventory(cfg: dict, state: Path, pull_token: str, offer: dict | None
         return  # not asked, or not on Beacon's own address
     home = Path(cfg["env_file"]).parent
     try:
-        report = {**slow_facts(cfg, state, home), **service_facts(cfg, offer), **host_facts(home)}
+        report = {**slow_facts(cfg, state, home), **service_facts(cfg, offer), **host_facts(home),
+                  **setting_facts(cfg, state, home, offer.get("desired"))}
         request = urllib.request.Request(url, data=json.dumps(report).encode(), method="POST",
                                          headers={"Authorization": f"Bearer {pull_token}",
                                                   "Content-Type": "application/json"})

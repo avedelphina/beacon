@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Drift in the Fleet tab.** `desired.hermes`, in an agent record or a template, says which Hermes
+  commit an agent should run. Each host also compares its settings and `.env` key names with the record
+  and sends only their names and whether each matches, never live values. Differences show as "needs
+  attention"; nothing is reverted. The desired settings now go to the agent's own host with its pull.
+  Needs the new host sync.
+
 ## [0.59.0] — 2026-12-01
 
 The fleet can be seen without SSH: each host reports what it runs, shown in a new Fleet tab.

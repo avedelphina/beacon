@@ -201,6 +201,7 @@ desired:
   log_path: null               # override the log file path (rarely needed)
   config: {}                   # config.yaml keys Beacon manages — see Config below
   env_keys: []                 # expected .env key NAMES — values never leave the host
+  hermes: null                 # the Hermes commit to run, quoted — see Drift
 
 reach:                       # omit entirely if this agent is inventory-only
   transport: a2a             # A2A v1.0 JSON-RPC, the only transport so far
@@ -1581,7 +1582,7 @@ covers the `delegation` section — how an agent orchestrates subagents
 `subagent_auto_approve`, plus optional per-subagent model pinning and a
 separate `delegation.fallback_providers` chain).
 
-A template carries only `config` and `env_keys` (the same shape as those two
+A template carries only `config`, `env_keys` and `hermes` (the same shape as those two
 keys inside an agent's `desired`). Host-shaping fields — `install_mode`,
 `os_user`, `service`, `log_path` — stay per-agent on purpose: a shared
 `install_mode` is a good way to break several installs at once.
@@ -1634,7 +1635,7 @@ python3 scripts/dump_hermes_config_schema.py [path/to/hermes-agent]
 | **Reconcile** | Diagnoses drift patterns found in the wild — an orphaned unit (profile dir deleted, unit left behind), a unit stuck `failed`, installed-but-not-started, linger disabled. Dry run by default; each finding names a `fix` to apply individually. Beacon checks again before it applies a fix, and refuses one that Reconcile does not offer at that moment. | `GET` (dry run) / `POST` (apply one fix) `/api/agents/{id}/reconcile` |
 | **Config** | Compares `desired.config`/`desired.env_keys` against the live `config.yaml` and `.env` **key names only** (secret values never leave the host). Push validates every declared path against the known Hermes config schema first — an unknown subkey of a known section is refused (the CLI would write it silently), unknown top-level keys push with a warning — then runs `hermes config set` per declared key and restarts the gateway if it's active. Both sides see the template-merged `desired`. | `GET`/`POST /api/agents/{id}/config-diff` |
 | **Availability** | Whether the agent answers over A2A, not over SSH: Beacon GETs the agent's `/health` (no token), and also records when the agent's host last pulled its mesh config. `online` = answered; `sync-only` = Beacon cannot reach it but its host synced in the last 15 minutes; `away` = not answering, but still within its `quiet_after` (a sleeping laptop); `offline` = neither; `no-a2a` = no `reach` block. When the agent does not answer and its sync still owes it a gateway restart (the gateway reads its listen address only at start), the detail says so, so a freshly enrolled agent that listens on the wrong address is not a mystery. SSH status (the systemd unit) is separate and shown in Inspect. | `GET /api/availability` |
-| **Templates** | A config fragment (`config` + `env_keys` only) merged under many agents' `desired` at once — model stacks, fallbacks, and auxiliary-task models declared once. Apply adds a template name to a batch of agent records; save and delete are CL2. | `GET /api/templates`, `GET`/`PUT`/`DELETE /api/templates/{name}`, `POST /api/templates/{name}/apply` |
+| **Templates** | A config fragment (`config`, `env_keys` and `hermes` only) merged under many agents' `desired` at once — model stacks, fallbacks, and auxiliary-task models declared once. Apply adds a template name to a batch of agent records; save and delete are CL2. | `GET /api/templates`, `GET`/`PUT`/`DELETE /api/templates/{name}`, `POST /api/templates/{name}/apply` |
 | **Plugins** | Lists installed plugins with version, enabled/disabled state, and source. Updating one (git pull) can trip Hermes's own security scan and auto-disable it — that's surfaced as a `disabled_by_scan` flag rather than left buried in scan-report text, since an auto-disabled plugin can mean a messaging platform silently goes offline. | `GET /api/agents/{id}/plugins`, `POST /api/agents/{id}/plugins/{name}/update` |
 | **Restart** | Plain `gateway restart` — the everyday operate action, works regardless of current state. Distinct from Reconcile's problem-triggered fixes. | `POST /api/agents/{id}/restart` |
 | **Restart agent** | Hard restart of the whole agent. With `desired.container` set, `docker restart -t 120 <container>` (falls back to `sudo -n`); otherwise `systemctl --user restart` on the gateway unit, with no graceful drain. Use when Restart gateway can't recover it (s6 half-down, wedged gateway). | `POST /api/agents/{id}/restart-agent` |
@@ -1687,6 +1688,25 @@ Each host's sync reports what its agent runs, so the fleet can be seen without S
   agent). A check that fails once is not a change.
 - A host sends reports once it runs this sync: with `update_sync` in the policy by itself, otherwise
   after you install the sync again.
+
+#### Drift
+
+The Fleet tab shows where a host differs from the record. Nothing is reverted by itself: an owner may
+update or edit by hand, and Beacon shows the difference.
+
+- **Hermes version:** `desired.hermes` is the commit an agent should run (7 to 40 hex characters, as a
+  quoted string). Set it in a template for a group, and on an agent for an exception.
+- **Settings:** the host compares each `desired.config` path with the value Hermes uses there (`hermes
+  config get`, defaults included), and each `desired.env_keys` name with `.env`. It sends the setting's
+  name and `match`, `differs`, `missing` or `unknown`. **No live value leaves the host.** The desired
+  values are sent to that agent's own host with its pull, as a config push does.
+- A report is compared only with the list it was made from: after a record changes, its settings read
+  `unknown` until the next report.
+- `unknown` also when the host could not read a setting, when a desired value refers to a variable
+  (`${…}`), and for the settings of a profile behind another agent's gateway (its version is that
+  gateway's).
+- The SSH **Config** check compares the file as written, so a setting left at Hermes's default reads
+  missing there and matching here.
 
 ## Autonomy clearances
 
