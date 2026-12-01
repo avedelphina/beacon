@@ -153,3 +153,79 @@ def test_sync_report_round_trips_into_beacons_model(sync, tmp_path, monkeypatch)
     report = inventory.Report.model_validate(json.loads(sent["body"]))
     assert report.plugins == [] and report.hermes is None and report.disk_total_mb
     assert not (tmp_path / "inventory.json").exists()  # a failed version check is asked again
+
+
+def _declare(agent_id, **desired):
+    agent = store.get_agent(agent_id)
+    agent.desired = desired
+    store.upsert_agent(agent)
+
+
+def test_drift_compares_the_record_with_what_the_host_found(client):
+    _declare("alpha", hermes="a428f53", config={"model": {"default": "m"}, "skip": None}, env_keys=["KEY"])
+    wanted = mesh.settings_wanted(store.get_agent("alpha"))
+    _post(client, "alpha", GOOD)  # a sync that does not compare yet
+    row = _rows(client)["alpha"]
+    assert row["drift"]["hermes"]["status"] == "match"
+    assert row["drift"]["settings"] == {"model.default": "unknown", "env:KEY": "unknown"} and row["attention"] == []
+
+    _post(client, "alpha", {**GOOD, "commit": "bbbbbbb", "compared": wanted["digest"],
+                            "settings": {"model.default": "differs", "env:KEY": "missing", "extra": "differs"}})
+    row = _rows(client)["alpha"]
+    assert row["drift"]["settings"] == {"model.default": "differs", "env:KEY": "missing"}
+    assert row["attention"] == ["Hermes differs from record", "2 settings differ"]
+
+    _declare("alpha", config={"model": {"default": "other"}})  # compared with the old list: unknown
+    assert _rows(client)["alpha"]["drift"]["settings"] == {"model.default": "unknown"}
+
+
+def test_a_served_profiles_settings_are_not_taken_from_its_doors_report(client):
+    door = _agent("door")
+    door.reach = Agent.model_validate({"id": "x", "type": "hermes", "host": "h1",
+                                       "reach": {"network": "n", "endpoint": "http://127.0.0.1:8"}}).reach
+    store.upsert_agent(door)
+    store.upsert_agent(_agent("served", via="door"))
+    for agent_id in ("door", "served"):
+        _declare(agent_id, hermes="a428f53", env_keys=["KEY"])
+    _post(client, "door", {**GOOD, "settings": {"env:KEY": "match"},
+                           "compared": mesh.settings_wanted(store.get_agent("door"))["digest"]})
+    drift = _rows(client)["served"]["drift"]
+    assert drift["settings"] == {"env:KEY": "unknown"} and drift["hermes"]["status"] == "match"
+
+
+def test_a_missing_template_reads_unreadable_and_a_commit_must_be_one(client):
+    agent = store.get_agent("alpha")
+    agent.templates = ["gone"]
+    store.upsert_agent(agent)
+    assert mesh.settings_wanted(agent) is None
+    assert "record unreadable" in _rows(client)["alpha"]["attention"]
+    for bad in ("v1.0", 1234567):
+        with pytest.raises(ValueError):
+            Agent.model_validate({"id": "a", "type": "hermes", "host": "h1", "desired": {"hermes": bad}})
+
+
+def test_sync_sends_verdicts_and_never_live_values(sync, tmp_path, monkeypatch):
+    live = {"model": {"default": "m", "api_key": "live-secret"}, "agent": {"max_turns": 5}}
+    asked = []
+
+    def run(command, **kwargs):
+        key = command[-1]
+        asked.append(key)
+        if key in live:
+            return sync.subprocess.CompletedProcess(command, 0, json.dumps(live[key]), "")
+        return sync.subprocess.CompletedProcess(command, 1, "", f"Config key not set: {key}")
+
+    monkeypatch.setattr(sync.subprocess, "run", run)
+    (tmp_path / ".env").write_text("export PRESENT=live-secret\n")
+    wanted = {"digest": "d", "env_keys": ["PRESENT", "ABSENT"], "config": {
+        "model": {"default": "m", "api_key": "wanted", "base_url": "${URL}"},
+        "agent": {"max_turns": 9}, "gone": {"x": 1}, "--help": {"x": 1}}}
+    facts = sync.setting_facts({"hermes": ["hermes"]}, tmp_path, tmp_path, wanted)
+    assert facts == {"compared": "d", "settings": {
+        "model.default": "match", "model.api_key": "differs", "model.base_url": "missing",
+        "agent.max_turns": "differs", "gone.x": "missing", "--help.x": "unknown",
+        "env:PRESENT": "match", "env:ABSENT": "missing"}}
+    assert "--help" not in asked and "live-secret" not in json.dumps(facts)
+    assert not (tmp_path / "settings.json").exists()  # something was unknown: asked again
+    live["model"]["base_url"] = "https://expanded.example"
+    assert sync.setting_facts({"hermes": ["hermes"]}, tmp_path, tmp_path, wanted)["settings"]["model.base_url"] == "unknown"

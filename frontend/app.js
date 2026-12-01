@@ -823,6 +823,22 @@ async function renderFleet() {
   renderFleetTable();
 }
 
+// What the record declares against what the host reported. "—": the record declares nothing.
+function recordCheck(drift) {
+  if (drift.error) return "unknown";
+  const verdicts = [drift.hermes?.status, ...Object.values(drift.settings ?? {})].filter(Boolean);
+  if (!verdicts.length) return "—";
+  if (verdicts.some((v) => v === "differs" || v === "missing")) return "differs";
+  return verdicts.includes("unknown") ? "unknown" : "matches";
+}
+
+function driftText(drift) {
+  if (drift.error) return drift.error;
+  const lines = drift.hermes ? [`Hermes commit ${drift.hermes.wanted}: ${drift.hermes.status}`] : [];
+  lines.push(...Object.entries(drift.settings ?? {}).map(([name, status]) => `${name}: ${status}`));
+  return lines.join("\n") || "the record declares nothing to compare";
+}
+
 function renderFleetTable() {
   const flagged = fleetRows.filter((r) => r.attention.length);
   document.getElementById("fleet-summary").textContent = `${flagged.length} of ${fleetRows.length} need attention`;
@@ -832,6 +848,7 @@ function renderFleetTable() {
       <td>${r.attention.map((why) => `<span class="chip chip-warn">${esc(why)}</span>`).join(" ") || '<span class="hint">—</span>'}</td>
       <td>${statusPill(r.state)}<br><span class="hint">${esc(r.runtime ?? "")}</span></td>
       <td>${esc(r.hermes ?? "unknown")}<br><code>${esc(r.commit ?? "")}</code></td>
+      <td>${esc(recordCheck(r.drift))}</td>
       <td>${r.plugins ? r.plugins.length : "unknown"}</td>
       <td>${esc(gib(r.disk_free_mb))}</td>
       <td>${esc(gib(r.mem_free_mb))}</td>
@@ -845,6 +862,7 @@ async function openFleetDetail(id) {
   const plugins = document.getElementById("fleet-detail-plugins");
   const changes = document.getElementById("fleet-detail-changes");
   document.getElementById("fleet-detail-title").textContent = id;
+  document.getElementById("fleet-detail-drift").textContent = driftText(row.drift);
   plugins.textContent = !row.plugins ? "unknown"
     : row.plugins.map((p) => `${p.name} ${p.version} ${p.status} (${p.source})`).join("\n") || "none installed";
   changes.textContent = "loading…";

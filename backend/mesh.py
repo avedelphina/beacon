@@ -31,7 +31,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import opstore, policy, store
+from . import opstore, policy, store, templates
 from .drivers import get_driver
 from .schemas import ID_RE, Agent
 
@@ -276,7 +276,23 @@ def inventory_offer(agent: Agent, beacon_url: str | None) -> dict | None:
     names = getattr(get_driver(agent.type), "service_names", None)
     if not beacon_url or names is None:
         return None
-    return {"url": f"{beacon_url}/mesh/{agent.id}/inventory", **names(agent)}
+    return {"url": f"{beacon_url}/mesh/{agent.id}/inventory", **names(agent), "desired": settings_wanted(agent)}
+
+
+def settings_wanted(agent: Agent) -> dict | None:
+    """The settings the host sync compares with its own, and a digest that says which
+    list a report was compared with. Sent only to the agent's own host, which gets the
+    same values on a config push. None when the record declares none, or cannot be
+    read: a broken template must not stop the pull."""
+    try:
+        desired = templates.resolve(agent)
+        wanted = {"config": desired.get("config") or {}, "env_keys": desired.get("env_keys") or []}
+        if not (wanted["config"] or wanted["env_keys"]):
+            return None
+        digest = hashlib.sha256(json.dumps(wanted, sort_keys=True).encode()).hexdigest()
+        return {**json.loads(json.dumps(wanted)), "digest": digest}
+    except (store.NotFound, ValueError, TypeError):  # TypeError: a YAML date and the like
+        return None
 
 
 def sync_script(agent: Agent) -> bytes | None:

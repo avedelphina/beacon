@@ -5,6 +5,10 @@ reach. Unknown is an answer: a fact the host could not read stays None, an old
 report reads stale, and an agent with no reporter reads as not reporting. A
 report comes from the agent's own host and is shown as reported, nothing more.
 
+Drift is what the record declares against what the report says: the Hermes commit,
+and the verdict per setting that the host worked out itself, so no live value
+arrives here. It is shown, never reverted.
+
 History holds changes between values that were actually read: a check that fails
 once is not a change, and the first report is where history starts.
 """
@@ -15,9 +19,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from . import availability, opstore
+from . import availability, mesh, opstore, templates
 from .drivers import DRIVERS, get_driver
 from .schemas import Agent
+from .store import NotFound
 
 MAX_REPORT_BYTES = 64 * 1024
 STALE_SECONDS = 15 * 60  # three missed syncs
@@ -43,6 +48,10 @@ class Report(BaseModel):
     disk_total_mb: int | None = Field(None, ge=0, le=10**12)
     mem_free_mb: int | None = Field(None, ge=0, le=10**12)
     mem_total_mb: int | None = Field(None, ge=0, le=10**12)
+    # The host's verdict per setting the record declares, and the digest of the list
+    # it was given (backend/mesh.settings_wanted).
+    settings: dict[str, Literal["match", "differs", "missing", "unknown"]] | None = Field(None, max_length=500)
+    compared: str | None = Field(None, max_length=64)
 
 
 def _tracked(agent: Agent, report: Report) -> dict:
@@ -90,6 +99,40 @@ def history(agent_id: str, limit: int = 50) -> list[dict]:
             (agent_id, limit))]
 
 
+def _wanted_names(wanted: dict) -> list[str]:
+    """The names the host sync gives its verdicts (it walks the tree the same way)."""
+    def walk(prefix, value):
+        if isinstance(value, dict) and value:
+            for key, child in value.items():
+                yield from walk(f"{prefix}.{key}" if prefix else str(key), child)
+        elif value is not None:  # None: no opinion, as in a config push
+            yield prefix
+
+    return [*(name for key, value in wanted["config"].items() for name in walk(str(key), value)),
+            *(f"env:{key}" for key in wanted["env_keys"])]
+
+
+def drift(agent: Agent, report: Report, own: bool) -> dict:
+    """`own`: the report is this agent's, not that of the gateway serving it. The
+    install is shared then, so the commit holds; its settings were not compared."""
+    try:
+        commit = templates.resolve(agent).get("hermes")
+    except (NotFound, ValueError):
+        return {"error": "a template of this agent cannot be read", "hermes": None, "settings": None}
+    version = None
+    if commit:
+        found = report.commit
+        status = ("unknown" if not found else
+                  "match" if found.startswith(commit) or commit.startswith(found) else "differs")
+        version = {"wanted": commit, "status": status}
+    wanted = mesh.settings_wanted(agent)
+    settings = None
+    if wanted:
+        verdicts = (report.settings or {}) if own and report.compared == wanted["digest"] else {}
+        settings = {name: verdicts.get(name, "unknown") for name in _wanted_names(wanted)}
+    return {"error": None, "hermes": version, "settings": settings}
+
+
 def _attention(row: dict, seen: dict) -> list[str]:
     """Why a person should look at this agent; empty when nothing says so."""
     if row["freshness"] == "not reporting":
@@ -104,6 +147,14 @@ def _attention(row: dict, seen: dict) -> list[str]:
         reasons.append("restart pending")
     if row["sync"] == "outdated":
         reasons.append("host sync outdated")
+    found = row["drift"]
+    if found["error"]:
+        reasons.append("record unreadable")
+    if found["hermes"] and found["hermes"]["status"] == "differs":
+        reasons.append("Hermes differs from record")
+    off = sum(status in ("differs", "missing") for status in (found["settings"] or {}).values())
+    if off:
+        reasons.append(f"{off} setting{'s' if off > 1 else ''} differ{'' if off > 1 else 's'}")
     return reasons
 
 
@@ -135,6 +186,8 @@ def view(agents: list[Agent], now: float | None = None) -> list[dict]:
         }
         if source != agent.id:
             row["plugins"] = None
+        del row["settings"], row["compared"]  # shown as drift, against what is declared now
+        row["drift"] = drift(agent, report, own=source == agent.id)
         row["attention"] = _attention(row, seen.get(source, {}))
         rows.append(row)
     return rows
