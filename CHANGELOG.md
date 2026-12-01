@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.61.0] — 2026-12-02
+
+An operator's guest conversations are in the app, and the web app can discuss a project with its agent.
+
+### Upgrading
+
+1. **Back up the database** (stop `beacon` and `mcp`, copy `state/` outside the repository).
+2. `git fetch --tags && git checkout v0.61.0 && docker compose up -d --build`
+3. **Update the apps** to see guest conversations. An older app keeps working and never sees them.
+4. **Reload open web pages** to see Discuss on a project.
+
+No database change, no host change (the sync is as in 0.60.0) and no gateway restart. To go back to
+0.60.0, check it out and rebuild.
+
 ### Added
 
 - **Guest conversations in the app** (phase 2 of [docs/guest-help.md](docs/guest-help.md)): an operator's
