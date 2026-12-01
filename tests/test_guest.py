@@ -2,7 +2,7 @@
 unless its owner says so, and the owner sees it."""
 
 from backend import audit, chat, mesh, opstore, store
-from tests.test_app_devices import secured  # noqa: F401  (what the chat fixture builds on)
+from tests.test_app_devices import logged_in, secured  # noqa: F401  (what the chat fixture builds on)
 from tests.test_chat import ANN, MCP, TOM, browser, chatting, messages, post, start  # noqa: F401  (the fixture)
 
 NEW = "1.10.0"
@@ -100,3 +100,16 @@ def test_a_guest_thread_is_never_mixed_with_the_owners(chatting):
     assert chatting.get(f"/api/chat/threads/{thread['id']}", headers=browser(chatting, TOM)).status_code == 409
     # ann owns nothing now: no session of hers is a member's any more.
     assert put_help(chatting, 1).status_code in (401, 404) and pull(chatting)["messages"] == []
+
+
+def test_an_app_sees_guest_conversations_only_when_it_asks(chatting):
+    guest_thread(chatting)
+    device = logged_in(chatting)  # tom, an operator
+    assert chatting.post("/api/chat/unlock", headers=device.headers("POST", "/api/chat/unlock")).status_code == 200
+    get = lambda path: chatting.get(path, headers=device.headers()).json()
+    assert [t for t in get("/api/chat/threads") if t["guest"]] == []        # an older app: only its own
+    assert [a["id"] for a in get("/api/chat/agents")] == ["tombot"]
+    asked = [t for t in get("/api/chat/threads?guests=true") if t["guest"]]
+    assert [t["guest"] for t in asked] == [TOM]
+    agents = {a["id"]: a for a in get("/api/chat/agents?guests=true")}
+    assert agents["annsbot"]["guest"] is True and agents["tombot"]["guest"] is False

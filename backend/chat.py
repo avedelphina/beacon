@@ -891,19 +891,20 @@ def unlock(request: Request) -> dict:
     return _answer(work)
 
 
-def _in_page(request: Request) -> bool:
-    """Guest conversations are in the web page only, until the app can show them."""
-    return getattr(request.state, "app_device", None) is None
+def _guests(request: Request, asked: bool) -> bool:
+    """Guest conversations are for the web page, and for an app that asks (`guests=true`): an older app
+    would show a guest's conversation as the owner's own, and let the owner write in it."""
+    return asked or getattr(request.state, "app_device", None) is None
 
 
 @router.get("/api/chat/agents")
-def chat_agents(request: Request) -> list[dict]:
-    return _answer(lambda: agents(_person(request), guests=_in_page(request)))
+def chat_agents(request: Request, guests: bool = False) -> list[dict]:
+    return _answer(lambda: agents(_person(request), guests=_guests(request, guests)))
 
 
 @router.get("/api/chat/threads")
-def chat_threads(request: Request, agent: str | None = None) -> list[dict]:
-    return _answer(lambda: threads(_person(request), agent, guests=_in_page(request)))
+def chat_threads(request: Request, agent: str | None = None, guests: bool = False) -> list[dict]:
+    return _answer(lambda: threads(_person(request), agent, guests=_guests(request, guests)))
 
 
 @router.post("/api/chat/threads")

@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Guest conversations in the app** (phase 2 of [docs/guest-help.md](docs/guest-help.md)): an operator's
+  conversations with someone else's agent, and the owner's view of them, with the switch **Let the
+  operator help** (1, 4 or 24 hours; Face ID or Touch ID to switch it on, none to stop it). The owner reads
+  a guest conversation and has no field to write in. `GET /api/chat/agents` and `/api/chat/threads` take
+  `guests=true` for this; without it an app sees only its own, as before. Needs the app of this release.
 - **Discuss with an agent from a project in the web app**, as in the app: the owner's agent you chat with
   opens a new conversation with the project in the message box.
 

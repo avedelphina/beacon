@@ -7,6 +7,8 @@ import SwiftUI
 nonisolated struct ChatAgent: Decodable, Identifiable, Sendable, Hashable {
     let id: String
     let connectedAt: Double?   // when its plugin last asked Beacon; nil: never
+    var guest: Bool? = nil     // someone else's agent an operator talks with as a guest (an older Beacon: nil)
+    var helpUntil: Double? = nil
 
     /// The plugin asks every half minute or so.
     func isConnected(now: Double = Date().timeIntervalSince1970) -> Bool {
@@ -23,7 +25,12 @@ nonisolated struct ChatThread: Decodable, Identifiable, Sendable, Hashable {
     let unread: Int
     let last: String
     let pinned: Bool?          // an older Beacon: nil
+    var guest: String? = nil   // a guest conversation: the operator's email (an older Beacon: nil)
+    var helpUntil: Double? = nil  // while its owner lets the operator help: when that ends
 }
+
+nonisolated struct HelpHours: Encodable, Sendable { let hours: Int }
+nonisolated struct HelpGranted: Decodable, Sendable { let helpUntil: Double? }
 
 nonisolated struct ThreadChange: Encodable, Sendable {
     var title: String?
@@ -310,12 +317,13 @@ struct ChatsView: View {
                 ToolbarItem {
                     Menu("New conversation", systemImage: "square.and.pencil") {
                         ForEach(agents) { agent in
-                            Button(Profiles.nameAndID(agent.id, session.profiles) + (agent.isConnected() ? "" : " — away")) {
+                            Button(Profiles.nameAndID(agent.id, session.profiles) + (agent.guest == true ? " — as a guest" : "")
+                                   + (agent.isConnected() ? "" : " — away")) {
                                 show(ChatTarget(agent: agent.id, thread: nil))
                             }
                         }
                         Menu("Continue another conversation") {
-                            ForEach(agents) { agent in
+                            ForEach(agents.filter { $0.guest != true }) { agent in
                                 // Only a connected agent can say what else it has talked about.
                                 Button(Profiles.nameAndID(agent.id, session.profiles)) {
                                     #if os(macOS)
@@ -360,9 +368,10 @@ struct ChatsView: View {
     private func load() async {
         guard let client = session.client else { return }
         do {
-            agents = try await client.get("/api/chat/agents")
-            session.chatAgents = agents.map(\.id)
-            threads = try await inChat(client, asking: !locked) { try await client.get("/api/chat/threads") }
+            // Guest conversations too (docs/guest-help.md); an older Beacon ignores the question.
+            agents = try await client.get("/api/chat/agents?guests=true")
+            session.chatAgents = agents.filter { $0.guest != true }.map(\.id)  // what an @name and Discuss may use
+            threads = try await inChat(client, asking: !locked) { try await client.get("/api/chat/threads?guests=true") }
             locked = false
             problem = nil
             await session.refreshBadge()
@@ -423,6 +432,10 @@ struct ThreadRow: View {
                 if thread.pinned == true {
                     Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Pinned")
                 }
+                if let guest = thread.guest {
+                    Text(verbatim: GuestBar.label(guest, me: session.email)).font(.caption2).foregroundStyle(.secondary)
+                        .padding(.horizontal, 6).background(.quaternary, in: Capsule())
+                }
                 Spacer()
                 Text(Date(timeIntervalSince1970: thread.updatedAt), format: .relative(presentation: .named))
                     .font(.caption).foregroundStyle(.secondary)
@@ -461,7 +474,14 @@ struct ChatThreadView: View {
     @State private var locked = false
     @State private var problem: String?
     @State private var questions: [HermesQuestion] = []
+    @State private var guest: ChatThread?   // this conversation, when it is a guest's
     @FocusState private var typing: Bool
+
+    /// The owner reads a guest's conversation and does not write in it (docs/guest-help.md).
+    private var readsOnly: Bool {
+        guard let who = guest?.guest else { return false }
+        return who.lowercased() != session.email?.lowercased()
+    }
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -506,7 +526,7 @@ struct ChatThreadView: View {
                 if let found { take(found) } else { problem = "That could not be read." }
             }
         }
-        .safeAreaInset(edge: .bottom) { composer }
+        .safeAreaInset(edge: .bottom) { if !readsOnly { composer } }
         #if os(macOS)
         .modifier(PasteMonitor(active: typing && !sending, paste: Pasted.fromClipboard, picked: take))
         #endif
@@ -535,7 +555,12 @@ struct ChatThreadView: View {
                 session.chatDraft = nil
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { WaitingRequests(agent: target.agent) }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                if let guest { GuestBar(thread: guest, agent: target.agent) { self.guest?.helpUntil = $0 } }
+                WaitingRequests(agent: target.agent)
+            }
+        }
         .macHeader {
             PaneHeader(agent: target.agent, title: Profiles.name(target.agent, session.profiles),
                        subtitle: session.profiles[target.agent]?.name != nil ? target.agent : nil) {
@@ -661,6 +686,7 @@ struct ChatThreadView: View {
                     try await client.send("GET", path, body: nil, timeout: Chat.pollTimeout)
                 }
                 messages = revision == nil ? answer.messages : Chat.merge(messages, answer.messages)
+                guest = answer.thread.guest == nil ? nil : answer.thread
                 revision = answer.rev
                 problem = nil
             } catch APIError.loggedOut {
@@ -1015,5 +1041,78 @@ extension View {
         #else
         overlay { if hidden { Rectangle().fill(.background).ignoresSafeArea() } }
         #endif
+    }
+}
+
+/// A guest conversation (docs/guest-help.md): an operator talks with someone else's agent, which uses no
+/// tool for them unless its owner lets them help. The owner reads it and decides: 1, 4 or 24 hours, or
+/// stop. Letting someone drive the agent with its tools takes Face ID; stopping takes none.
+struct GuestBar: View {
+    @Environment(Session.self) private var session
+    let thread: ChatThread
+    let agent: String
+    let changed: (Double?) -> Void
+    @State private var working = false
+    @State private var problem: String?
+
+    static func name(_ email: String) -> String { email.split(separator: "@").first.map(String.init) ?? email }
+
+    /// The chip in the list: what it is to the person looking.
+    static func label(_ guest: String, me: String?) -> String {
+        guest.lowercased() == me?.lowercased() ? "guest" : "\(name(guest)) as guest"
+    }
+
+    private var mine: Bool { thread.guest?.lowercased() == session.email?.lowercased() }
+    private var until: Date? {
+        thread.helpUntil.map { Date(timeIntervalSince1970: $0) }.flatMap { $0 > Date() ? $0 : nil }
+    }
+    private func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if mine {
+                Text(verbatim: until.map { "You are a guest, and the owner lets you help until \(time($0)): the agent uses its tools for you." }
+                     ?? "You are a guest: the agent uses no tools for you. Its owner can let you help. They can read this.")
+            } else {
+                Text(verbatim: "\(thread.guest.map(Self.name) ?? "An operator")'s conversation with your agent. "
+                     + (until.map { "You let them help until \(time($0))." } ?? "The agent uses no tools for them. Let them help:"))
+                HStack {
+                    if until != nil {
+                        Button("Stop helping") { help(0) }
+                    } else {
+                        ForEach([1, 4, 24], id: \.self) { hours in Button("\(hours) h") { help(hours) } }
+                    }
+                }
+                .buttonStyle(.bordered).disabled(working)
+            }
+            if let problem { Text(verbatim: problem).foregroundStyle(.red) }
+        }
+        .font(.footnote)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.bar)
+    }
+
+    private func help(_ hours: Int) {
+        guard let client = session.client else { return }
+        let key = hours > 0 ? DeviceKey.load() : nil
+        if hours > 0 && key == nil {
+            problem = "This device has no signing key any more. Log out and log in again."
+            return
+        }
+        working = true
+        problem = nil
+        Task {
+            defer { working = false }
+            do {
+                let answer: HelpGranted = try await inChat(client, asking: true) {
+                    try await client.send("PUT", "/api/chat/agents/\(agent)/help", json: HelpHours(hours: hours), signedBy: key,
+                                          reason: "Let the operator help with your agent for \(hours) h")
+                }
+                changed(answer.helpUntil)
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
     }
 }
