@@ -275,7 +275,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # /intake/* is signed per request with BEACON_INTAKE_SECRET (backend/intake.py): a forge has no session.
         if request.url.path.startswith(("/auth/", "/mesh/", "/a2a/", "/board/", "/enroll/", "/intake/")):
             return await call_next(request)
-        if request.url.path in PWA_FILES:
+        # /healthz/tick says only whether the scheduler tick runs, for an outside monitor.
+        if request.url.path in PWA_FILES or request.url.path == "/healthz/tick":
             return await call_next(request)
         if is_mcp_authorization(request.headers.get("authorization")):
             # Keep the service credential distinct from a browser-session

@@ -7,7 +7,9 @@ long-lived scheduler process. Instead, an external minute-level trigger
 dispatches the ones that are due. The same tick also does what Beacon owes by
 the clock (`housekeeping`): it expires workflow requests that ran out of time and
 reminds and escalates stale board cards, so neither waits for an agent to pull.
-Run it where Beacon's own environment is (mail settings, the state directory).
+It also tells about agents that went quiet, and records that it ran, which an
+outside monitor reads at /healthz/tick. Job runs that change something are in the
+audit log. Run it where Beacon's own environment is (mail settings, the state directory).
 
 This keeps scheduling separate from the web server, avoids adding a
 background-thread/asyncio complexity to FastAPI, and keeps the same
@@ -22,7 +24,8 @@ import zoneinfo
 
 import yaml
 
-from . import cron_store
+from . import audit, availability, cron_store, store
+from .clearances import clearance_for, requires_confirm
 from .drivers import for_agent
 from .schemas import CRON_ACTIONS, CronJob
 
@@ -106,7 +109,8 @@ def _run_action_bounded(agent_id: str, action: str, timeout: int | None) -> dict
     try:
         return future.result(timeout=timeout)
     except concurrent.futures.TimeoutError:
-        return {"ok": False, "output": f"cron job timed out after {timeout}s waiting on {agent_id!r}"}
+        return {"ok": False, "timed_out": True,
+                "output": f"cron job timed out after {timeout}s waiting on {agent_id!r}"}
     finally:
         # wait=False: don't block *this* call on the abandoned thread — it
         # keeps running to the driver's own internal timeout regardless.
@@ -121,16 +125,23 @@ def run_job(job: CronJob, now: datetime.datetime) -> dict:
     if action not in CRON_ACTIONS:
         raise ValueError(f"unsupported cron action {action!r}")
 
+    clearance, _ = clearance_for(action)
     outputs = []
     overall_ok = True
     for agent_id in job.target_agent_ids:
+        # The audit log keeps what the confirm gate would: CL2 and up, not reads.
+        row = audit.record(store.ACTOR.get(), audit.VIA.get(), action, clearance.name, agent_id,
+                           f"run cron job {job.id!r}: {action} {agent_id}") if requires_confirm(clearance) else None
+        timed_out = False
         try:
             result = _run_action_bounded(agent_id, action, job.timeout)
             ok = result.get("ok", True)
             output = result.get("output", str(result))
+            timed_out = result.get("timed_out", False)
         except Exception as exc:  # noqa: BLE001
             ok = False
             output = str(exc)
+        audit.finish(row, "did not finish" if timed_out else "succeeded" if ok else "failed")
         overall_ok = overall_ok and ok
         outputs.append(f"=== {agent_id} ===\n{output}")
 
@@ -158,30 +169,39 @@ def tick(now: datetime.datetime | None = None, dry_run: bool = False) -> list[di
     """
     now = now or datetime.datetime.now(tz=_UTC)
     results = []
-    for job in cron_store.list_cron_jobs():
-        if not job.enabled:
-            continue
-        if dry_run:
-            results.append(preview(job, now))
-        elif _is_due(job.schedule, _in_job_tz(job, now)):
-            results.append(run_job(job, now))
-        else:
-            results.append({"job_id": job.id, "due": False, "ran_at": None})
+    via = audit.VIA.set("scheduler")
+    try:
+        for job in cron_store.list_cron_jobs():
+            if not job.enabled:
+                continue
+            if dry_run:
+                results.append(preview(job, now))
+            elif _is_due(job.schedule, _in_job_tz(job, now)):
+                results.append(run_job(job, now))
+            else:
+                results.append({"job_id": job.id, "due": False, "ran_at": None})
+    finally:
+        audit.VIA.reset(via)
     return results
 
 
-def housekeeping() -> None:
+def housekeeping() -> bool:
     """What Beacon does by the clock instead of when something pulls: expire workflow
     requests that ran out of time, then remind and escalate stale board cards for every
-    agent (backend/board.py, remind). Each part is isolated: one failing must not stop the
-    other, or the cron jobs of the same tick."""
-    from . import board, projects, workflow
+    agent (backend/board.py, remind), and tell about agents that went quiet. Each part is
+    isolated: one failing must not stop the others, or the cron jobs of the same tick.
+    True when every part ran."""
+    from . import board, notify, projects, workflow
+    complete = True
     for name, step in (("workflow expiry", workflow.expire_due), ("owner nudges", workflow.nudge_operators),
-                       ("board reminders", board.remind), ("stalled projects", projects.check_stalled)):
+                       ("board reminders", board.remind), ("stalled projects", projects.check_stalled),
+                       ("quiet agents", notify.quiet_agents)):
         try:
             step()
         except Exception as exc:  # a cron-triggered process: log it and carry on
+            complete = False
             print(f"housekeeping: {name} failed: {exc}", file=sys.stderr)
+    return complete
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -201,8 +221,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "tick":
         results = tick(now=now, dry_run=args.dry_run)
         print(yaml.safe_dump(results, sort_keys=False))
-        if not args.dry_run:
-            housekeeping()  # after the jobs: it sends mail, which must not delay them
+        # After the jobs: it sends mail, which must not delay them. A step that keeps failing
+        # leaves the tick's heartbeat stale, so the monitor on it says so.
+        if not args.dry_run and housekeeping():
+            availability.beat("tick")
         return 0
 
     if args.command == "list":

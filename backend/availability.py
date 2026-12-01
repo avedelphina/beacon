@@ -22,9 +22,14 @@ Self-healing happens on the agent's host, where the sync probes the agent
 itself and restarts a gateway that stopped answering (only where the policy
 says `heal`). What it found arrives with each pull and is kept here, every
 change in `health_events`. Beacon's part is telling people: when healing
-gave up or recovered, and when an agent went quiet. The quiet check rides on
-other agents' pulls, so it needs no timer: while any agent still syncs,
-Beacon notices the ones that stopped.
+gave up or recovered, and when an agent went quiet. The quiet check runs on
+every agent's pull and on every scheduler tick, so it works even when no
+agent syncs any more.
+
+Silence only counts while Beacon was there to hear it: the app writes a
+heartbeat every minute, and after a gap (restart, outage, a sleeping machine)
+nobody is called quiet until agents have had time to sync again. The tick
+writes its own heartbeat, which an outside monitor reads at /healthz/tick.
 """
 
 import time
@@ -41,6 +46,34 @@ PROBE_TIMEOUT = httpx.Timeout(4, connect=3)
 # The sync runs every 5 minutes; three missed runs make the host stale.
 SYNC_FRESH_SECONDS = 15 * 60
 MAX_PROBES = 16
+BEAT_SECONDS = 60       # how often the app writes its heartbeat
+BEAT_GAP = 3 * BEAT_SECONDS   # longer than this and it was not listening
+TICK_STALE_SECONDS = 10 * 60  # a tick runs every minute; long cron jobs run inside it
+
+
+def beat(name: str, now: float | None = None) -> None:
+    now = time.time() if now is None else now
+    with opstore.connect() as conn:
+        conn.execute("INSERT INTO heartbeats (name, since, at) VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET "
+                     "since = CASE WHEN excluded.at - at > ? THEN excluded.at ELSE since END, at = excluded.at",
+                     (name, now, now, BEAT_GAP))
+
+
+def _heartbeat(name: str) -> tuple[float, float] | None:
+    with opstore.connect() as conn:
+        row = conn.execute("SELECT since, at FROM heartbeats WHERE name = ?", (name,)).fetchone()
+    return (row["since"], row["at"]) if row else None
+
+
+def heard_long_enough(now: float) -> bool:
+    """The app is up, and has been for long enough that every agent that still syncs has done so."""
+    heart = _heartbeat("app")
+    return heart is not None and now - heart[1] <= BEAT_GAP and now - heart[0] >= SYNC_FRESH_SECONDS
+
+
+def tick_alive(now: float | None = None) -> bool:
+    heart = _heartbeat("tick")
+    return heart is not None and (time.time() if now is None else now) - heart[1] <= TICK_STALE_SECONDS
 
 
 def record_pull(agent_id: str) -> bool:
@@ -96,9 +129,12 @@ def health_events(agent_id: str, limit: int = 50) -> list[dict]:
 def went_quiet(agents: list[Agent], now: float | None = None) -> list[tuple[Agent, int]]:
     """Agents silent for longer than their `quiet_after` that nobody was told
     about yet, each claimed once (two pulls at the same moment won't both
-    report it). Agents that never synced are not counted: they never started."""
+    report it). Agents that never synced are not counted: they never started.
+    Nobody is reported right after Beacon itself was away (heard_long_enough)."""
     from . import policy
     now = time.time() if now is None else now
+    if not heard_long_enough(now):
+        return []
     rules, pulls = policy.load(), last_pulls()
     found = []
     for agent in agents:

@@ -8,8 +8,8 @@ misuse of the MCP token or a browser session can at least be seen afterwards.
 
 A row is written when the action is allowed to run, with outcome "requested".
 Streamed operations (deploy, update, push, decommission) learn how they ended
-and say so; for the others "requested" is all Beacon knows. The cron scheduler
-(`python -m backend.scheduler`) calls drivers itself and is not recorded here.
+and say so; for the others "requested" is all Beacon knows. Cron job runs skip the
+gate, so backend/scheduler.py records its CL2+ actions itself, with their outcome.
 Append-only by convention: nothing in the app updates a row except its outcome.
 """
 
