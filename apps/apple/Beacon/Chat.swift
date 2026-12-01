@@ -369,7 +369,6 @@ struct ChatThreadView: View {
     @State private var messages: [ChatMessage] = []
     @State private var text = ""
     @State private var attachment: Attachment?
-    @State private var shownCard: CardNumber?
     @State private var carding: ChatMessage?
     @State private var replying: ChatMessage?
     @State private var sending = false
@@ -449,19 +448,7 @@ struct ChatThreadView: View {
                 stopButton
             }
         }
-        .environment(\.cardLinks, true)
-        .environment(\.openURL, OpenURLAction { url in
-            // Only the card links made here; there are no others, and none would be followed.
-            if let number = ChatCards.number(url) { shownCard = CardNumber(id: number) }
-            return .handled
-        })
-        .sheet(item: $shownCard) { card in
-            NavigationStack {
-                CardView(id: card.id, onChange: {})
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { shownCard = nil } } }
-            }
-            .sheetSize()
-        }
+        .numberLinks(others: .discarded)  // only the links made here are followed
         .sheet(item: $carding) { message in MakeCardSheet(agent: target.agent, message: message.text).sheetSize() }
         // Asks again and again while this conversation is in front; leaving it or the app ends that.
         .task(id: poll) { await follow() }

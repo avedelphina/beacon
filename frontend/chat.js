@@ -44,6 +44,7 @@
         else out.append(piece);
       }
     });
+    linkNumbers(out);  // "#12" opens the card, "!12" the request (app.js)
     return out;
   }
 

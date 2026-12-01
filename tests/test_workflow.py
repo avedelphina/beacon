@@ -634,7 +634,7 @@ def test_every_workflow_change_is_on_the_cards_history_with_actor_and_context():
     events = _card_history(card["id"])
     assert [(e["author"], e["context_id"]) for e in events] == [
         ("beacon", "ctx-1"), ("human", "ctx-2"), ("beacon", "ctx-3"), ("human", "ctx-4"), ("beacon", None), ("beacon", None)]
-    label = f"workflow #{request['id']} (review) Review the push"
+    label = f"workflow !{request['id']} (review) Review the push"
     assert [e["body"] for e in events] == [
         f"{label}: asked human",
         f"{label}: changes_requested: add a canary",
@@ -720,7 +720,7 @@ def test_an_accepted_handoff_gives_the_card_to_the_agent_that_accepted_it(quiet_
     assert board.get_card(card["id"])["assignee"] == "taker"
     assign, = _card_history(card["id"], ("assign",))
     assert assign["author"] == "taker" and assign["context_id"] == "ctx-h2"
-    assert assign["body"] == f"- -> taker (handoff #{request['id']} accepted)"
+    assert assign["body"] == f"- -> taker (handoff !{request['id']} accepted)"
     assert _card_history(card["id"])[-1]["body"].endswith("approved: on it")
 
 

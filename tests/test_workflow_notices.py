@@ -80,7 +80,7 @@ def test_an_agent_that_is_asked_gets_a_notice_and_a_person_is_not_a_mailbox_reci
     request, _ = _ask(responder="helper", summary="please review")
 
     body, = _notices("helper")
-    assert f"workflow request #{request['id']}" in body and "asker asks you for an approval" in body
+    assert f"workflow request !{request['id']} on card #" in body and "asker asks you for an approval" in body
     assert "please review" in body and "workflow_respond" in body
     assert _notices("asker") == []  # the requester is not told about its own request
 
@@ -104,7 +104,7 @@ def test_the_requester_hears_the_answer(world):
                      response={"note": "fine, tailnet only"}, **binding)
 
     body, = _notices("asker")
-    assert f"#{request['id']}" in body and "now approved" in body and "op1@example.com" in body
+    assert f"!{request['id']}" in body and "now approved" in body and "op1@example.com" in body
     assert "tailnet only" in body and "workflow_report" in body
 
 

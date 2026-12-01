@@ -32,6 +32,9 @@ over A2A, pass the thread's context_id to card_comment or card_update so the car
 Assigning a card to an agent also sends that agent a notice, and so does a comment on a card
 assigned to it.
 
+In anything you write (comments, plans, messages), write a card as #12 and a workflow request as !12.
+They are numbered apart, and the reader can open either.
+
 A project is long-term work with a goal and an owner who is responsible for delivering it. Start one
 (project_create) when work will take more than one card or more than one agent; a single task with
 several steps is a card. Look first (project_list): add to a project that already has your goal. Before

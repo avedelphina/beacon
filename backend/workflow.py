@@ -192,11 +192,11 @@ def _event(db, request_id: int, actor: str, kind: str, from_state: str | None,
 
 
 def _card_text(request_id: int, row, kind: str, from_state: str | None, to_state: str | None, payload: dict) -> str:
-    label = f"workflow #{request_id} ({row['kind']}) {row['title'][:80]}"
+    label = f"workflow !{request_id} ({row['kind']}) {row['title'][:80]}"
     if kind == "created":
         text = f"{label}: asked {row['eligible_responder']}"
         if payload.get("replaces"):
-            text += f", replacing #{payload['replaces']}"
+            text += f", replacing !{payload['replaces']}"
         if payload.get("urgent_reason"):
             text += f", URGENT ({payload['urgent_reason']})"
         if payload.get("consulted"):
@@ -540,7 +540,7 @@ def create(*, card_id: int, kind: str, requester: str, eligible_responder: str,
             "urgent_reason": urgent_reason, "replaces": replaces,
         }, context_id)
         if replaced is not None and replaced["state"] in OPEN_STATES:
-            _withdraw(db, replaced, requester, f"replaced by #{request_id}", context_id)
+            _withdraw(db, replaced, requester, f"replaced by !{request_id}", context_id)
         if replaced is not None:  # a card that waited on the old request now waits on this one
             db.execute("UPDATE cards SET waiting_on = ? WHERE id = ? AND waiting_on = ?",
                        (f"workflow:{request_id}", card_id, f"workflow:{replaces}"))
@@ -715,7 +715,7 @@ def _hand_over(db, request: dict, actor: str, context_id: str | None) -> None:
     db.execute(
         "INSERT INTO card_events (card_id, author, kind, body, context_id, notice_id, created_at)"
         " VALUES (?, ?, 'assign', ?, ?, NULL, ?)",
-        (request["card_id"], actor, f"{card['assignee'] or '-'} -> {agent.id} (handoff #{request['id']} accepted)",
+        (request["card_id"], actor, f"{card['assignee'] or '-'} -> {agent.id} (handoff !{request['id']} accepted)",
          context_id or None, now))
 
 

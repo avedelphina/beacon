@@ -52,9 +52,9 @@ def workflow_created(request: dict, revised: bool = False) -> None:
             lead = (f"{'changed the plan and asks again' if revised else 'asks'}, of any {responder[len('role:'):]} "
                     "(the first answer counts), for")
         text = (
-            f"{request['requester']} {lead} {_what(request)}: workflow request #{request['id']} on card "
+            f"{request['requester']} {lead} {_what(request)}: workflow request !{request['id']} on card "
             f"#{request['card_id']}.\nTitle: {request['title']}\nClearance: CL{request['clearance']}\n"
-            + (f"It replaces #{request['replaces_id']}.\n" if request.get("replaces_id") else "") + "\n"
+            + (f"It replaces !{request['replaces_id']}.\n" if request.get("replaces_id") else "") + "\n"
             f"{request['summary'][:SUMMARY_CHARS]}\n\nRead it with workflow_get({request['id']}) and answer "
             f"with workflow_respond. It expires {_when(request['expires_at'])}.")
         for agent_id in asked:
@@ -71,7 +71,7 @@ def workflow_answered(request: dict, actor: str) -> None:
     try:
         answer = request.get("response")
         note = answer.get("note") if isinstance(answer, dict) else answer
-        text = (f"Your workflow request #{request['id']} ({request['title']}) is now {request['state']}"
+        text = (f"Your workflow request !{request['id']} ({request['title']}) is now {request['state']}"
                 f", answered by {actor}.")
         if note:
             text += f"\nTheir note: {str(note)[:SUMMARY_CHARS]}"
@@ -89,11 +89,11 @@ def workflow_escalated(request: dict, actor: str) -> None:
     try:
         reason = request.get("escalated_reason") or ""
         _tell(_people_to_ask(request) - {actor.casefold()}, f"Beacon: {request['title'][:80]} needs a person",
-              f"{actor} sent {_what(request)} to a person: workflow request #{request['id']}, \"{request['title'][:200]}\".\n\n"
+              f"{actor} sent {_what(request)} to a person: workflow request !{request['id']}, \"{request['title'][:200]}\".\n\n"
               f"Why: {reason}\n\nOpen the Workflows tab to read it and answer: {mesh.public_url() or 'your Beacon page'}\n",
               **_about(request))
         _agent_notice(request["requester"], request,
-                      f"Your workflow request #{request['id']} ({request['title']}) was sent to a person by {actor}"
+                      f"Your workflow request !{request['id']} ({request['title']}) was sent to a person by {actor}"
                       f": {reason}\n\nIt stays pending. Only a person can answer it now.", skip=actor)
     except Exception:
         logger.exception("escalation notice for request %s failed", request.get("id"))
@@ -107,7 +107,7 @@ def workflow_answered_for(request: dict, client: str, person: str) -> None:
         detail = (response.get("note") or response.get("option") or response.get("text")
                   if isinstance(response, dict) else response)
         _tell({person.casefold()}, f"Beacon: {client} answered for you: {request['title'][:80]}",
-              f"{client}, your client, answered {_what(request)} for you: workflow request #{request['id']}, "
+              f"{client}, your client, answered {_what(request)} for you: workflow request !{request['id']}, "
               f"\"{request['title'][:200]}\" ({request['state']}), asked by {request['requester']}.\n"
               + (f"\nIt said: {str(detail)[:300]}\n" if detail else "")
               + "\nYou did not see it first, and an answer cannot be taken back. If it was wrong, ask the requester "
@@ -121,7 +121,7 @@ def client_needs_person(request: dict, client: str, person: str) -> None:
     try:
         _tell({person.casefold()}, f"Beacon: clearance {request['clearance']} needs you: {request['title'][:80]}",
               f"{request['requester']} asked for {_what(request)} at CL{request['clearance']}: workflow request "
-              f"#{request['id']}, \"{request['title'][:200]}\". Your client {client} saw it and cannot answer it: "
+              f"!{request['id']}, \"{request['title'][:200]}\". Your client {client} saw it and cannot answer it: "
               "CL4 and above are for you, in the web page or the app.\n\n"
               f"Open the Workflows tab: {mesh.public_url() or 'your Beacon page'}\n", **_about(request))
     except Exception:
@@ -136,7 +136,7 @@ def workflow_waiting_on_owner(request: dict) -> None:
         _tell({p.casefold() for p in _operators()} - {request["requester"].casefold()},
               f"Beacon: {_urgent_mark(request)}{request['title'][:80]} is waiting on {request['eligible_responder']}",
               f"{request['requester']} asked {request['eligible_responder']} for {_what(request)} at CL{request['clearance']}: "
-              f"workflow request #{request['id']}, \"{request['title'][:200]}\". It has waited {waited}.\n\n"
+              f"workflow request !{request['id']}, \"{request['title'][:200]}\". It has waited {waited}.\n\n"
               + (f"URGENT, says the requester: {urgent}\n\n" if urgent else "") +
               "As an operator you can answer it yourself. Open the Workflows tab: "
               f"{mesh.public_url() or 'your Beacon page'}\n", **_urgency(request), **_about(request))

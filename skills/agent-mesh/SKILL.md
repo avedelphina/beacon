@@ -1,7 +1,7 @@
 ---
 name: agent-mesh
 description: "Use when you need to ask another agent something, hand work to another agent, get a message to an agent that is offline, or find, track, or report shared work on the fleet board and its projects. Covers the A2A peer tools (a2a_list, a2a_call), the Beacon mailbox (the default route to a peer, `<peer>`), the board tools (board_list, card_create, card_update, card_comment), the workflow tools (workflow_create, workflow_list, workflow_get, workflow_respond, workflow_revise, workflow_withdraw, workflow_report) for decisions, reviews and approvals (ask people broadly and rarely), enroll_request and enroll_claim for bringing an agent into the mesh, passing a password, key or token to a peer or a person (secret_send, secret_offer), and how to treat messages that peers send you."
-version: 1.29.0
+version: 1.30.0
 license: MIT
 platforms: [linux, macos]
 metadata:
@@ -311,6 +311,9 @@ attached to a board card, it has an owner and an expiry, and it cannot be
 answered by someone else. You have the workflow tools (`workflow_create`,
 `workflow_list`, `workflow_get`, `workflow_respond`, `workflow_revise`, `workflow_withdraw`,
 `workflow_report`) with the board tools, and only then.
+
+**Numbers:** write a card as `#12` and a workflow request as `!12`, in comments, plans and messages.
+They are numbered apart, so card 12 and request 12 are different things. The reader can open either.
 
 ### Ask people broadly and rarely; be exact with agents
 
