@@ -98,7 +98,8 @@ struct RequestsSplitView: View {
             question = questions.first { $0.id == id }
             session.openQuestion = nil
         }
-        .onChange(of: phase) { if phase == .active { Task { await load() } } }
+        .keepsFresh(every: 15) { await load() }
+        .onChange(of: session.waiting.requests) { Task { await load() } }  // the count says something changed
         .onChange(of: session.refreshes) { Task { await load() } }
         .task(id: session.openRequest) {
             // A tapped notification: show that request, fresh.

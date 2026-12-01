@@ -144,6 +144,7 @@ struct ProjectsView: View {
             .readableWidth()
         }
         .task(id: showClosed) { await load() }
+        .keepsFresh(every: 30) { await load() }
         // A tapped notification. The project is fetched by id, so a closed one opens too. Cleared only
         // after the load: a Mac replaces the view it has just made.
         .task(id: session.openProject) {
@@ -293,6 +294,7 @@ struct ProjectView: View {
             if let project { PaneHeader(title: project.name, subtitle: "\(project.state) · \(project.owner ?? "operators")") }
         }
         .task { await load() }
+        .keepsFresh(every: 30) { await load() }
         .refreshable { await load() }
     }
 

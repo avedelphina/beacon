@@ -15,6 +15,9 @@
 
 ### Fixed
 
+- The app keeps what is on screen current: it reloads when you come back to it, requests every 15 seconds,
+  the board and projects every 30, agents every 60, and chats when something new arrives. Before, most
+  screens loaded only when opened. Needs a new app build.
 - Mac app: lists showed only the first line of each row (a project's owner, card counts and status, and
   the same in other lists, were cut off). Needs a new app build.
 

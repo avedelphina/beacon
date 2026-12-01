@@ -155,7 +155,10 @@ struct ChatsView: View {
         layout
             .task { await load(); if locked { await unlock() } }
             .onChange(of: path.isEmpty) { if path.isEmpty { Task { await load() } } }
-            .onChange(of: phase) { if phase == .active { Task { await load() } } }
+            // No timer here: every look at chats keeps their Face ID unlock alive, so an app left alone
+            // would never lock. Coming back to the app, or a new message, is what reloads.
+            .keepsFresh { await load() }
+            .onChange(of: session.waiting.chats) { if KeepsFresh.inFront && !locked { Task { await load() } } }
             .onChange(of: session.refreshes) { Task { await load() } }
             // A tapped notification: that conversation. Taken only after the load: a Mac replaces the
             // view it has just made, and the one that stays must still find it.

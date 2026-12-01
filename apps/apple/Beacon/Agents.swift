@@ -43,6 +43,7 @@ struct AgentsView: View {
                 ToolbarItem { Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }.keyboardShortcut("r") }
             }
             .refreshable { await load() }
+            .keepsFresh(every: 60) { await load() }
         } detail: {
             NavigationStack {  // so that "Logs" pushes onto it
                 if let agent = agents.first(where: { $0.id == selected }) {
