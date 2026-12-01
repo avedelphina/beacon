@@ -447,6 +447,8 @@ CREATE TABLE IF NOT EXISTS app_devices (
     name            TEXT NOT NULL,
     token_hash      TEXT NOT NULL UNIQUE,
     public_key      TEXT NOT NULL,      -- base64 X9.63 P-256 point
+    presence_key    TEXT,               -- a second one that signs without asking: opens chat only
+    presence_signed_at REAL NOT NULL DEFAULT 0,
     last_signed_at  REAL NOT NULL DEFAULT 0,
     created_at      REAL NOT NULL,
     last_seen_at    REAL NOT NULL,
@@ -526,6 +528,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if delivery_columns and "claim_token" not in delivery_columns:
         conn.execute("ALTER TABLE intake_deliveries ADD COLUMN claim_token TEXT")
     device_columns = {row[1] for row in conn.execute("PRAGMA table_info(app_devices)")}
+    if device_columns and "presence_key" not in device_columns:
+        conn.execute("ALTER TABLE app_devices ADD COLUMN presence_key TEXT")
+        conn.execute("ALTER TABLE app_devices ADD COLUMN presence_signed_at REAL NOT NULL DEFAULT 0")
     approval_columns = {row[1] for row in conn.execute("PRAGMA table_info(hermes_approvals)")}
     for column, declared in (("kind", "TEXT NOT NULL DEFAULT 'command'"), ("choices", "TEXT"),
                              ("multi", "INTEGER NOT NULL DEFAULT 0"), ("thread_id", "INTEGER"), ("answer", "TEXT")):

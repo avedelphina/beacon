@@ -84,6 +84,7 @@ struct LoginView: View {
                                       + "CL4 and CL5 answers are yours.")
         }
         #endif
+        DeviceKey.forgetQuiet()  // a new login is a new device to Beacon: it knows no quiet key yet
         let key = try DeviceKey.create()
         let verifier = PKCE.verifier(), state = PKCE.base64url(PKCE.random(16))
         let scheme = (Bundle.main.bundleIdentifier ?? "org.example.beacon").lowercased()

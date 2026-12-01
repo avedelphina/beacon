@@ -915,8 +915,10 @@ plugin, quoting the message.
 - Conversations are kept **30 days** in `state/beacon.db`, so your backups hold
   them too.
 - The only slash commands accepted are `/stop`, `/new`, `/approve` and `/deny`.
-- The app must unlock chat with Face ID or Touch ID; the unlock lasts 15 minutes
-  from the last use.
+- The app asks for no Face ID or Touch ID to read or write chat: the device's own lock screen guards it,
+  and a key in its Secure Enclave opens chat silently, so a copied login token alone cannot. The device
+  registers that key once, after Face ID. Confirmations (CL4 and CL5, held commands, secrets, yolo,
+  chat settings) ask each time.
 - A notification says that an agent wrote, never what.
 - Nothing said in a chat answers a workflow request or satisfies a clearance.
 - A conversation's title is written by the agent's own model, after its first answer and then every ten
@@ -926,7 +928,8 @@ plugin, quoting the message.
 | Route | Who | |
 |---|---|---|
 | `PATCH /api/chat/threads/{id}` | whose conversation it is | `title`: your name for it; `pinned`: keep it on top |
-| `POST /api/chat/unlock` | owner | the app's signed request that opens chat |
+| `POST /api/chat/unlock` | owner | the app's signed request that opens chat: silently (`X-Beacon-Presence-Signature`) or after Face ID |
+| `PUT /api/app/devices/self/presence-key` | a device, after Face ID | the key that opens chat silently |
 | `GET /api/chat/agents` | owner | their agents with chat on, and when the plugin was last there |
 | `GET`, `POST /api/chat/threads` | owner | list; start one with `{agent, text}` |
 | `GET /api/chat/threads/{id}?since=` | owner | messages changed after a revision; with `since`, a long poll |

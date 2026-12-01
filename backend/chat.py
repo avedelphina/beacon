@@ -24,7 +24,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from . import audit, auth, members, mesh, notify, opstore, profiles, store
+from . import app_devices, audit, auth, members, mesh, notify, opstore, profiles, store
 from .clearances import clearance_for
 
 KEEP_SECONDS = 30 * 24 * 3600
@@ -868,14 +868,22 @@ def _answer(work):
 
 @router.post("/api/chat/unlock")
 def unlock(request: Request) -> dict:
-    """The app opens chat with a request signed after Face ID; a browser session needs none."""
+    """The app opens chat with a request its device signed: silently, with the key made for that
+    (app_devices.verify_presence), or after Face ID. A browser session needs neither."""
     def work():
         _person(request, unlock=True)
         device = getattr(request.state, "app_device", None)
         if device is None:
             return {"ok": True}
         if not getattr(request.state, "app_verified", False):
-            raise ChatError(403, "confirm with Face ID or Touch ID in the app")
+            silent = request.headers.get("x-beacon-presence-signature")
+            if silent is None:
+                raise ChatError(403, "confirm with Face ID or Touch ID in the app")
+            if device["presence_key"] is None:  # 409: the app makes a key and registers it
+                raise ChatError(409, "this device has no key for opening chat yet")
+            if problem := app_devices.verify_presence(device, request.method, request.url.path,
+                                                      request.headers.get("x-beacon-signed-at", ""), silent):
+                raise ChatError(403, problem)
         with opstore.connect() as db:
             db.execute("INSERT INTO chat_grants (device_id, expires_at) VALUES (?, ?) ON CONFLICT (device_id)"
                        " DO UPDATE SET expires_at = excluded.expires_at", (device["id"], time.time() + GRANT_SECONDS))

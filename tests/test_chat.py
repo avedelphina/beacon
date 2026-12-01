@@ -144,6 +144,31 @@ def test_the_app_needs_face_id_before_chat(chatting):
     assert chatting.get("/api/chat/threads", headers=device.headers()).status_code == 423
 
 
+def test_a_silent_key_opens_chat_and_confirms_nothing(chatting):
+    device = logged_in(chatting)
+    quiet = type(device)()
+    quiet.token, quiet.id = device.token, device.id
+
+    def silently(signer=quiet):
+        signed = signer.headers("POST", "/api/chat/unlock")
+        signed["X-Beacon-Presence-Signature"] = signed.pop("X-Beacon-Signature")
+        return chatting.post("/api/chat/unlock", headers=signed)
+
+    assert silently().status_code == 409                          # none registered yet
+    path, body = "/api/app/devices/self/presence-key", json.dumps({"public_key": quiet.public}).encode()
+    put = lambda headers: chatting.put(path, content=body, headers=headers | {"Content-Type": "application/json"})
+    assert put(device.headers()).status_code == 403               # a token alone names no key
+    assert put(quiet.headers("PUT", path, body)).status_code == 403   # nor does the key name itself
+    assert put(device.headers("PUT", path, body)).status_code == 200  # only after Face ID
+    assert chatting.get("/api/chat/threads", headers=device.headers()).status_code == 423
+    assert silently(device).status_code == 403                    # signed by the wrong key
+    assert silently().status_code == 200
+    assert chatting.get("/api/chat/threads", headers=device.headers()).status_code == 200
+    # It stands for Face ID nowhere else: sent as the confirming signature, it does not check out.
+    other = quiet.headers("POST", "/api/chat/unlock")
+    assert chatting.post("/api/chat/unlock", headers=other).status_code == 403
+
+
 @pytest.mark.parametrize("text, status", [
     ("/stop", 200), ("/new", 200), ("/approve", 200), ("/deny", 200), ("  /deny  ", 200),
     ("/approve always", 400), ("/yolo", 400), ("/resume x", 400), ("", 400), ("x" * (chat.MAX_BODY + 1), 413),
