@@ -247,6 +247,43 @@ def test_a_conversation_is_pinned_and_renamed_by_whose_it_is(chatting):
     assert listed() == [("newer", False), ("Key rotation", False)]  # renaming did not move it
 
 
+def test_a_title_follows_the_conversation_until_the_person_names_it(chatting, monkeypatch):
+    asked = []
+
+    async def write(agent, kind, session="", chat="", timeout=None, data=None):
+        asked.append((kind, chat, data))
+        return {"title": f'"## Name {len(asked)}"\nand more'}
+
+    monkeypatch.setattr(chat, "ask", write)
+    thread = start(chatting, "please look at the disk").json()
+    new = {"Authorization": agent_headers("tombot")["Authorization"], "X-Beacon-Chat-Plugin": "1.11.0"}
+    say = lambda n, headers=new, **more: chatting.post("/mesh/tombot/chat", headers=headers, json={
+        "type": "message", "chat": f"t{thread['id']}", "text": f"answer {n}", "remote_id": f"r{n}"} | more)
+    title = lambda: chatting.get("/api/chat/threads", headers=browser(chatting, TOM)).json()[0]["title"]
+
+    assert chatting.get("/mesh/tombot/chat", headers=agent_headers("tombot")).status_code == 200  # an older plugin
+    say(0, headers=agent_headers("tombot"))
+    assert asked == [] and title() == "please look at the disk"
+    chatting.get("/mesh/tombot/chat", headers=new)
+    say(1, kind="activity")                      # a tool call is not something said
+    assert asked == []
+    say(2)
+    [(kind, where, data)] = asked
+    assert (kind, where) == ("title", f"t{thread['id']}") and data["current"] == "please look at the disk"
+    assert [m["role"] for m in data["messages"]] == ["owner", "agent", "agent"]
+    assert title() == "Name 1"
+    say(2)                                       # sent again after a lost answer: asked once
+    for n in range(3, 12):
+        say(n)
+    assert len(asked) == 1                       # nine more is not yet ten
+    say(12)
+    assert len(asked) == 2 and title() == "Name 2" and len(asked[1][2]["messages"]) == chat.TITLE_MESSAGES
+    chatting.patch(f"/api/chat/threads/{thread['id']}", json={"title": "Mine"}, headers=browser(chatting, TOM))
+    for n in range(13, 40):
+        say(n)
+    assert len(asked) == 2 and title() == "Mine"
+
+
 # --- the agent writes first -----------------------------------------------------
 
 def to_owner(client, text, agent_id="tombot", message_id="m1", token=None, method="SendMessage"):

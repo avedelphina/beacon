@@ -4,6 +4,10 @@
 
 ### Added
 
+- **Chat titles follow the conversation**: after the first answer, and then every ten messages, the
+  agent's own model writes a title of a few words (one small model call each time). A name you gave is
+  never replaced. Needs chat plugin 1.11.0, which reaches hosts through their sync and restarts each
+  chat agent's gateway once.
 - **Pin and rename chats**, on the web page and in the app. Pinned ones stay on top. Unread chats stand
   out (bold, with a count); read ones are quieter. Two columns are added on the first start. Pinned
   chats still expire after 30 days like others.

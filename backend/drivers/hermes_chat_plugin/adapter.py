@@ -17,7 +17,7 @@ import httpx
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.base import BasePlatformAdapter, MessageEvent, MessageType, SendResult
 
-from . import activity, approvals, files, guests, profile, sessions
+from . import activity, approvals, files, guests, profile, sessions, titles
 
 try:  # how a profile's secrets are read where one gateway serves several
     from agent.secret_scope import get_secret as _secret
@@ -27,7 +27,7 @@ except ImportError:
     def _secret(name, default=""):
         return _environ.get(name, default)
 
-PLUGIN_VERSION = "1.10.0"
+PLUGIN_VERSION = "1.11.0"
 OWNER = "owner"              # the only user there is; also the home channel's name
 HOME = "home"                # Beacon's name for the conversation scheduled results go to
 MAX_LENGTH = 32000           # Beacon keeps 32 KB
@@ -202,7 +202,12 @@ class BeaconChatAdapter(BasePlatformAdapter):
                 for message in response.json()["messages"]:
                     await self._deliver(message)
                 for request in response.json().get("requests", []):
-                    await self._answer(request)
+                    if request["kind"] == "title":  # a model call: it never holds up what the owner says
+                        task = asyncio.create_task(self._answer(request))
+                        titles.RUNNING.add(task)
+                        task.add_done_callback(titles.RUNNING.discard)
+                    else:
+                        await self._answer(request)
                 failures = 0
             except asyncio.CancelledError:
                 raise
@@ -261,12 +266,14 @@ class BeaconChatAdapter(BasePlatformAdapter):
         reply = {"type": "answer", "request": request["id"]}
         try:
             # A file needs no session store, which is the part a Hermes update may break.
-            store = None if request["kind"] == "file" else sessions.backend(self, "agent:main:beacon:dm:owner")
+            store = None if request["kind"] in ("file", "title") else sessions.backend(self, "agent:main:beacon:dm:owner")
             ids = owner_ids()
             if request["kind"] == "list":
                 reply["data"] = await sessions.listing(store, ids, home_chats())
             elif request["kind"] == "history":
                 reply["data"] = await sessions.read(store, ids, request["session"])
+            elif request["kind"] == "title":
+                reply["data"] = {"title": await titles.make(request["data"])}
             elif request["kind"] == "file":
                 data = await asyncio.to_thread(files.read, request["session"])
                 async with _client(60) as client:
@@ -350,6 +357,7 @@ def _env_enablement() -> dict | None:
 
 
 def register(ctx) -> None:
+    titles.LLM = getattr(ctx, "llm", None)
     ctx.register_hook("pre_tool_call", guests.guard)  # first: it decides whether anything runs
     ctx.register_hook("pre_tool_call", _on_tool)
     ctx.register_hook("pre_approval_request", APPROVALS.asked)

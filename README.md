@@ -919,6 +919,9 @@ plugin, quoting the message.
   from the last use.
 - A notification says that an agent wrote, never what.
 - Nothing said in a chat answers a workflow request or satisfies a clearance.
+- A conversation's title is written by the agent's own model, after its first answer and then every ten
+  messages, from the last twelve things said. A name you gave is never replaced; guest conversations and
+  the home channel are left as they are.
 
 | Route | Who | |
 |---|---|---|
