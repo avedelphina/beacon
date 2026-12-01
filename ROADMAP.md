@@ -96,14 +96,14 @@ what comes next, 1.0 included. Agreed 2026-12-01.
   agent with no reporter is listed as not reporting.
 - A fleet page shows every agent, with a "needs attention" view.
 
-**0.60 — drift, history and alerts**
+**0.60 — drift, history and alerts** (released as 0.60.0)
 
 - **Hermes version:** the fleet record sets the version (a commit) for each agent, usually through a
   template, with exceptions per agent. An owner may still update by hand; Beacon shows the difference.
 - **Configuration:** the host compares its own configuration with the desired one. It sends setting
   names and whether each matches, never live values.
 - **Backups:** the age of the last local and off-host backup. Without evidence, the age is unknown.
-- Each agent has a history of changes. People are told about drift, stale reports, low disk space
+- Each agent has a history of changes. Operators are told about drift, stale reports, low disk space
   and old backups, once per change.
 - Backup and restore commands for Beacon's own database, with a schema version, so that an older
   Beacon refuses a database it does not support. They change no agent host, so they need not wait
