@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Chat with the board and the requests: make a card from what was said, open the card "#12" names,
+// Chat with the board and the requests: make a card from what was said, open the card "#12" or the request "!12" names,
 // answer the agent's waiting requests, and start a conversation about either. Nothing here lets chat
 // text approve anything: a request is answered with its own buttons, under its own rules.
 
@@ -13,6 +13,7 @@ nonisolated struct NewCard: Encodable, Sendable {
 nonisolated struct MadeCard: Decodable, Sendable { let id: Int }
 
 nonisolated struct CardNumber: Identifiable, Hashable, Sendable { let id: Int }
+nonisolated struct RequestNumber: Identifiable, Hashable, Sendable { let id: Int }
 
 nonisolated enum ChatCards {
     static let scheme = "beacon-card"
@@ -25,41 +26,120 @@ nonisolated enum ChatCards {
         return String(line.prefix(120))
     }
 
-    /// "#12" becomes a link the app itself handles. Run after AgentText.render, which removed every
-    /// link the agent wrote: the only links left are these, made here, to a number.
+    static let requestScheme = "beacon-request"
+
+    /// "#12" (a card) and "!12" (a workflow request) become links the app itself handles: the two are
+    /// numbered apart, so the sign says which. "request #12" is how older text wrote a request; "project
+    /// #3" and "PR #15" are neither, and stay text. Run after AgentText.render, which removed every link the agent wrote: the only links left are these,
+    /// made here, to a number.
     static func linked(_ text: AttributedString) -> AttributedString {
         var out = text
         let plain = String(text.characters)
-        for match in plain.matches(of: /(?:^|[\s(\[])#([0-9]{1,7})\b/) {
-            guard let number = Int(match.1), let url = URL(string: "\(scheme):\(number)") else { continue }
-            // From the "#" to the last digit.
-            let start = plain.index(before: match.1.startIndex)
+        for match in plain.matches(of: /(?:^|[\s(\[])([#!])([0-9]{1,7})\b/) {
+            guard let number = Int(match.2) else { continue }
+            let start = match.1.startIndex
+            let before = plain[..<start]
+            let hash = match.1 == "#"
+            if hash && before.contains(/(?i)\b(?:project|milestone|issue|pr|pull request|merge request)\s+$/) { continue }
+            let isRequest = !hash || before.contains(/(?i)\b(?:workflow|request|handoff)\s+$/)
+            guard let url = URL(string: "\(isRequest ? requestScheme : scheme):\(number)") else { continue }
+            // From the sign to the last digit.
             let from = plain.distance(from: plain.startIndex, to: start)
-            let length = plain.distance(from: start, to: match.1.endIndex)
+            let length = plain.distance(from: start, to: match.2.endIndex)
             let lower = out.index(out.startIndex, offsetByCharacters: from)
             out[lower..<out.index(lower, offsetByCharacters: length)].link = url
         }
         return out
     }
 
+    /// Someone's words as the app shows them, with the numbers in them linked.
+    static func render(_ text: String) -> AttributedString { linked(AgentText.render(text)) }
+
     static func number(_ url: URL) -> Int? {
         url.scheme == scheme ? Int(url.absoluteString.dropFirst(scheme.count + 1)) : nil
+    }
+
+    static func requestNumber(_ url: URL) -> Int? {
+        url.scheme == requestScheme ? Int(url.absoluteString.dropFirst(requestScheme.count + 1)) : nil
     }
 
     /// What a conversation about a card or request starts with. Only its number: the agent reads the
     /// rest itself, as information. Quoting it here would pass on whatever someone wrote in it as if
     /// you had said it.
     static func draft(card: Int) -> String { "About card #\(card): " }
-    static func draft(request: Int, card: Int) -> String { "About your request \(request) on card #\(card): " }
+    static func draft(request: Int, card: Int) -> String { "About your request !\(request) on card #\(card): " }
 }
 
 private struct CardLinksKey: EnvironmentKey { static let defaultValue = false }
 
 extension EnvironmentValues {
-    /// Whether "#12" in an agent's text opens that card (set where something handles it).
+    /// Whether "#12" and "!12" in an agent's text open what they name (set where something handles it).
     var cardLinks: Bool {
         get { self[CardLinksKey.self] }
         set { self[CardLinksKey.self] = newValue }
+    }
+}
+
+/// Opens what a number in the text names, over this view. Any other link gets `others`: in a chat
+/// nothing else is followed; on a card or a request, the app's own links to sources work as before.
+struct NumberLinks: ViewModifier {
+    let others: OpenURLAction.Result
+    @State private var card: CardNumber?
+    @State private var request: RequestNumber?
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.cardLinks, true)
+            .environment(\.openURL, OpenURLAction { url in
+                if let number = ChatCards.number(url) { card = CardNumber(id: number) }
+                else if let number = ChatCards.requestNumber(url) { request = RequestNumber(id: number) }
+                else { return others }
+                return .handled
+            })
+            .sheet(item: $card) { shown in
+                NavigationStack {
+                    CardView(id: shown.id, onChange: {})
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { card = nil } } }
+                }
+                .sheetSize()
+            }
+            .sheet(item: $request) { shown in
+                NavigationStack {
+                    RequestByNumber(id: shown.id)
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { request = nil } } }
+                }
+                .sheetSize()
+            }
+    }
+}
+
+extension View {
+    func numberLinks(others: OpenURLAction.Result = .systemAction) -> some View { modifier(NumberLinks(others: others)) }
+}
+
+struct RequestByNumber: View {
+    @Environment(Session.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    let id: Int
+
+    @State private var request: WorkflowRequest?
+    @State private var problem: String?
+
+    var body: some View {
+        Group {
+            if let request {
+                RequestDetailView(request: request, onAnswered: { dismiss() })
+            } else if let problem {
+                Text(verbatim: problem).foregroundStyle(.secondary).padding()
+            } else {
+                ProgressView()
+            }
+        }
+        .task {
+            do { request = try await session.client?.get("/api/workflows/\(id)") }
+            catch APIError.loggedOut { session.forget() }
+            catch { problem = error.localizedDescription }
+        }
     }
 }
 
@@ -129,7 +209,7 @@ struct WaitingRequests: View {
                         Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
                         VStack(alignment: .leading) {
                             Text(verbatim: request.title).lineLimit(1)
-                            Text("Waits for you · CL\(request.clearance)").font(.caption).foregroundStyle(.secondary)
+                            Text(verbatim: "!\(request.id) · Waits for you · CL\(request.clearance)").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(.secondary)

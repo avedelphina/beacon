@@ -102,7 +102,7 @@ def answer(request: dict) -> dict | None:
     except (workflow.WorkflowError, PermissionError):
         logger.warning("yolo mode could not approve workflow request %s; it waits", request["id"], exc_info=True)
         return None
-    record(agent, "answer_workflow_by_yolo", f"approved workflow request #{request['id']} (CL{request['clearance']})")
+    record(agent, "answer_workflow_by_yolo", f"approved workflow request !{request['id']} (CL{request['clearance']})")
     return answered
 
 

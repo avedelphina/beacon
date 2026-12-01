@@ -167,7 +167,7 @@ struct RequestRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 if request.urgentReason != nil { Text("URGENT").font(.caption.bold()).foregroundStyle(.red) }
-                Text("\(request.kind.capitalized) · CL\(request.clearance)").font(.caption).foregroundStyle(.secondary)
+                Text(verbatim: "!\(request.id) · \(request.kind.capitalized) · CL\(request.clearance)").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Text(request.state.replacingOccurrences(of: "_", with: " ")).font(.caption)
                     .fontWeight(request.isOpen ? .semibold : .regular)
@@ -208,7 +208,7 @@ struct RequestDetailView: View {
         Form {
             Section {
                 #if !os(macOS)  // the header says them
-                LabeledContent("Kind", value: "\(request.kind.capitalized) · CL\(request.clearance)")
+                LabeledContent("Kind", value: "!\(request.id) · \(request.kind.capitalized) · CL\(request.clearance)")
                 LabeledContent("From") {
                     HStack(spacing: 6) {
                         AgentFace(id: request.requester, size: 22)
@@ -224,7 +224,7 @@ struct RequestDetailView: View {
                 DiscussButton(agent: request.requester, draft: ChatCards.draft(request: request.id, card: request.cardId))
             }
             Section("Plan") {
-                Text(AgentText.render(request.summary)).textSelection(.enabled)
+                Text(ChatCards.render(request.summary)).textSelection(.enabled)
             }
             replacedSection
             reportSection
@@ -233,10 +233,11 @@ struct RequestDetailView: View {
             answerSection
             if let problem { Section { Text(problem).foregroundStyle(.red) } }
         }
+        .numberLinks()
         .phoneTitle(request.title)
         .macHeader {
             PaneHeader(agent: request.requester, title: request.title,
-                       subtitle: "\(request.kind.capitalized) · CL\(request.clearance) · from \(Profiles.nameAndID(request.requester, session.profiles))")
+                       subtitle: "!\(request.id) · \(request.kind.capitalized) · CL\(request.clearance) · from \(Profiles.nameAndID(request.requester, session.profiles))")
         }
         .task {
             option = request.options.first ?? ""
@@ -274,12 +275,12 @@ struct RequestDetailView: View {
     @ViewBuilder private var replacedSection: some View {
         if let old = request.replacesId {
             Section {
-                DisclosureGroup("Replaces #\(old): what it said") {
+                DisclosureGroup("Replaces !\(String(old)): what it said") {
                     if let replaced {
                         Text("\(replaced.wasApproved ? "It had been approved. " : "")Now \(replaced.state.replacingOccurrences(of: "_", with: " ")).")
                             .foregroundStyle(.secondary)
                         Text(verbatim: replaced.title).bold()
-                        Text(AgentText.render(replaced.summary))
+                        Text(ChatCards.render(replaced.summary))
                     } else {
                         Text("Not loaded.").foregroundStyle(.secondary)
                     }
@@ -292,7 +293,7 @@ struct RequestDetailView: View {
         if let report = request.report {
             Section {
                 LabeledContent("Outcome", value: report.outcome)
-                Text(AgentText.render(report.note))
+                Text(ChatCards.render(report.note))
                 LinkList(links: SafeLinks.from((report.links ?? []).map { ($0.label ?? $0.url, $0.url) }))
             } header: {
                 Text(verbatim: "Report from \(report.by)")
@@ -314,7 +315,7 @@ struct RequestDetailView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if let body = card.body, !body.isEmpty {
-                    DisclosureGroup("About this card") { Text(AgentText.render(body)) }
+                    DisclosureGroup("About this card") { Text(ChatCards.render(body)) }
                 }
             } else {
                 Text("Loading…").foregroundStyle(.secondary)
@@ -338,7 +339,7 @@ struct RequestDetailView: View {
 
     @ViewBuilder private var answerSection: some View {
         if let answered = request.response?.text ?? request.response?.note {
-            Section(request.state == "changes_requested" ? "Changes requested" : "Answer") { Text(AgentText.render(answered)) }
+            Section(request.state == "changes_requested" ? "Changes requested" : "Answer") { Text(ChatCards.render(answered)) }
         }
         if let by = request.answeredBy {
             Section { Text("Answered by \(by), an AI client, for \(request.onBehalfOf ?? "its operator").").foregroundStyle(.secondary) }

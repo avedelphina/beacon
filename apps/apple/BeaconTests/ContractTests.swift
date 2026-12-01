@@ -607,6 +607,15 @@ struct ChatCardTests {
         #expect(ChatCards.number(URL(string: "https://elsewhere.example.com/12")!) == nil)
     }
 
+    @Test func requestsAreToldFromCards() {
+        #expect(links("!4 on card #5") == ["!4=beacon-request:4", "#5=beacon-card:5"])
+        #expect(links("Workflow request #6, workflow #7 and handoff #8")
+                == ["#6=beacon-request:6", "#7=beacon-request:7", "#8=beacon-request:8"])
+        #expect(links("project #3, milestone #2, PR #15, pull request #16, issue #9 and a != 1!").isEmpty)
+        #expect(ChatCards.requestNumber(URL(string: "beacon-request:6")!) == 6)
+        #expect(ChatCards.number(URL(string: "beacon-request:6")!) == nil)
+    }
+
     @Test func aCardsTitleComesFromTheFirstLineThatSaysSomething() {
         #expect(ChatCards.title(from: "\n## \n- Prune the snapshots\nmore") == "Prune the snapshots")
         #expect(ChatCards.title(from: String(repeating: "x", count: 300)).count == 120)
@@ -614,7 +623,7 @@ struct ChatCardTests {
 
     @Test func aConversationAboutACardQuotesNothingFromIt() {
         #expect(ChatCards.draft(card: 4) == "About card #4: ")
-        #expect(ChatCards.draft(request: 9, card: 4) == "About your request 9 on card #4: ")
+        #expect(ChatCards.draft(request: 9, card: 4) == "About your request !9 on card #4: ")
     }
 }
 

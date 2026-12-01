@@ -1285,7 +1285,7 @@ async function openCard(id) {
     const hint = r.last_seen_state
       ? ` <span class="hint">· last seen “${esc(r.last_seen_state)}”, typed ${esc(when(r.last_seen_at))}; Beacon has not checked it</span>` : "";
     const request = r.workflow_id
-      ? ` <span class="hint">· workflow #${esc(r.workflow_id)}${wf ? ` (${esc(wf.state)})` : ""}</span>` : "";
+      ? ` <span class="hint">· workflow <a href="#" data-ref-request="${esc(r.workflow_id)}">!${esc(r.workflow_id)}</a>${wf ? ` (${esc(wf.state)})` : ""}</span>` : "";
     return `<li><span class="chip">${esc(r.provider)}</span> ${esc(r.kind.replace(/_/g, " "))}
       <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.label)}</a>
       <code>${esc(r.external_id)}</code>${hint}${request}</li>`;
@@ -1300,7 +1300,7 @@ async function openCard(id) {
     const waiting = w.state === "pending" ? ` · waiting for ${w.eligible_responder === "human" ? "an operator" : w.eligible_responder}, expires ${when(w.expires_at)}`
       : w.state === "changes_requested" ? ` · waiting for ${w.requester} to send a changed plan` : ` · responder ${w.eligible_responder}`;
     const result = resultOf(w.response);
-    return `<li><span class="chip">${esc(w.state)}</span> ${esc(WORKFLOW_KIND_LABEL[w.kind] || w.kind)}: ${esc(w.title)}
+    return `<li><span class="chip">${esc(w.state)}</span> <a href="#" data-ref-request="${esc(w.id)}">!${esc(w.id)}</a> ${esc(WORKFLOW_KIND_LABEL[w.kind] || w.kind)}: ${esc(w.title)}
       <span class="hint">${esc(waiting)}${result ? ` · ${w.state === "changes_requested" ? "asked for" : "answer"}: ${esc(result)}` : ""}</span></li>`;
   }).join("");
   document.getElementById("card-detail").innerHTML = `
@@ -1322,6 +1322,7 @@ async function openCard(id) {
     ${c.body ? `<p class="card-body">${esc(c.body)}</p>` : ""}
     <h3 class="card-section">History <span class="hint">${c.events.length}</span></h3>
     <ol class="card-history">${c.events.map((e) => cardEvent(e, when)).join("")}</ol>`;
+  linkNumbersIn(document.getElementById("card-detail"));
   document.querySelectorAll("#card-detail [data-open-card]").forEach((a) => a.addEventListener("click", (e) => {
     e.preventDefault();
     openCard(a.dataset.openCard);
@@ -1665,9 +1666,79 @@ function workflowWhen(t) {
 
 const WORKFLOW_KIND_LABEL = { decision: "Decision", question: "Question", review: "Review", approval: "Approval", handoff: "Handoff" };
 
+// "#12" is a card and "!12" a workflow request: each is numbered on its own, so the sign says which.
+// "request #12" is how older text wrote a request. Other things have numbers too ("project #3",
+// "PR #15"): those are left as text rather than opening the wrong card.
+const NUMBER_REF = /(^|[\s(\[])([#!])(\d{1,7})\b/g;
+function refKind(sign, before) {
+  if (sign === "!") return "request";
+  if (/\b(project|milestone|issue|pr|pull request|merge request)\s+$/i.test(before)) return null;
+  return /\b(workflow|request|handoff)\s+$/i.test(before) ? "request" : "card";
+}
+
+// Make the numbers in what someone wrote open what they name. Only these links are made: Beacon's own.
+function linkNumbers(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const texts = [];
+  while (walker.nextNode()) {
+    if (!walker.currentNode.parentElement?.closest("a, code, pre")) texts.push(walker.currentNode);
+  }
+  for (const node of texts) {
+    const text = node.textContent, parts = [];
+    let done = 0;
+    for (const m of text.matchAll(NUMBER_REF)) {
+      const at = m.index + m[1].length;
+      const kind = refKind(m[2], text.slice(0, at));
+      if (!kind) continue;
+      const link = Object.assign(document.createElement("a"), { href: "#", textContent: m[2] + m[3] });
+      link.setAttribute(`data-ref-${kind}`, m[3]);
+      parts.push(text.slice(done, at), link);
+      done = at + m[2].length + m[3].length;
+    }
+    if (parts.length) node.replaceWith(...parts, text.slice(done));
+  }
+}
+const linkNumbersIn = (root) => root.querySelectorAll(".card-body, .card-text, .wf-plan, .wf-note").forEach(linkNumbers);
+
+document.addEventListener("click", (e) => {
+  const link = e.target.closest?.("[data-ref-card], [data-ref-request]");
+  if (!link) return;
+  e.preventDefault();
+  if (link.dataset.refRequest) return openRequest(link.dataset.refRequest);
+  closeModal("request-modal");  // the card opens where the request was
+  openCard(link.dataset.refCard);
+});
+
+// One request by its number, to read. Answering stays on the Workflows tab, with all it shows there.
+async function openRequest(id) {
+  let w;
+  try {
+    w = await json(`/api/workflows/${encodeURIComponent(id)}`);
+  } catch (err) {
+    alert(err.message);
+    return;
+  }
+  const answer = w.response?.text || w.response?.note || w.response?.option;
+  const box = document.getElementById("request-detail");
+  box.innerHTML = `
+    <h2>!${esc(w.id)} ${esc(w.title)}</h2>
+    <p class="hint">${esc(WORKFLOW_KIND_LABEL[w.kind] || w.kind)} · CL${esc(w.clearance)} · ${esc(w.state)} · from ${esc(w.requester)} to ${
+      esc(w.eligible_responder === "human" ? "any operator" : w.eligible_responder)} · on card <a href="#" data-ref-card="${esc(w.card_id)}">#${esc(w.card_id)}</a></p>
+    <div class="wf-plan">${renderMarkdown(w.summary)}</div>
+    ${answer ? `<div class="wf-note"><strong>Answer</strong>${renderMarkdown(answer)}</div>` : ""}`;
+  linkNumbersIn(box);
+  document.getElementById("request-answer").hidden = w.state !== "pending";
+  openModal("request-modal");
+}
+document.getElementById("request-answer").addEventListener("click", () => {
+  document.querySelectorAll(".modal-backdrop.open").forEach((m) => m.classList.remove("open"));
+  document.querySelector('.tab[data-tab="workflows"]').click();
+});
+
 // Summaries are Markdown written by agents, so they are escaped before any markup
 // is added. Only a small subset is drawn: headings, lists, bold, code and code blocks.
-// No links and no images: a link from an agent is text, not something to follow.
+// No links and no images: a link from an agent is text, not something to follow. (linkNumbers, run
+// on the result, makes only Beacon's own links to cards and requests.)
 function renderMarkdown(source) {
   const out = [];
   let para = [], list = null, code = null;
@@ -1797,13 +1868,13 @@ function renderWorkflowItems(items) {
     return `<article class="workflow-item">
       <header class="wf-head">
         <div>
-          <div class="wf-kind">#${esc(w.id)} · ${esc(WORKFLOW_KIND_LABEL[w.kind] || w.kind)} · CL${esc(w.clearance)}${w.urgent_reason ? ' · <strong class="wf-urgent">URGENT</strong>' : ""}</div>
+          <div class="wf-kind">!${esc(w.id)} · ${esc(WORKFLOW_KIND_LABEL[w.kind] || w.kind)} · CL${esc(w.clearance)}${w.urgent_reason ? ' · <strong class="wf-urgent">URGENT</strong>' : ""}</div>
           <h3 class="wf-title">${esc(w.title)}</h3>
         </div>
         <span class="chip">${esc(w.state)}</span>
       </header>
       <p class="wf-from">From <strong>${agentFace(w.requester)}${agentName(w.requester)}</strong> to <strong>${esc(responder)}</strong> · expires ${esc(workflowWhen(w.expires_at))}</p>
-      ${w.replaces_id ? `<details class="wf-card-more" data-replaces="${esc(w.replaces_id)}"><summary>Replaces #${esc(w.replaces_id)}: what it said</summary><div></div></details>` : ""}
+      ${w.replaces_id ? `<details class="wf-card-more" data-replaces="${esc(w.replaces_id)}"><summary>Replaces !${esc(w.replaces_id)}: what it said</summary><div></div></details>` : ""}
       <p class="wf-card">On card <a href="#" data-open-card="${esc(w.card_id)}">#${esc(w.card_id)}${card ? ` ${esc(card.title)}` : ""}</a>${
         card ? ` <span class="chip">${esc(card.state)}</span>` : ""}</p>
       ${card ? (sources.length ? `<ul class="wf-sources">${sources.join("")}</ul>`
@@ -1824,6 +1895,7 @@ function renderWorkflowItems(items) {
       </details>
     </article>`;
   }).join("");
+  linkNumbersIn(list);
   list.querySelectorAll("[data-workflow-action]").forEach((button) => button.addEventListener("click", () => respondWorkflow(button)));
   list.querySelectorAll("[data-replaces]").forEach((d) => d.addEventListener("toggle", async () => {
     const box = d.querySelector("div");
@@ -1832,7 +1904,8 @@ function renderWorkflowItems(items) {
       const old = await json(`/api/workflows/${d.dataset.replaces}`);
       const approved = (old.events || []).some((e) => e.kind === "responded" && e.to_state === "approved");
       box.innerHTML = `<p class="hint">${approved ? "It had been approved. " : ""}Now ${esc(old.state)}.</p>
-        <p><strong>${esc(old.title)}</strong></p>${renderMarkdown(old.summary)}`;
+        <p><strong>${esc(old.title)}</strong></p><div class="wf-plan">${renderMarkdown(old.summary)}</div>`;
+      linkNumbersIn(box);
     } catch (err) {
       box.textContent = err.message;
     }

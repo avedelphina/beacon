@@ -300,7 +300,7 @@ struct CardView: View {
                     DiscussButton(agent: card.assignee, draft: ChatCards.draft(card: card.id))
                 }
                 if let body = card.body, !body.isEmpty {
-                    Section("Description") { Text(AgentText.render(body)).textSelection(.enabled) }
+                    Section("Description") { Text(ChatCards.render(body)).textSelection(.enabled) }
                 }
                 if !card.sources.isEmpty {
                     Section("Links") { SourceLinks(card: card) }
@@ -311,7 +311,7 @@ struct CardView: View {
                             Text(verbatim: "\(event.author) · \(Date(timeIntervalSince1970: event.createdAt).formatted(date: .abbreviated, time: .shortened))")
                                 .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                             // What someone said stands out from what only happened.
-                            Text(AgentText.render(event.body ?? event.kind)).textSelection(.enabled)
+                            Text(ChatCards.render(event.body ?? event.kind)).textSelection(.enabled)
                                 .foregroundStyle(event.kind == "comment" || event.kind == "answer" ? .primary : .secondary)
                         }
                     }
@@ -327,6 +327,7 @@ struct CardView: View {
             }
             if let problem { Section { Text(problem).foregroundStyle(.red) } }
         }
+        .numberLinks()
         #if !os(macOS)  // a Mac's panel keeps the window's title, "Board"
         .navigationTitle("Card #\(id)")
         .inlineTitle()

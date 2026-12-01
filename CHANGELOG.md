@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Numbers open what they name** in chat, request plans and card text, on the web page and in the app.
+  "request #12" in older text opens the request; "project #3" and "PR #15" are left as text.
+
+### Fixed
+
+- The page header no longer covers the top of popups in the web page.
+
+### Changed
+
+- **A workflow request is written `!12`, a card `#12`.** They are numbered apart, so a request written
+  `#5` opened card 5 in the app. Beacon's notices, card history, request lists and agent instructions now
+  use `!12`; ids and the API are unchanged. The agent-mesh skill (1.30.0) reaches hosts through their sync.
+
 ## [0.54.0] — 2026-11-30
 
 Yolo mode, and a Mac app that updates itself.
