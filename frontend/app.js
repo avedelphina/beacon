@@ -71,7 +71,7 @@ const api = {
   applyTemplate: (name, agentIds) => json(`/api/templates/${name}/apply`, "POST", { agent_ids: agentIds, confirm: true }),
   listWorkflows: () => json("/api/workflows?include_done=false"),
   respondWorkflow: (id, body) => json(`/api/workflows/${id}/respond`, "POST", body),
-  runCronJob: (id) => json(`/api/cron-jobs/${id}/run`, "POST"),
+  runCronJob: (id) => json(`/api/cron-jobs/${id}/run?confirm=true`, "POST"),
   dryRunCronJob: (id) => json(`/api/cron-jobs/${id}/dry-run`, "POST"),
 };
 

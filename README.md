@@ -2088,10 +2088,12 @@ a `confirm` field alongside an existing JSON body) — omit it and you get a
 200 describing the action instead of it running. See [Autonomy
 clearances](#autonomy-clearances).
 
-Cron jobs are an exception: they do not use the `confirm=true` gate because
-they are pre-authorized fleet records, persisted ahead of time and reviewed
-like any other fleet record. They are limited to a fixed set of v1 actions
-(`restart`, `status`, `push_config`) to keep the blast radius bounded.
+Scheduled cron runs are an exception: they do not use the `confirm=true` gate
+because the jobs are pre-authorized fleet records, persisted ahead of time and
+reviewed like any other fleet record. They are limited to a fixed set of v1
+actions (`restart`, `status`, `push_config`) to keep the blast radius bounded.
+Running a job by hand (**Run now**, `POST /api/cron-jobs/{id}/run`) is not
+scheduled, so it needs `confirm=true` as its action does.
 
 ## Audit log
 
@@ -2109,7 +2111,7 @@ the streamed operations (deploy, update, config push, decommission) then record
 It is not on a member's route list, so only operators and the MCP token can read
 it. Rows are never changed except for their outcome.
 
-Cron job runs have no confirm gate, so the runner records them itself: one row
+The cron runner records its runs itself, scheduled or by hand: one row
 per target agent for the actions that would need `confirm` (`restart`,
 `push_config`; not `status`), with `succeeded`, `failed` or `did not finish`
 (timed out). Runs by the scheduler tick have `via` = `scheduler` and the actor
