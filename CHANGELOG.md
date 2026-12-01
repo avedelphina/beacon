@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.58.1] — 2026-12-01
+
+The quiet-agent check no longer depends on agents syncing; cron runs are audited and "Run now" is gated.
+
+### Upgrading
+
+1. **A script that runs cron jobs by hand** (`POST /api/cron-jobs/{id}/run`) must add `?confirm=true`.
+2. **Back up the database** (stop `beacon` and `mcp`, copy `state/` outside the repository).
+3. `git fetch --tags && git checkout v0.58.1 && docker compose up -d --build`
+4. **Reload open web pages**, or **Run now** does nothing in them.
+5. **Check that the [scheduler tick](README.md#cron-jobs) is scheduled**, then point an outside monitor at
+   `/healthz/tick`.
+
+A table is added on the first start. Nobody is reported quiet for the first 15 minutes. No host changes
+and no app update. To go back to 0.58.0, check it out and rebuild.
+
 ### Added
 
 - **The scheduler tick tells about quiet agents**, so it works when no agent syncs any more.
