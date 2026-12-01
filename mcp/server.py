@@ -167,7 +167,9 @@ async def get_agent(agent_id: str) -> object:
 
 @mcp.tool(annotations=READ_ONLY)
 async def get_status(agent_id: str) -> object:
-    """Live status of an agent: running/stopped/failed/crash-looping/not-installed, PID, uptime."""
+    """Live status of an agent: running/stopped/failed/crash-looping/not-installed, PID, uptime, and
+    what runs it (systemd, launchd, docker, or served by another agent's gateway). "unknown" means the
+    host gave no usable answer, not that the agent is down."""
     return await _get(f"/api/agents/{_agent_path_id(agent_id)}/status")
 
 

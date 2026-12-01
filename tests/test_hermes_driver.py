@@ -111,7 +111,7 @@ def test_status_active(fake_ssh):
     fake_ssh.result = SSHResult(ok=True, stdout=systemctl_stdout(), stderr="", returncode=0)
     result = hermes.status(make_agent(), make_host())
     assert result == {
-        "reachable": True, "state": "active", "active_state": "active",
+        "reachable": True, "runtime": "systemd", "state": "active", "active_state": "active",
         "sub_state": "running", "pid": 1234, "since": "Wed 2026-08-26 23:10:01 CEST",
     }
     assert "systemctl --user show" in fake_ssh.last_command
@@ -305,15 +305,15 @@ def test_apply_fix_unknown_raises_before_any_ssh(fake_ssh):
     assert fake_ssh.calls == []
 
 
-@pytest.mark.parametrize("fix,expected_substring", [
-    ("install-and-start", "gateway install"),
-    ("restart-failed", "reset-failed"),
-    ("start", "gateway start"),
-    ("uninstall-orphan", "gateway uninstall"),
-    ("enable-linger", "enable-linger"),
+@pytest.mark.parametrize("fix,expected_substring,found", [
+    ("install-and-start", "gateway install", {"load_state": "not-found"}),
+    ("restart-failed", "reset-failed", {"active_state": "failed", "sub_state": "failed"}),
+    ("start", "gateway start", {"active_state": "inactive", "sub_state": "dead"}),
+    ("uninstall-orphan", "gateway uninstall", {"profile_dir": "no"}),
+    ("enable-linger", "enable-linger", {"linger": "no"}),
 ])
-def test_apply_fix_commands(fake_ssh, fix, expected_substring):
-    fake_ssh.result = SSHResult(ok=True, stdout="", stderr="", returncode=0)
+def test_apply_fix_commands(fake_ssh, fix, expected_substring, found):
+    fake_ssh.result = SSHResult(ok=True, stdout=reconcile_stdout(**found), stderr="", returncode=0)
     result = hermes.apply_fix(make_agent(), make_host(), fix)
     assert result["ok"] is True
     assert expected_substring in fake_ssh.last_command
@@ -612,6 +612,8 @@ def test_decommission_remove_user_script_fails_closed(fake_ssh, tmp_path):
         "if [ \"$2\" = \"userdel\" ]; then exit 24; fi\n"
     )
     os.chmod(bin_dir / "sudo", 0o755)
+    (bin_dir / "systemctl").write_text("#!/bin/sh\n")  # these actions need systemd
+    os.chmod(bin_dir / "systemctl", 0o755)
 
     result = subprocess.run(
         ["bash", "-s"], input=script, text=True, capture_output=True,

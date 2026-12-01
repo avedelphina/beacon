@@ -32,6 +32,12 @@ RUNTIME_ENV = 'export XDG_RUNTIME_DIR="/run/user/$(id -u)"'
 # Header of every multi-line script piped to `bash -s`.
 PREAMBLE = f"set -e\n{RUNTIME_ENV}\n{PATH_PREFIX}"
 
+# First step of every action that manages the service with systemd. On a Mac
+# (launchd) these would half-work: a config push, for one, saved the keys and
+# then found "nothing running to restart".
+NEEDS_SYSTEMD = ('command -v systemctl >/dev/null 2>&1 || '
+                 '{ echo "[beacon] not supported here: this host has no systemd. Nothing was changed."; exit 64; }')
+
 
 def named_profile(agent: Agent) -> str | None:
     """The agent's profile, or None for Hermes's default (unnamed) one."""
@@ -50,7 +56,39 @@ def target_user(agent: Agent) -> str | None:
     return agent.desired.get("os_user") or None
 
 
+def launchd_label(agent: Agent) -> str:
+    """Hermes's own name for the service on macOS (its get_launchd_label)."""
+    profile = named_profile(agent)
+    return agent.desired.get("service") or (f"ai.hermes.gateway-{profile}" if profile else "ai.hermes.gateway")
+
+
+def container_of(agent: Agent) -> str | None:
+    return agent.desired.get("container") or None
+
+
+def served_by(agent: Agent) -> str | None:
+    """The agent whose gateway serves this one (reach.via): it has no service of its own."""
+    return agent.reach.via if agent.reach else None
+
+
+def _require_own_service(agent: Agent, action: str, docker: bool = False) -> None:
+    """Refuse, before any SSH, an action that would hit something other than
+    this agent. For a profile served by another gateway, installing or starting
+    "its" service runs a second gateway beside the one that serves it. For an
+    agent in Docker, Hermes's commands would run against the host's own
+    install, if it has one. `docker`: the action handles containers itself."""
+    if door := served_by(agent):
+        raise ValueError(f"{action} is not supported for {agent.id}: {door}'s gateway serves it, and it has no "
+                         "service of its own. Nothing was changed.")
+    if container_of(agent) and not docker:
+        raise ValueError(f"{action} is not supported for {agent.id}: it runs in Docker, where only Restart agent "
+                         "is supported. Nothing was changed.")
+
+
 def profile_home(agent: Agent) -> str:
+    if container_of(agent):  # expanded inside the container (_in_container)
+        profile = named_profile(agent)
+        return "${HERMES_HOME:-/opt/data}" + (f"/profiles/{profile}" if profile else "")
     # $HOME, not ~ — tilde only expands unquoted, and reconcile() uses this
     # inside a quoted `[ -d "..." ]` test where a literal ~ silently never matches.
     profile = named_profile(agent)
@@ -77,43 +115,135 @@ def _validate_agent(agent: Agent) -> None:
         raise ValueError(f"desired.container {container!r} must match {CONTAINER_RE.pattern}")
 
 
+def _in_container(agent: Agent, command: str) -> str:
+    """Run `command` with sh inside the agent's container, as its user."""
+    user = str(agent.desired.get("container_user") or "hermes")
+    if not CONTAINER_RE.fullmatch(user):
+        raise ValueError(f"desired.container_user {user!r} must match {CONTAINER_RE.pattern}")
+    return ('d=docker; docker version >/dev/null 2>&1 || d="sudo -n docker"; '
+            f"$d exec -i -u {user} {container_of(agent)} sh -c {shlex.quote(command)}")
+
+
 def _wrap_for_user(agent: Agent, host: Host, command: str) -> str:
-    """Run `command` as agent.desired.os_user when it differs from the SSH
-    login user (the "new user" deploy mode installs Hermes under its own
-    account). `-i` gives a login shell so $HOME/PATH resolve for that user. `-n`: if sudo
-    would ask for a password, fail at once instead of hanging on a prompt no one
-    can answer over a piped session.
+    """Run `command` where the agent runs: inside its container if it has one
+    (never on the host, whose own Hermes is another agent's), otherwise on the
+    host as its user."""
+    _validate_agent(agent)
+    if container_of(agent):
+        return f"bash -c {shlex.quote(_in_container(agent, command))}"
+    return _as_host_user(agent, host, command)
+
+
+def _as_host_user(agent: Agent, host: Host, command: str) -> str:
+    """Run `command` on the host, as agent.desired.os_user when that differs
+    from the SSH login user (the "new user" deploy mode installs Hermes under
+    its own account). A login bash in that user's home, so $HOME and PATH are
+    theirs. Not `sudo -i`: it escapes the command for another shell, which
+    then drops its newlines and expands its variables, so a script of several
+    lines ran as something else. `-n`: if sudo would ask for a password, fail
+    at once instead of hanging on a prompt no one can answer over a piped
+    session.
     """
     _validate_agent(agent)
     user = target_user(agent)
     if user and user != host.ssh.user:
-        return f"sudo -n -u {shlex.quote(user)} -i bash -c {shlex.quote(command)}"
+        return f"sudo -n -u {shlex.quote(user)} -H bash -lc {shlex.quote('cd; ' + command)}"
     return command
 
 
 def _parse_kv(stdout: str) -> dict[str, str]:
-    return dict(line.split("=", 1) for line in stdout.splitlines() if "=" in line)
+    pairs = (line.split("=", 1) for line in stdout.splitlines() if "=" in line)
+    return {key.strip(): value.strip() for key, value in pairs}
 
 
-# systemd ActiveState -> Beacon state; anything unlisted reads as inactive.
-_STATES = {"active": "active", "reloading": "active", "failed": "failed",
+# What each service manager says -> Beacon state. Anything unlisted is
+# "unknown": a state Beacon does not know is not a stopped agent.
+_STATES = {"active": "active", "reloading": "active", "failed": "failed", "inactive": "inactive",
            "activating": "starting", "deactivating": "stopping"}
+_LAUNCHD_STATES = {"running": "active", "not running": "inactive"}
+_CONTAINER_STATES = {"running": "active", "restarting": "crashlooping", "created": "inactive", "exited": "inactive",
+                     "paused": "inactive", "removing": "stopping", "dead": "failed"}
+
+
+def _pid(value: str | None) -> int | None:
+    return int(value) if value and value.isdigit() and value != "0" else None
+
+
+def _container_status(agent: Agent, host: Host) -> dict:
+    """Docker's word on the container, asked as the SSH login user (the agent's
+    own account has no business with Docker). It says nothing about the gateway
+    inside: under s6 that can be half down in a running container."""
+    name = container_of(agent)
+    fields_wanted = "Status={{.State.Status}}{{println}}Pid={{.State.Pid}}{{println}}StartedAt={{.State.StartedAt}}"
+    inspect = f"docker inspect --type container -f {shlex.quote(fields_wanted)} {shlex.quote(name)}"
+    result = ssh.run(host, f"{inspect} || sudo -n {inspect}")
+    if err := result.transport_error:
+        return {"reachable": False, "runtime": "docker", "state": "unreachable", "detail": err}
+
+    fields = _parse_kv(result.stdout)
+    raw = fields.get("Status")
+    if not raw:
+        if re.search(r"no such (container|object)", result.stderr, re.IGNORECASE):
+            return {"reachable": True, "runtime": "docker", "state": "not-installed",
+                    "detail": f"no container {name!r} on host"}
+        return {"reachable": True, "runtime": "docker", "state": "unknown",
+                "detail": f"Docker gave no answer: {result.stderr.strip() or 'no output'}"}
+    state = _CONTAINER_STATES.get(raw, "unknown")
+    return {
+        "reachable": True, "runtime": "docker", "state": state, "active_state": raw, "sub_state": None,
+        "pid": _pid(fields.get("Pid")),
+        "since": fields.get("StartedAt") if state == "active" else None,
+        "detail": "this is the container; the gateway inside it was not checked",
+    }
+
+
+def _launchd_status(agent: Agent, fields: dict[str, str], stderr: str) -> dict:
+    raw = fields.get("state")
+    state = _LAUNCHD_STATES.get(raw or "", "unknown")
+    result = {"reachable": True, "runtime": "launchd", "state": state, "active_state": raw, "sub_state": None,
+              "pid": _pid(fields.get("pid")), "since": None}
+    if raw is None:
+        # Not "not-installed": Hermes runs the gateway as a plain process
+        # where launchd cannot supervise it.
+        result["detail"] = (f"launchd gave no state for {launchd_label(agent)!r}; the gateway may run outside it"
+                            + (f" ({stderr.strip()})" if stderr.strip() else ""))
+    return result
 
 
 def status(agent: Agent, host: Host) -> dict:
+    _validate_agent(agent)
+    if door := served_by(agent):
+        return {"runtime": "served", "state": "unknown",
+                "detail": f"{door}'s gateway serves this agent; see {door} for its state"}
+    if container_of(agent):
+        return _container_status(agent, host)
+
     unit = shlex.quote(service_name(agent))
-    inner = f"{RUNTIME_ENV}; {PATH_PREFIX}; systemctl --user show {unit} --no-page -p LoadState,ActiveState,SubState,MainPID,ActiveEnterTimestamp"
+    # One leading blank: only the service's own lines, not those of its
+    # endpoints, which are indented further.
+    inner = (
+        f'{RUNTIME_ENV}; {PATH_PREFIX}; if [ "$(uname -s)" = Darwin ]; then echo Runtime=launchd; '
+        f'launchctl print "gui/$(id -u)/"{shlex.quote(launchd_label(agent))} | grep -E "^[[:space:]](state|pid) = "; '
+        f"else systemctl --user show {unit} --no-page -p LoadState,ActiveState,SubState,MainPID,ActiveEnterTimestamp; fi"
+    )
     result = ssh.run(host, _wrap_for_user(agent, host, inner))
 
     if err := result.transport_error:
         return {"reachable": False, "state": "unreachable", "detail": err}
 
     fields = _parse_kv(result.stdout)
+    if fields.get("Runtime") == "launchd":
+        return _launchd_status(agent, fields, result.stderr)
 
     if fields.get("LoadState") == "not-found":
-        return {"reachable": True, "state": "not-installed", "detail": f"no unit {service_name(agent)!r} on host"}
+        return {"reachable": True, "runtime": "systemd", "state": "not-installed",
+                "detail": f"no unit {service_name(agent)!r} on host"}
+    if not fields.get("ActiveState"):
+        # No systemd, or no user manager to ask (lingering off, wrong user).
+        return {"reachable": True, "state": "unknown",
+                "detail": f"systemd gave no answer: {result.stderr.strip() or 'no output'}"}
 
-    active_state = fields.get("ActiveState", "unknown")
+    active_state = fields["ActiveState"]
     sub_state = fields.get("SubState")
     if active_state == "activating" and sub_state == "auto-restart":
         # Found on a real box: a unit whose profile dir had been deleted kept
@@ -121,14 +251,15 @@ def status(agent: Agent, host: Host) -> dict:
         # "activating" would read as a normal first start, not a crash loop.
         state = "crashlooping"
     else:
-        state = _STATES.get(active_state, "inactive")
+        state = _STATES.get(active_state, "unknown")
 
     return {
         "reachable": True,
+        "runtime": "systemd",
         "state": state,
         "active_state": active_state,
         "sub_state": sub_state,
-        "pid": int(fields["MainPID"]) if fields.get("MainPID", "0") != "0" else None,
+        "pid": _pid(fields.get("MainPID")),
         "since": fields.get("ActiveEnterTimestamp") or None,
     }
 
@@ -139,6 +270,11 @@ def logs(agent: Agent, host: Host, lines: int = 200) -> str:
     # Keep the generated $HOME default unquoted so the remote shell expands it;
     # quote only operator-supplied paths to prevent command injection.
     log_path = shlex.quote(configured_log_path) if configured_log_path else f"{profile_home(agent)}/logs/gateway.log"
+    if container_of(agent) and not configured_log_path:
+        # `docker logs` also answers for a stopped container, where exec cannot.
+        inside = _in_container(agent, f"tail -n {int(lines)} {log_path}")
+        command = f"{inside} || $d logs --tail {int(lines)} {container_of(agent)} 2>&1"
+        return _log_text(ssh.run(host, f"bash -c {shlex.quote(command)}"))
     unit = shlex.quote(service_name(agent))
     # Fall back to the journal when the app-level log file doesn't exist yet —
     # a unit that has never started successfully (bad profile, missing venv)
@@ -146,10 +282,15 @@ def logs(agent: Agent, host: Host, lines: int = 200) -> str:
     inner = (
         f"{RUNTIME_ENV}; "
         f"if [ -f {log_path} ]; then tail -n {int(lines)} {log_path}; "
-        f"else journalctl --user -u {unit} -n {int(lines)} --no-pager --output=short-iso; fi"
+        f"elif command -v journalctl >/dev/null 2>&1; then "
+        f"journalctl --user -u {unit} -n {int(lines)} --no-pager --output=short-iso; "
+        f'else echo "no log file, and this host has no journal" >&2; exit 1; fi'
     )
-    result = ssh.run(host, _wrap_for_user(agent, host, inner))
+    # A configured log_path is a path on the host, for an agent in Docker too.
+    return _log_text(ssh.run(host, _as_host_user(agent, host, inner)))
 
+
+def _log_text(result: ssh.SSHResult) -> str:
     if err := result.transport_error:
         return f"[unreachable] {err}"
     return result.stdout if result.ok else f"[error] {result.stderr.strip()}"
@@ -188,6 +329,7 @@ fi
 
     return f"""\
 {PREAMBLE}
+{NEEDS_SYSTEMD}
 
 if command -v hermes >/dev/null 2>&1; then
   echo "[beacon] hermes already installed ($(hermes --version 2>&1 | head -1))"
@@ -220,6 +362,7 @@ def _new_user_script(agent: Agent) -> str:
     inner = _bringup_script(agent)
     return f"""\
 set -e
+{NEEDS_SYSTEMD}
 if id -u {user} >/dev/null 2>&1; then
   echo "[beacon] user {agent.desired['os_user']} already exists"
 else
@@ -235,6 +378,7 @@ BEACON_INNER
 
 
 def deploy(agent: Agent, host: Host) -> Iterator[str]:
+    _require_own_service(agent, "Deploy")
     validate_deploy(agent)
     mode = agent.desired.get("install_mode", "simple")
     script = _new_user_script(agent) if mode == "new-user" else _bringup_script(agent)
@@ -267,6 +411,7 @@ def decommission(agent: Agent, host: Host, purge: bool = False, remove_user: boo
     same install, not this agent's alone. `remove_user` additionally deletes
     the OS account (only meaningful for a new-user-mode agent).
     """
+    _require_own_service(agent, "Decommission")
     _validate_agent(agent)
     if remove_user and not target_user(agent):
         raise ValueError("remove_user requires desired.os_user")
@@ -279,6 +424,7 @@ def decommission(agent: Agent, host: Host, purge: bool = False, remove_user: boo
         user = shlex.quote(agent.desired["os_user"])
         script = f"""\
 set -e
+{NEEDS_SYSTEMD}
 sudo -n -u {user} -i bash -s <<'BEACON_INNER'
 {inner}
 BEACON_INNER
@@ -411,7 +557,8 @@ def validate_config(config: dict) -> list[dict]:
 def _read_live_config(agent: Agent, host: Host) -> tuple[dict, list[str]]:
     home = profile_home(agent)
     script = (
-        f'cat "{home}/config.yaml" 2>/dev/null\n'
+        # Unreadable is an error, not an empty config: that would read as drift.
+        f'if [ -e "{home}/config.yaml" ]; then cat "{home}/config.yaml" || exit 1; fi\n'
         f'echo "__BEACON_ENV_KEYS__"\n'
         # key NAMES only — values are secrets and must never leave the host.
         f'grep -oE "^[A-Za-z_][A-Za-z0-9_]*=" "{home}/.env" 2>/dev/null | sed "s/=$//"\n'
@@ -419,7 +566,9 @@ def _read_live_config(agent: Agent, host: Host) -> tuple[dict, list[str]]:
     result = ssh.run(host, _wrap_for_user(agent, host, script), timeout=15)
     if err := result.transport_error:
         raise RuntimeError(err)
-    config_part, _, env_part = result.stdout.partition("__BEACON_ENV_KEYS__\n")
+    config_part, marker, env_part = result.stdout.partition("__BEACON_ENV_KEYS__\n")
+    if not marker:  # the script did not get that far (a stopped container, no sudo, an unreadable file)
+        raise RuntimeError(f"could not read the configuration: {result.stderr.strip() or 'no output'}")
     live_config = yaml.safe_load(config_part) or {}
     if not isinstance(live_config, dict):
         live_config = {}
@@ -488,6 +637,7 @@ def push_config(agent: Agent, host: Host) -> Iterator[str]:
     reported success. Unknown top-level keys pass with a streamed warning,
     matching the CLI's custom-key support.
     """
+    _require_own_service(agent, "Config push")
     _validate_agent(agent)
     desired_config = agent.desired.get("config") or {}
     if not desired_config:
@@ -504,7 +654,7 @@ def push_config(agent: Agent, host: Host) -> Iterator[str]:
 
     cmd_prefix = _cmd_prefix(agent)
     unit = shlex.quote(service_name(agent))
-    lines = [PREAMBLE, ""]
+    lines = [PREAMBLE, NEEDS_SYSTEMD, ""]
     for finding in schema_findings:  # warnings only — errors raised above
         # shlex.quote the whole message: detail text is built from operator
         # YAML keys and must not expand inside the remote shell.
@@ -542,6 +692,19 @@ FIXES = {
 }
 
 
+_FINDING_SEVERITY = {"active": "ok", "starting": "info", "inactive": "warn", "stopping": "warn", "unknown": "warn"}
+
+
+def _status_finding(found: dict) -> list[dict]:
+    """Reconcile where Beacon can look but has no fixes: what status() says, no more."""
+    state, raw = found["state"], found.get("active_state")
+    summary = f"{found.get('runtime', 'service')}: {raw or state}"
+    if found.get("detail"):
+        summary += f" ({found['detail']})"
+    severity = "info" if found.get("runtime") == "served" else _FINDING_SEVERITY.get(state, "critical")
+    return [{"id": "healthy" if state == "active" else state, "severity": severity, "summary": summary, "fix": None}]
+
+
 def reconcile(agent: Agent, host: Host) -> list[dict]:
     """Read-only diagnosis of the drift/breakage patterns found in the wild:
     an orphaned unit (profile dir deleted, unit left behind), a unit stuck in
@@ -550,11 +713,14 @@ def reconcile(agent: Agent, host: Host) -> list[dict]:
     Each finding names a `fix` id for apply_fix() — nothing here mutates state.
     """
     _validate_agent(agent)
+    if served_by(agent) or container_of(agent):
+        return _status_finding(status(agent, host))
     unit = shlex.quote(service_name(agent))
     home = profile_home(agent)
     target = target_user(agent) or host.ssh.user
     script = (
         f"{RUNTIME_ENV}; {PATH_PREFIX}\n"
+        f'echo "OS=$(uname -s)"\n'
         f'echo "HERMES_PRESENT=$(command -v hermes >/dev/null 2>&1 && echo yes || echo no)"\n'
         f'echo "PROFILE_DIR=$([ -d "{home}" ] && echo yes || echo no)"\n'
         f"systemctl --user show {unit} --no-page -p LoadState,ActiveState,SubState,MainPID\n"
@@ -566,6 +732,8 @@ def reconcile(agent: Agent, host: Host) -> list[dict]:
         return [{"id": "unreachable", "severity": "critical", "summary": err, "fix": None}]
 
     fields = _parse_kv(result.stdout)
+    if fields.get("OS") == "Darwin":
+        return _status_finding(status(agent, host))
     findings = []
 
     if fields.get("HERMES_PRESENT") == "no":
@@ -578,7 +746,11 @@ def reconcile(agent: Agent, host: Host) -> list[dict]:
     active_state = fields.get("ActiveState", "inactive")
     sub_state = fields.get("SubState", "dead")
 
-    if not profile_exists:
+    if not fields.get("LoadState") or not fields.get("ActiveState"):
+        # No answer is not "no service": offering to install one could start a second gateway.
+        findings.append({"id": "unknown", "severity": "warn",
+                          "summary": f"systemd gave no answer: {result.stderr.strip() or 'no output'}", "fix": None})
+    elif not profile_exists:
         if unit_loaded:
             findings.append({"id": "orphaned-unit", "severity": "critical",
                               "summary": f"{service_name(agent)!r} is installed but its profile dir ({home}) is gone",
@@ -629,8 +801,16 @@ def _run_command(agent: Agent, host: Host, command: str, timeout: int = 60, as_a
 
 
 def apply_fix(agent: Agent, host: Host, fix: str) -> dict:
+    """Run a fix that reconcile() offers at this moment. The caller may be
+    acting on an old answer or none at all, and the wrong fix can start a
+    second gateway beside a healthy one."""
     _validate_agent(agent)
-    return _run_command(agent, host, _fix_command(agent, fix))
+    command = _fix_command(agent, fix)
+    findings = reconcile(agent, host)
+    if fix not in {finding["fix"] for finding in findings}:
+        now = "; ".join(finding["summary"] for finding in findings)
+        raise ValueError(f"Reconcile does not offer {fix!r} for {agent.id} now ({now}). Nothing was changed.")
+    return _run_command(agent, host, command)
 
 
 def restart(agent: Agent, host: Host) -> dict:
@@ -640,6 +820,7 @@ def restart(agent: Agent, host: Host) -> dict:
     the old process and waits for the new one to report runtime-ready,
     which took longer than 60s in practice.
     """
+    _require_own_service(agent, "Restart gateway")
     _validate_agent(agent)
     return _run_command(agent, host, f"{_cmd_prefix(agent)} gateway restart", timeout=120)
 
@@ -656,12 +837,14 @@ def restart_agent(agent: Agent, host: Host) -> dict:
     login user is often not in the docker group; it fails closed if sudo
     would prompt.
     """
+    _require_own_service(agent, "Restart agent", docker=True)
     _validate_agent(agent)
-    if container := agent.desired.get("container"):
+    if container := container_of(agent):
         restart = f"docker restart -t 120 {shlex.quote(container)}"
         # Not as os_user: that account has no business owning the container.
         return _run_command(agent, host, f"{restart} || sudo -n {restart}", timeout=180, as_agent_user=False)
-    return _run_command(agent, host, f"systemctl --user restart {shlex.quote(service_name(agent))}", timeout=120)
+    return _run_command(agent, host, f"{NEEDS_SYSTEMD}; systemctl --user restart {shlex.quote(service_name(agent))}",
+                        timeout=120)
 
 
 PLUGIN_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
@@ -688,6 +871,7 @@ def update_plugin(agent: Agent, host: Host, plugin: str) -> dict:
     resolve one from the other short of guessing, so the caller needs the
     "source"/install-dir identifier, not the display name.
     """
+    _require_own_service(agent, "Plugin update")
     _validate_agent(agent)
     if not PLUGIN_NAME_RE.match(plugin):
         raise ValueError(f"plugin name {plugin!r} must match {PLUGIN_NAME_RE.pattern}")
@@ -710,6 +894,7 @@ def update_agent(agent: Agent, host: Host) -> Iterator[str]:
     profile sharing one install). Runs as whichever OS user this agent's
     install actually lives under, not scoped by -p profile.
     """
+    _require_own_service(agent, "Update")
     _validate_agent(agent)
     script = f"""\
 {PREAMBLE}
@@ -868,24 +1053,15 @@ def _secret_shell(agent: Agent, host: Host, box: str, script: str, stdin: str | 
     container, if it has one), and return what it marked with `BEACON:`. Neither the command
     nor any error carries a value: values travel only on stdin and marked stdout.
 
-    Not _wrap_for_user: its `sudo -i` expands `$var` in the outer login shell, and a
-    profile's output would mix with the answer.
+    Not _wrap_for_user: what its login shell's profile prints would mix with the answer.
     """
     _validate_agent(agent)
-    container = agent.desired.get("container")
-    home = profile_home(agent)
-    if container:
-        profile = named_profile(agent)
-        home = "${HERMES_HOME:-/opt/data}" + (f"/profiles/{profile}" if profile else "")
-    root = f"{home}/beacon-secrets"
+    container = container_of(agent)
+    root = f"{profile_home(agent)}/beacon-secrets"
     inner = (f'set -e; umask 077; mkdir -p "{root}/inbox" "{root}/outbox"; '
              f'chmod 700 "{root}" "{root}/inbox" "{root}/outbox"; cd "{root}/{box}"; {script}')
     if container:
-        user = str(agent.desired.get("container_user") or "hermes")
-        if not CONTAINER_RE.fullmatch(user):
-            raise ValueError(f"desired.container_user {user!r} must match {CONTAINER_RE.pattern}")
-        inner = ('d=docker; docker version >/dev/null 2>&1 || d="sudo -n docker"; '
-                 f"$d exec -i -u {user} {container} sh -c {shlex.quote(inner)}")
+        inner = _in_container(agent, inner)
     command = f"bash -c {shlex.quote(inner)}"
     if not container and (os_user := target_user(agent)) and os_user != host.ssh.user:
         command = f"sudo -n -u {shlex.quote(os_user)} -H {command}"
