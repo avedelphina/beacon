@@ -21,6 +21,7 @@
         "url": "https://git.example.com/infra"
       }
     ],
+    "merged_into": null,
     "name": "infra",
     "owner": "tom@example.com",
     "paused_by": null,

@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS projects (
     status_at   REAL,
     links       TEXT NOT NULL DEFAULT '[]',  -- JSON [{url, label}]: tickets, repositories
     evidence    TEXT,                        -- when done: JSON {links, none_because}; a claim, never checked
+    merged_into INTEGER,                     -- folded into that project (projects.merge); its name leads there
     active_at   REAL NOT NULL DEFAULT 0,     -- created, reopened, resumed or planned: the stall clock starts no earlier
     stall_step  INTEGER NOT NULL DEFAULT 0,  -- 1 owner reminded, 2 person told, 3 paused (projects.check_stalled)
     stall_at    REAL,                        -- when; a step older than the last activity no longer counts
@@ -533,6 +534,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     for column in ("apns_token", "apns_env", "sounds", "preview_key"):
         if device_columns and column not in device_columns:
             conn.execute(f"ALTER TABLE app_devices ADD COLUMN {column} TEXT")
+    project_columns = {row[1] for row in conn.execute("PRAGMA table_info(projects)")}
+    if project_columns and "merged_into" not in project_columns:
+        conn.execute("ALTER TABLE projects ADD COLUMN merged_into INTEGER")
     thread_columns = {row[1] for row in conn.execute("PRAGMA table_info(chat_threads)")}
     if thread_columns and "guest" not in thread_columns:
         conn.execute("ALTER TABLE chat_threads ADD COLUMN guest TEXT")

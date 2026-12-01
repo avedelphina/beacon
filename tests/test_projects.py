@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import board, mesh, notify, opstore, policy, projects, scheduler
+from backend import board, mesh, notify, opstore, policy, projects, scheduler, store
 from backend.app import app
 from tests.test_board import _tool
 from tests.test_members import ANN, BOB, TOM, people  # noqa: F401 (fixture)
@@ -146,6 +146,46 @@ def test_renaming_takes_the_cards_along(world):
     assert board.get_card(card)["project"] == "New name"
     board.update_card("a1", card, project="")
     assert board.get_card(card)["project"] is None
+
+
+def test_a_persons_note_on_a_project_they_steer_reaches_those_working_on_it(world):
+    made = projects.create(ANN, "Photos", owner="a1", **GOAL)
+    card = board.create_card("a1", "Test h1", project="Photos", assignee="a2")
+    kinds = lambda: [e["kind"] for e in projects.get(TOM, made["id"])["events"]]
+    projects.comment("a2", made["id"], "Started.")
+    projects.comment("beacon", made["id"], "As an agent would.")
+    assert "steer" not in kinds() and not any("Steering note" in m for m in _mail("a2"))
+    projects.comment(ANN, made["id"], "Do the phone first, see #12.")
+    assert kinds()[-1] == "steer"
+    for agent in ("a1", "a2"):                                    # the owner, and who has an open card
+        assert "Steering note from ann@example.com" in _mail(agent)[-1] and "Do the phone first" in _mail(agent)[-1]
+    board.update_card("a2", card["id"], assignee="a1")
+    board.update_card("a1", card["id"], assignee="a2")
+    assert "left steering notes" in _mail("a2")[-1]               # a card's notice says to read them
+
+
+def test_two_projects_become_one_and_the_old_name_leads_there(world):
+    keep = projects.create(TOM, "Backups", owner="a1", **GOAL)
+    twin = projects.create(TOM, "Backup", owner="a2", confirm_new=True, links=[{"url": "https://git.example.com/b"}], **GOAL)
+    card = board.create_card("a1", "Test h2", project="Backup", assignee="a2")
+    projects.add_milestone(TOM, twin["id"], "First restore", "one host restored")
+    for actor in ("a1", "beacon", BOB):                           # not a person who steers both
+        with pytest.raises((projects.NotAllowed, store.NotFound)):
+            projects.merge(actor, twin["id"], keep["id"])
+    with pytest.raises(ValueError, match="into itself"):
+        projects.merge(TOM, keep["id"], keep["id"])
+    merged = projects.merge(TOM, twin["id"], keep["id"])
+    assert [c["id"] for c in merged["card_list"]] == [card["id"]] and board.get_card(card["id"])["project"] == "Backups"
+    assert [m["title"] for m in merged["milestones"]] == ["First restore"]
+    assert [link["url"] for link in merged["links"]] == ["https://git.example.com/b"]
+    old = projects.get(TOM, twin["id"])
+    assert (old["state"], old["merged_into"], old["card_list"]) == ("abandoned", keep["id"], [])
+    assert "merged into this one" in _mail("a2")[-1]
+    assert board.create_card("a2", "Later", project="backup")["project"] == "Backups"   # the old name still works
+    with pytest.raises(ValueError, match="already merged"):
+        projects.merge(TOM, twin["id"], keep["id"])
+    assert projects.update(TOM, twin["id"], state="active")["merged_into"] is None       # reopened: its own again
+    assert board.create_card("a2", "Its own", project="Backup")["project"] == "Backup"
 
 
 def test_an_agent_is_not_shown_hidden_intake_cards_through_a_project(world):

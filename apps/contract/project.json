@@ -104,6 +104,7 @@
       "url": "https://git.example.com/infra"
     }
   ],
+  "merged_into": null,
   "milestones": [
     {
       "can_change": true,

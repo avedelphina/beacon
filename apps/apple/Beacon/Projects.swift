@@ -5,7 +5,10 @@ import SwiftUI
 // and saying where it stands. Creating projects, editing goals and milestones, and closing them stay
 // in the web page.
 
-nonisolated struct ProjectRights: Decodable, Sendable { let steer: Bool }
+nonisolated struct ProjectRights: Decodable, Sendable {
+    let steer: Bool
+    let goal: Bool?            // may change the goal and done-when
+}
 
 nonisolated struct ProjectSummary: Decodable, Identifiable, Sendable {
     let id: Int
@@ -53,13 +56,36 @@ nonisolated struct Project: Decodable, Identifiable, Sendable {
     let events: [ProjectEvent]
     let cardList: [CardSummary]
     let can: ProjectRights
+    let mergedInto: Int?       // folded into that project
 
     var isClosed: Bool { state == "done" || state == "abandoned" }
 }
 
+/// Only what is set is sent: an untouched goal would read as an attempt to set it.
 nonisolated struct ProjectChange: Encodable, Sendable {
     var state: String?
     var status: String?
+    var name: String?
+    var goal: String?
+    var doneWhen: String?
+    var owner: String?         // "": the operators
+
+    enum CodingKeys: String, CodingKey {
+        case state, status, name, goal, owner
+        case doneWhen = "done_when"
+    }
+
+    /// What differs from the project as it was loaded, of what was typed.
+    static func edits(from old: Project, name: String, goal: String, doneWhen: String, owner: String, status: String) -> ProjectChange {
+        func changed(_ typed: String, _ was: String?) -> String? {
+            let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+            return typed == (was ?? "") ? nil : typed
+        }
+        return ProjectChange(status: changed(status, old.status), name: changed(name, old.name), goal: changed(goal, old.goal),
+                             doneWhen: changed(doneWhen, old.doneWhen), owner: changed(owner, old.owner))
+    }
+
+    var isEmpty: Bool { [state, status, name, goal, doneWhen, owner].allSatisfy { $0 == nil } }
 }
 
 nonisolated enum Projects {
@@ -149,7 +175,9 @@ struct ProjectView: View {
 
     @State private var project: Project?
     @State private var status = ""
-    @State private var comment = ""
+    @State private var noting = false
+    @State private var editing = false
+    @State private var merging = false
     @State private var confirmPause = false
     @State private var working = false
     @State private var problem: String?
@@ -176,15 +204,25 @@ struct ProjectView: View {
                         Button("Resume project", systemImage: "play.circle") { change(ProjectChange(state: "active")) }.disabled(working)
                     }
                     DiscussButton(agent: project.owner, draft: ChatCards.draft(project: project.id))
+                    Button(project.can.steer ? "Add steering note…" : "Comment…", systemImage: "text.bubble") { noting = true }
+                    if project.can.steer || project.can.goal == true {
+                        Button("Edit or rename…", systemImage: "pencil") { editing = true }
+                    }
+                    if project.can.steer && project.mergedInto == nil {
+                        Button("Merge into another project…", systemImage: "arrow.triangle.merge") { merging = true }
+                    }
+                    if let into = project.mergedInto {
+                        Button("Merged into project #\(String(into)): open it", systemImage: "arrow.right.circle") { session.openProject = into }
+                    }
                 }
                 Section("Goal") {
-                    Text(project.goal.isEmpty ? AttributedString("None set") : AgentText.render(project.goal)).textSelection(.enabled)
+                    Text(project.goal.isEmpty ? AttributedString("None set") : ChatCards.render(project.goal)).textSelection(.enabled)
                     if let done = project.doneWhen, !done.isEmpty {
                         Fact("Done when", done)
                     }
                 }
                 Section {
-                    if let current = project.status { Text(AgentText.render(current)).textSelection(.enabled) }
+                    if let current = project.status { Text(ChatCards.render(current)).textSelection(.enabled) }
                     if let at = project.statusAt {
                         Text(Date(timeIntervalSince1970: at).formatted(.relative(presentation: .named)))
                             .font(.caption).foregroundStyle(.secondary)
@@ -219,20 +257,36 @@ struct ProjectView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: "\(event.author) · \(Date(timeIntervalSince1970: event.createdAt).formatted(date: .abbreviated, time: .shortened))")
                                 .font(.caption).foregroundStyle(.secondary)
-                            Text(AgentText.render(event.body)).textSelection(.enabled)
+                            if event.kind == "steer" { Text("Steering note").font(.caption.bold()).foregroundStyle(.orange) }
+                            // A milestone line's "#1" is the milestone's number, not a card's.
+                            Text(event.kind == "milestone" ? AgentText.render(event.body) : ChatCards.render(event.body)).textSelection(.enabled)
                         }
                     }
-                }
-                Section {
-                    WritingField("Comment", text: $comment).lineLimit(2...6)
-                    Button("Add comment", action: addComment)
-                        .disabled(working || comment.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .keyboardShortcut(.return, modifiers: .command)
                 }
             } else if problem == nil {
                 ProgressView()
             }
             if let problem { Section { Text(verbatim: problem).foregroundStyle(.red) } }
+        }
+        .numberLinks()
+        .sheet(isPresented: $noting) {
+            if let project {
+                ProjectNoteSheet(steering: project.can.steer) { text in
+                    send(onSuccess: {}) { client in try await client.send("POST", "/api/projects/\(id)/comments", json: ["text": text]) }
+                }
+            }
+        }
+        .sheet(isPresented: $editing) {
+            if let project { ProjectEditSheet(project: project) { change($0) } }
+        }
+        .sheet(isPresented: $merging) {
+            if let project {
+                ProjectMergeSheet(project: project) { into in
+                    send(onSuccess: { session.openProject = into }) { client in
+                        try await client.send("POST", "/api/projects/\(id)/merge", json: ["into": into])
+                    }
+                }
+            }
         }
         .phoneTitle("Project")
         .macHeader {
@@ -281,13 +335,6 @@ struct ProjectView: View {
         send(onSuccess: { status = "" }) { client in try await client.send("PATCH", "/api/projects/\(id)", json: change) }
     }
 
-    private func addComment() {
-        let text = comment.trimmingCharacters(in: .whitespacesAndNewlines)
-        send(onSuccess: { comment = "" }) { client in
-            try await client.send("POST", "/api/projects/\(id)/comments", json: ["text": text])
-        }
-    }
-
     /// Beacon answers a change with the project as it now is; who may do what is its rule, shown as it says it.
     private func send(onSuccess: @escaping () -> Void, _ request: @escaping (Client) async throws -> Project) {
         guard let client = session.client else { return }
@@ -301,6 +348,140 @@ struct ProjectView: View {
                 onChange()
             } catch APIError.loggedOut {
                 session.forget()
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
+    }
+}
+
+struct ProjectNoteSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let steering: Bool
+    let send: (String) -> Void
+    @State private var text = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    WritingField(steering ? "How the work should be done" : "Comment", text: $text).lineLimit(4...12)
+                } footer: {
+                    Text(steering ? "The project's owner and the agents with open cards in it are told, and it stays in the history."
+                                  : "It goes into the history, and the owner is told.")
+                }
+            }
+            .navigationTitle(steering ? "Steering note" : "Comment")
+            .inlineTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send") { send(text.trimmingCharacters(in: .whitespacesAndNewlines)); dismiss() }
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .sheetSize()
+    }
+}
+
+struct ProjectEditSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let project: Project
+    let save: (ProjectChange) -> Void
+    @State private var name = ""
+    @State private var goal = ""
+    @State private var doneWhen = ""
+    @State private var owner = ""
+    @State private var status = ""
+
+    private var edits: ProjectChange {
+        ProjectChange.edits(from: project, name: name, goal: goal, doneWhen: doneWhen, owner: owner, status: status)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Name") { TextField("Name", text: $name).labelsHidden().disabled(!project.can.steer) }
+                Section("Goal") { WritingField("Goal", text: $goal).lineLimit(2...8).disabled(project.can.goal != true) }
+                Section("Done when") { WritingField("Done when", text: $doneWhen).lineLimit(1...6).disabled(project.can.goal != true) }
+                Section {
+                    TextField("Owner", text: $owner).labelsHidden().autocorrectionDisabled().disabled(!project.can.steer)
+                } header: {
+                    Text("Owner")
+                } footer: {
+                    Text("An agent's id or a person's email. Empty: the operators.")
+                }
+                Section("Status") { WritingField("Status", text: $status).lineLimit(1...6).disabled(!project.can.steer) }
+            }
+            .navigationTitle("Edit project")
+            .inlineTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save(edits); dismiss() }
+                        .disabled(edits.isEmpty || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+        .sheetSize()
+        .onAppear {
+            name = project.name
+            goal = project.goal
+            doneWhen = project.doneWhen ?? ""
+            owner = project.owner ?? ""
+            status = project.status ?? ""
+        }
+    }
+}
+
+/// Which project this one is folded into. Beacon says no if you do not steer both.
+struct ProjectMergeSheet: View {
+    @Environment(Session.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    let project: Project
+    let merge: (Int) -> Void
+    @State private var others: [ProjectSummary] = []
+    @State private var chosen: ProjectSummary?
+    @State private var search = ""
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let problem { Text(verbatim: problem).foregroundStyle(.red) }
+                Section("The project that stays") {
+                    ForEach(others.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { other in
+                        Button { chosen = other } label: {
+                            HStack {
+                                Text(verbatim: other.name)
+                                Spacer()
+                                Text(Projects.progress(other.cards)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            .contentShape(.rect)
+                        }
+                        .tint(.primary).rowButton()
+                    }
+                }
+            }
+            .searchable(text: $search)
+            .navigationTitle("Merge “\(project.name)” into")
+            .inlineTitle()
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .confirmationDialog("Merge into “\(chosen?.name ?? "")”?",
+                                isPresented: Binding(get: { chosen != nil }, set: { if !$0 { chosen = nil } }), titleVisibility: .visible) {
+                Button("Merge", role: .destructive) {
+                    if let chosen { merge(chosen.id); dismiss() }
+                }
+            } message: {
+                Text("The cards and milestones of “\(project.name)” move there, and it is closed with its history.")
+            }
+        }
+        .sheetSize()
+        .task {
+            do {
+                let all: [ProjectSummary] = try await session.client?.get("/api/projects") ?? []
+                others = all.filter { $0.id != project.id }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             } catch {
                 problem = error.localizedDescription
             }

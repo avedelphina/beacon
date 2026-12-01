@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Steering notes on projects:** a comment from a person who steers a project is a steering note. Its
+  owner and the agents with open cards are told, and a card's notice says there are notes to read.
+- **Merge projects** (web page and app): cards, milestones and links move to the one that stays, the other
+  is closed with its history, and its old name leads there. For a person who steers both.
+- **Edit and rename projects** in the app (name, goal, done-when, owner, status); a name field on the web.
+- Card and request numbers in project text open them, on the web page and in the app.
 - **"Discuss" on a project** in the app: a conversation with its owner agent, if it is one you chat
   with. Needs a new app build; no server change.
 

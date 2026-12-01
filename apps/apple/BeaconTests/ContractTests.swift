@@ -593,6 +593,19 @@ struct FileTests {
     }
 }
 
+struct ProjectEditTests {
+    @Test func onlyWhatChangedIsSent() throws {
+        let project = try Client.decoder.decode(Project.self, from: contract("project.json"))
+        let same = ProjectChange.edits(from: project, name: project.name, goal: project.goal, doneWhen: project.doneWhen ?? "",
+                                       owner: project.owner ?? "", status: project.status ?? "")
+        #expect(same.isEmpty)
+        let renamed = ProjectChange.edits(from: project, name: "  New name ", goal: project.goal, doneWhen: "Later",
+                                          owner: "", status: project.status ?? "")
+        let sent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(renamed)) as? [String: String]
+        #expect(sent?["name"] == "New name" && sent?["done_when"] == "Later" && sent?["goal"] == nil && sent?["status"] == nil)
+    }
+}
+
 struct PastedTests {
     @Test func aPastedFileKeepsItsNameAndAPictureBecomesAJPEG() throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "notes.txt")
