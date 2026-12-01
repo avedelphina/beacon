@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import datetime
 import hashlib
@@ -80,8 +81,24 @@ async def lifespan(_app):
         problems = [f"the access policy is invalid: {exc}"]
     for problem in problems:
         logger.warning("access policy: %s", problem)
-    async with board_app.lifespan():
-        yield
+    availability.beat("app")
+    heartbeat = asyncio.create_task(_heartbeat())
+    try:
+        async with board_app.lifespan():
+            yield
+    finally:
+        heartbeat.cancel()
+
+
+async def _heartbeat() -> None:
+    """The app's only timer: it records that Beacon was listening, so that an outage of
+    Beacon is not read as every agent going quiet (backend/availability.py)."""
+    while True:
+        await asyncio.sleep(availability.BEAT_SECONDS)
+        try:
+            await asyncio.to_thread(availability.beat, "app")
+        except Exception:  # a busy database must not end the heartbeat
+            logger.exception("heartbeat failed")
 
 
 VERSION = "0.58.0"
@@ -207,6 +224,14 @@ def app_badge(request: Request) -> dict:
     if not email or getattr(request.state, "auth_via_mcp", False):
         return {"requests": 0, "chats": 0}
     return notify.waiting_for(email)
+
+
+@app.get("/healthz/tick")
+def tick_health() -> JSONResponse:
+    """For an outside monitor, without a session: 200 while the scheduler tick runs and
+    completes its work, 503 otherwise. Says nothing about the fleet."""
+    alive = availability.tick_alive()
+    return JSONResponse({"ok": alive}, status_code=200 if alive else 503)
 
 
 @app.get("/api/version")
@@ -1264,9 +1289,8 @@ def mesh_config(id_: str, background: BackgroundTasks, authorization: str | None
         if previous is not None:
             background.add_task(notify.agent_health, id_, x_beacon_health, previous, x_beacon_health_detail or "")
     background.add_task(chat.purge)  # expiry and the 30 days: no timer either
-    # Every pull also looks for agents that stopped pulling: no timer needed
-    # while any agent still syncs.
-    background.add_task(_tell_about_quiet_agents)
+    # Every pull also looks for agents that stopped pulling (so does the scheduler tick).
+    background.add_task(notify.quiet_agents)
     if x_beacon_restart in ("pending", "none"):
         availability.record_restart(id_, x_beacon_restart == "pending")
     if x_beacon_open_chat is not None:
@@ -1302,11 +1326,6 @@ def mesh_sync_script(id_: str, authorization: str | None = Header(None)) -> Resp
     if script is None:
         raise HTTPException(404, "no sync update is offered for this agent")
     return Response(script, media_type="text/x-python")
-
-
-def _tell_about_quiet_agents() -> None:
-    for agent, seconds in availability.went_quiet(store.list_agents()):
-        notify.agent_quiet(agent.id, seconds)
 
 
 @app.get("/api/agents/{id_}/health-events")

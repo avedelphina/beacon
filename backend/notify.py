@@ -221,6 +221,13 @@ def agent_quiet(agent_id: str, seconds: int) -> None:
         logger.exception("quiet notice for %s failed", agent_id)
 
 
+def quiet_agents() -> None:
+    """Tell about agents that newly went quiet: on every pull and every scheduler tick."""
+    from . import availability, store
+    for agent, seconds in availability.went_quiet(store.list_agents()):
+        agent_quiet(agent.id, seconds)
+
+
 def agent_back(agent_id: str) -> None:
     try:
         _tell(_people_for(agent_id), f"Beacon: {agent_id} is syncing again",

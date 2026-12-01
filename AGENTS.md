@@ -271,8 +271,9 @@ also raises `app_devices.API`.
 ## Known limitations (don't "fix" silently — see ROADMAP.md)
 
 - Hermes is the only implemented driver.
-- Audit trail is partial: fleet changes keep who made them (`fleet_history`); actions that pass the confirm gate are recorded in `host_actions` (`backend/audit.py`, `GET /api/audit`), with an outcome only for streamed operations. The cron scheduler's runs and any alerting are not covered.
-- Mostly pull-based: Beacon has no timer. What happens on its own rides on
-  agents' syncs: the mailbox delivers on a pull, each host's sync probes and
-  heals its own agent (`health` in the policy), and every pull checks for
-  agents that went quiet. If no agent syncs, nothing notices.
+- Audit trail is partial: fleet changes keep who made them (`fleet_history`); actions that pass the confirm gate are recorded in `host_actions` (`backend/audit.py`, `GET /api/audit`), with an outcome only for streamed operations. Cron job runs are recorded by `backend/scheduler.py`. There is no alerting on it.
+- Mostly pull-based: the app's only timer is its heartbeat, which lets the
+  quiet check tell an outage of Beacon from silent agents. What happens on its
+  own rides on agents' syncs (the mailbox delivers on a pull, each host's sync
+  probes and heals its own agent per `health` in the policy) and on the external
+  scheduler tick. Quiet agents are checked by both.

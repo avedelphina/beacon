@@ -304,6 +304,14 @@ CREATE TABLE IF NOT EXISTS settings (
     updated_at  REAL NOT NULL
 );
 
+-- When Beacon's own processes were last alive: the app (every minute) and the scheduler
+-- tick. `since` is when the current run without a gap began (backend/availability.py).
+CREATE TABLE IF NOT EXISTS heartbeats (
+    name        TEXT PRIMARY KEY,
+    since       REAL NOT NULL,
+    at          REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS agent_seen (
     agent       TEXT PRIMARY KEY,
     last_pull   REAL NOT NULL,     -- the agent's host sync last pulled /mesh/{agent}

@@ -696,9 +696,13 @@ each agent ends up with.
 - **`quiet_after`** (`30m`, `12h`, `3d`, or `never`) is how long an agent may
   go without syncing. Within it, the Agents tab shows **away** in grey instead
   of **offline** in red. Past it, operators and the agent's owner get an email
-  (when mail is set up), and another when it syncs again. Beacon has no timer:
-  every agent's pull also checks the others, so while any agent still syncs,
-  Beacon notices the ones that stopped.
+  (when mail is set up), and another when it syncs again. Every agent's pull
+  checks the others, and so does the [scheduler tick](#cron-jobs), which
+  notices even when no agent syncs. Silence counts only while Beacon was there
+  to hear it: after Beacon was stopped, restarted or asleep for more than 3
+  minutes, nobody is reported quiet for 15 minutes, until agents have synced
+  again. Something that is down in front of Beacon while Beacon itself runs (a
+  proxy, a network) still reads as quiet agents.
 - **`mailbox_ttl`** is how long the mailbox holds a message for the agent. For
   a laptop that is off over a long weekend, use `7d`.
 - **`remind_after`** (default `24h`, or `never`) is how long a board card may
@@ -2048,6 +2052,7 @@ this one credential.
 | `POST` | `/api/templates/{name}/apply` | Add a template to agents (`{"agent_ids": [...], "confirm": true}`) — CL2 |
 | `GET` | `/api/agents/{id}/status` | Live status |
 | `GET` | `/api/agents/{id}/logs?lines=N` | Log tail |
+| `GET` | `/healthz/tick` | No login needed. 200 while the scheduler tick runs and completes, 503 otherwise. See [Cron jobs](#cron-jobs) |
 | `GET` | `/api/version` | Running Beacon version (shown in the page header), and `api`: a number that changes only when a change breaks the native app |
 | `GET` | `/auth/app/config` | No login needed. What the native app needs to log in: `issuer`, `client_id`, `api`. 404 without `ZITADEL_APP_CLIENT_ID` |
 | `POST` | `/auth/app/login` | No login needed. `{id_token, public_key, name, signature}` from the app; answers `{token, device_id, email, name, role, idle_days}`. See [Native app login](#native-app-login) |
@@ -2102,8 +2107,13 @@ the streamed operations (deploy, update, config push, decommission) then record
 
 `GET /api/audit?limit=100&target=<agent>&actor=<email>` returns it newest first.
 It is not on a member's route list, so only operators and the MCP token can read
-it. Rows are never changed except for their outcome. The cron scheduler
-(`python -m backend.scheduler`) calls the drivers itself and is not recorded.
+it. Rows are never changed except for their outcome.
+
+Cron job runs have no confirm gate, so the runner records them itself: one row
+per target agent for the actions that would need `confirm` (`restart`,
+`push_config`; not `status`), with `succeeded`, `failed` or `did not finish`
+(timed out). Runs by the scheduler tick have `via` = `scheduler` and the actor
+`beacon`; **Run now** has the person's own.
 
 ## Limitations
 
@@ -2119,15 +2129,15 @@ it. Rows are never changed except for their outcome. The cron scheduler
   and every action that passes the confirm gate (CL2 and up: deploy, push,
   restart, decommission, templates, ...) is recorded with who, how they were
   authenticated, when, what, and, for the streamed operations, how it ended
-  (see [Audit log](#audit-log)). Not recorded: the cron scheduler's own runs,
-  reads, and what an agent does on its own. There is no alerting on it. Every
-  logged-in operator still has full deploy/config/decommission power.
+  (see [Audit log](#audit-log)), and so are cron job runs. Not recorded: reads,
+  and what an agent does on its own. There is no alerting on it. Every logged-in
+  operator still has full deploy/config/decommission power.
 - **macOS and Docker are mostly read-only.** Beacon reads agents there, but supports few actions (see
   [Where an agent runs](#where-an-agent-runs)). For Docker it checks the container, not the gateway inside it.
-- **Mostly pull-based.** Status and Reconcile run when requested. The only
-  things that happen on their own ride on agents' syncs: self-healing on each
-  host, and the quiet-agent check on every pull. If no agent syncs at all,
-  nothing notices.
+- **Mostly pull-based.** Status and Reconcile run when requested. What happens
+  on its own rides on agents' syncs (self-healing on each host, the mailbox) and
+  on the scheduler tick (expiry, reminders, quiet agents). Without a tick, and
+  with no agent syncing, nothing notices.
 - **`ssh.config_file` paths are absolute and machine-specific** — see
   [Teleport / tbot](#teleport--tbot).
 
@@ -2148,6 +2158,13 @@ List jobs and whether each is due right now:
 ```bash
 .venv/bin/python -m backend.scheduler list
 ```
+
+**Watch the tick.** `GET /healthz/tick` needs no login and answers 200
+`{"ok": true}` while a tick finished all its work in the last 10 minutes, and
+503 otherwise: the tick is not running, or a part of it keeps failing (it says
+which on stderr). Point an outside monitor at it, so that you hear when the
+tick, or Beacon itself, stops. A failed cron job does not turn it to 503; see
+the job's last run. Run the tick where it shares Beacon's state directory.
 
 Dry-run a tick to see what would execute without touching any host:
 

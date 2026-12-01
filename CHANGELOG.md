@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added
+
+- **The scheduler tick tells about quiet agents**, so it works when no agent syncs any more.
+- **`GET /healthz/tick`** (no login) for an outside monitor: 200 while the tick runs and completes its
+  work, 503 otherwise.
+- **Cron job runs are in the audit log**: one row per agent for `restart` and `push_config`, with how it
+  ended; the tick's own have `via` = `scheduler`.
+
+### Fixed
+
+- **An outage of Beacon no longer reads as quiet agents.** After Beacon was away for more than 3 minutes,
+  nobody is reported quiet for 15 minutes. This also covers the check on agents' pulls.
+
 ## [0.58.0] — 2026-12-01
 
 Projects can be steered, edited and merged; the app stays current and asks for Face ID only to confirm;

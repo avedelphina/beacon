@@ -288,7 +288,8 @@ def test_a_quiet_agent_is_reported_once_and_its_return_too(client, fleet3):
     sent = fleet3
     for agent_id in ("srv", "lap", "other"):
         _pull(client, agent_id)
-    with opstore.connect() as db:  # srv and lap went silent two hours ago
+    with opstore.connect() as db:  # Beacon was listening all along; srv and lap went silent two hours ago
+        db.execute("INSERT INTO heartbeats VALUES ('app', ?, ?)", (time.time() - 3600, time.time()))
         db.execute("UPDATE agent_seen SET last_pull = ? WHERE agent IN ('srv', 'lap')", (time.time() - 7200,))
 
     _pull(client, "other")  # any pull looks around
