@@ -465,6 +465,16 @@ CREATE TABLE IF NOT EXISTS agent_profiles (
     updated_at        REAL NOT NULL
 );
 
+-- Problems an agent has now (backend/inventory.new_problems): a row from when one is first seen
+-- until it is seen fixed, so that people are told once.
+CREATE TABLE IF NOT EXISTS agent_problems (
+    agent TEXT NOT NULL,
+    name  TEXT NOT NULL,
+    since REAL NOT NULL,
+    told  INTEGER NOT NULL,
+    PRIMARY KEY (agent, name)
+);
+
 -- Phones and tablets logged in through the native app, one row per device (backend/app_devices.py).
 -- The token is kept only as a hash; the public key is the device's Secure Enclave key, which signs
 -- what needs a person (CL4/CL5). Logging out or revoking deletes the row.

@@ -35,6 +35,7 @@ NOT_AGENTS = {
     "agent_seen": {"health", "health_detail", "sync_hash"},
     "health_events": {"state", "detail"},
     "agent_reports": {"report", "known"},
+    "agent_problems": {"name"},
     "agent_report_changes": {"field", "old", "new"},
     "heartbeats": {"name"},          # Beacon's own processes
     "enrollments": {"code_hash", "docker", "docker_user", "created_by"},

@@ -195,7 +195,8 @@ def housekeeping() -> bool:
     complete = True
     for name, step in (("workflow expiry", workflow.expire_due), ("owner nudges", workflow.nudge_operators),
                        ("board reminders", board.remind), ("stalled projects", projects.check_stalled),
-                       ("quiet agents", notify.quiet_agents)):
+                       ("quiet agents", notify.quiet_agents),
+                       ("fleet notices", notify.inventory_news)):
         try:
             step()
         except Exception as exc:  # a cron-triggered process: log it and carry on

@@ -811,6 +811,9 @@ const ago = (seconds) => (seconds == null ? "never" : seconds < 120 ? `${seconds
   : seconds < 7200 ? `${Math.round(seconds / 60)} min ago` : seconds < 172800 ? `${Math.round(seconds / 3600)} h ago`
   : `${Math.round(seconds / 86400)} days ago`);
 
+// No stamp is no evidence either way: not "never".
+const backupAge = (seconds) => (seconds == null ? "unknown" : ago(seconds));
+
 async function renderFleet() {
   try {
     fleetRows = await json("/api/inventory");
@@ -852,6 +855,7 @@ function renderFleetTable() {
       <td>${r.plugins ? r.plugins.length : "unknown"}</td>
       <td>${esc(gib(r.disk_free_mb))}</td>
       <td>${esc(gib(r.mem_free_mb))}</td>
+      <td>local ${esc(backupAge(r.backup_local_age))}<br><span class="hint">off-host ${esc(backupAge(r.backup_offhost_age))}</span></td>
       <td>${esc(ago(r.age))}</td>
       <td class="row-actions"><button class="link-btn" data-fleet="${esc(r.id)}">Details</button></td>`,
     { fleet: openFleetDetail });

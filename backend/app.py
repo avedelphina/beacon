@@ -1291,6 +1291,7 @@ def mesh_config(id_: str, background: BackgroundTasks, authorization: str | None
     background.add_task(chat.purge)  # expiry and the 30 days: no timer either
     # Every pull also looks for agents that stopped pulling (so does the scheduler tick).
     background.add_task(notify.quiet_agents)
+    background.add_task(notify.inventory_news)
     if x_beacon_restart in ("pending", "none"):
         availability.record_restart(id_, x_beacon_restart == "pending")
     if x_beacon_open_chat is not None:

@@ -228,6 +228,27 @@ def quiet_agents() -> None:
         agent_quiet(agent.id, seconds)
 
 
+def inventory_news() -> None:
+    """Tell operators about problems newly seen in what hosts report, in one notice for all
+    of them. Operators only: it names declared settings, which an agent's owner is not
+    shown. Counted apart, so that it cannot use up the room of notices that wait for an
+    answer. No `about`: the app opens an agent's secrets for that."""
+    from . import inventory
+    try:
+        news = inventory.new_problems(store.list_agents())
+        if not news:
+            return
+        who = news[0][0] if len(news) == 1 else f"{len(news)} agents"
+        lines = [f"{agent_id}\n" + "\n".join(f"  {p}" for p in problems[:30])
+                 + (f"\n  and {len(problems) - 30} more" if len(problems) > 30 else "")
+                 for agent_id, problems in news]
+        _tell({p.casefold() for p in _operators()}, f"Beacon: {who} need{'s' if len(news) == 1 else ''} attention",
+              "As the hosts report it:\n\n" + "\n".join(lines)
+              + f"\n\nOpen the Fleet tab: {mesh.public_url() or 'your Beacon page'}\n", bucket="fleet")
+    except Exception:
+        logger.exception("fleet notice failed")
+
+
 def agent_back(agent_id: str) -> None:
     try:
         _tell(_people_for(agent_id), f"Beacon: {agent_id} is syncing again",
