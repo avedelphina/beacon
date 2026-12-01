@@ -98,6 +98,7 @@ struct ProjectsView: View {
                 }
                 Toggle("Show closed projects", isOn: $showClosed)
             }
+            .sizesRows(onceFilled: !projects.isEmpty)
             .overlay {
                 if projects.isEmpty && problem == nil { ContentUnavailableView("No projects", systemImage: "flag") }
             }

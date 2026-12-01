@@ -7,6 +7,11 @@
 - **"Discuss" on a project** in the app: a conversation with its owner agent, if it is one you chat
   with. Needs a new app build; no server change.
 
+### Fixed
+
+- Mac app: lists showed only the first line of each row (a project's owner, card counts and status, and
+  the same in other lists, were cut off). Needs a new app build.
+
 ## [0.57.0] — 2026-12-01
 
 Chat titles follow the conversation.

@@ -264,6 +264,7 @@ struct ChatsView: View {
             List { rows }
             #endif
         }
+            .sizesRows(onceFilled: !threads.isEmpty)
             .overlay {
                 if threads.isEmpty && !locked && problem == nil {
                     ContentUnavailableView("No conversations", systemImage: "bubble.left.and.bubble.right",
