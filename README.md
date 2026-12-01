@@ -1622,9 +1622,9 @@ python3 scripts/dump_hermes_config_schema.py [path/to/hermes-agent]
 | Capability | What it does | Where |
 |---|---|---|
 | **Deploy** | Installs and starts the gateway. Three modes: `simple` (fresh single-user install), `add-profile` (a named profile on an existing install), `new-user` (create the OS account first, then install under it). Idempotent — safe to re-run. | `POST /api/agents/{id}/deploy` (streamed) |
-| **Track** | Live status: running/stopped/failed/crash-looping/not-installed, PID, uptime. Polled by the fleet table every 30s. | `GET /api/agents/{id}/status` |
+| **Track** | Live status: running/stopped/failed/crash-looping/not-installed, PID, uptime, and what runs it (see [Where an agent runs](#where-an-agent-runs)). `unknown` when the host gave no usable answer. | `GET /api/agents/{id}/status` |
 | **Troubleshoot** | Recent log tail — the app-level log file, falling back to `journalctl` when a unit has never started successfully. | `GET /api/agents/{id}/logs` |
-| **Reconcile** | Diagnoses drift patterns found in the wild — an orphaned unit (profile dir deleted, unit left behind), a unit stuck `failed`, installed-but-not-started, linger disabled. Dry run by default; each finding names a `fix` to apply individually. | `GET` (dry run) / `POST` (apply one fix) `/api/agents/{id}/reconcile` |
+| **Reconcile** | Diagnoses drift patterns found in the wild — an orphaned unit (profile dir deleted, unit left behind), a unit stuck `failed`, installed-but-not-started, linger disabled. Dry run by default; each finding names a `fix` to apply individually. Beacon checks again before it applies a fix, and refuses one that Reconcile does not offer at that moment. | `GET` (dry run) / `POST` (apply one fix) `/api/agents/{id}/reconcile` |
 | **Config** | Compares `desired.config`/`desired.env_keys` against the live `config.yaml` and `.env` **key names only** (secret values never leave the host). Push validates every declared path against the known Hermes config schema first — an unknown subkey of a known section is refused (the CLI would write it silently), unknown top-level keys push with a warning — then runs `hermes config set` per declared key and restarts the gateway if it's active. Both sides see the template-merged `desired`. | `GET`/`POST /api/agents/{id}/config-diff` |
 | **Availability** | Whether the agent answers over A2A, not over SSH: Beacon GETs the agent's `/health` (no token), and also records when the agent's host last pulled its mesh config. `online` = answered; `sync-only` = Beacon cannot reach it but its host synced in the last 15 minutes; `away` = not answering, but still within its `quiet_after` (a sleeping laptop); `offline` = neither; `no-a2a` = no `reach` block. When the agent does not answer and its sync still owes it a gateway restart (the gateway reads its listen address only at start), the detail says so, so a freshly enrolled agent that listens on the wrong address is not a mystery. SSH status (the systemd unit) is separate and shown in Inspect. | `GET /api/availability` |
 | **Templates** | A config fragment (`config` + `env_keys` only) merged under many agents' `desired` at once — model stacks, fallbacks, and auxiliary-task models declared once. Apply adds a template name to a batch of agent records; save and delete are CL2. | `GET /api/templates`, `GET`/`PUT`/`DELETE /api/templates/{name}`, `POST /api/templates/{name}/apply` |
@@ -1634,6 +1634,26 @@ python3 scripts/dump_hermes_config_schema.py [path/to/hermes-agent]
 | **Update** | `hermes update` on the shared code checkout — affects every profile on that install, not just one agent's record of it. Streamed. | `POST /api/agents/{id}/update` |
 | **Decommission** | Stops and uninstalls the gateway, optionally purges the profile's data (refused for the default profile — that directory is shared with every other profile on the install) and optionally deletes the OS account. Keeps the record as a decommissioned agent rather than deleting it. | `POST /api/agents/{id}/decommission` (streamed) |
 | **Policy** | Edits the access policy, who may call whom (see [Access policy](#access-policy)). Check first, then save. Clearance CL4: a human browser session only, never the MCP token. | `POST /api/policy/preview`, `PUT /api/policy` |
+
+### Where an agent runs
+
+Beacon reads status, logs, configuration and plugins from where the agent runs. It refuses an action it
+does not support there, and changes nothing.
+
+| The agent runs | How Beacon knows | Status comes from | Actions |
+|---|---|---|---|
+| as a systemd user service | the host has systemd | `systemctl --user` | all |
+| on macOS | the host says it is macOS | launchd, service `ai.hermes.gateway[-<profile>]` or `desired.service` | Restart gateway, Update, plugin update, and Decommission without removing the user. No Reconcile fixes, Deploy, config push or Restart agent |
+| in Docker | `desired.container` (and `desired.container_user`, default `hermes`) | `docker inspect`: the container, not the gateway inside it | Restart agent only |
+| behind another agent's gateway | `reach.via` | nothing of its own: `unknown`, with the agent that serves it | none |
+
+- For Docker, the SSH user needs access to Docker, directly or with `sudo -n`. Configuration, plugins and
+  logs are read inside the container. If the log file cannot be read there, Beacon shows `docker logs`. A
+  `desired.log_path` is a path on the host.
+- If `desired.os_user` differs from the SSH user, commands run through
+  `sudo -n -u <os_user> -H bash -lc ...`. A sudoers rule that allows only the form Beacon used before
+  0.58 (`sudo -i`) must be changed.
+- If the configuration cannot be read, the check says so and does not report drift.
 
 ## Autonomy clearances
 
@@ -2099,6 +2119,8 @@ it. Rows are never changed except for their outcome. The cron scheduler
   (see [Audit log](#audit-log)). Not recorded: the cron scheduler's own runs,
   reads, and what an agent does on its own. There is no alerting on it. Every
   logged-in operator still has full deploy/config/decommission power.
+- **macOS and Docker are mostly read-only.** Beacon reads agents there, but supports few actions (see
+  [Where an agent runs](#where-an-agent-runs)). For Docker it checks the container, not the gateway inside it.
 - **Mostly pull-based.** Status and Reconcile run when requested. The only
   things that happen on their own ride on agents' syncs: self-healing on each
   host, and the quiet-agent check on every pull. If no agent syncs at all,

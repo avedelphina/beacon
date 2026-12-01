@@ -481,7 +481,7 @@ async function openInspect(id) {
   const [s, avail] = await Promise.all([api.agentStatus(id), api.availability().then((all) => all[id]).catch(() => null)]);
   document.getElementById("inspect-status").textContent = [
     avail ? `A2A         ${avail.state}${avail.detail ? ` (${avail.detail})` : ""}` : null,
-    `service     ${s.state} (over SSH)`,
+    s.runtime === "served" ? `service     none of its own` : `service     ${s.state} (${s.runtime ? `${s.runtime}, ` : ""}over SSH)`,
     s.active_state ? `active      ${s.active_state} / ${s.sub_state ?? ""}` : null,
     s.pid ? `pid         ${s.pid}` : null,
     s.since ? `since       ${s.since}` : null,

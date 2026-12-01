@@ -48,41 +48,142 @@ Automation should be deterministic and typed. Agents and operators retain
 judgment within their declared authority. Beacon must never become an
 arbitrary remote shell with a dashboard attached.
 
-## Current foundation
+## Priority track — the management plane
 
-Beacon 0.10.0 already provides the right starting shape:
+**Goal:** routine fleet work needs no SSH session. Beacon began as a management plane, and the
+releases up to 0.57 were mostly about communication and coordination. This track finishes the
+management plane. Then Beacon runs for a month with fixes only, and what that month shows decides
+what comes next, 1.0 included. Agreed 2026-12-01.
 
-- A fleet store (hosts, agents, templates, cron jobs, the access policy) in
-  SQLite, with change history, and YAML import and export in the old
-  `fleet/` layout.
-- A FastAPI backend and static frontend with no required hosted service.
-- A driver seam in `backend/drivers/`; Hermes is the first driver, not the
-  only permitted driver.
-- Desired configuration templates with deep-merge semantics.
-- Live status, logs, plugin inventory, reconciliation, config diff, and
-  selected fixed actions.
-- Hermes config-schema validation before a config push.
-- Strict SSH host-key handling for static-key connections and support for
-  Teleport/tbot SSH config files.
-- Capability clearances and confirmation gates.
-- OIDC/browser authentication when configured, plus MCP authentication.
-- Fixed actions rather than arbitrary shell commands.
-- Agent-to-agent communication over A2A: an agent bus for Beacon and MCP
-  clients, and a direct agent mesh that Beacon coordinates but does not sit
-  in (see the priority track below).
+**Principles**
 
-The current gaps are equally important:
+- **Observe first.** New actions on hosts wait until Beacon shows the whole fleet (the gate after
+  0.60). An action on a fleet you cannot see is a guess.
+- **Unknown is an answer.** Beacon reports what it checked. A check that could not run, or is too
+  old, reads `unknown` or `stale`, never healthy, stopped or not installed.
+- **Refuse rather than guess.** Where Beacon does not support an action, it refuses before it
+  changes anything, and says what to use instead.
+- **One approval for the whole change.** A person approves one exact change to one exact list of
+  agents, not each agent in turn. If either changes, the approval no longer counts.
+- **Drift is shown, not reverted.** An automatic revert during an incident destroys evidence.
 
-- Observations are polled on demand and are not durable.
-- Action output is mostly streamed and then lost.
-- There is no durable action ledger, approval record, or evidence chain.
-- Cron runtime fields (last run) are still stored in the declarative job record, though not in its history.
-- `confirm=true` is not yet a complete approval workflow.
-- Configuration ownership is not expressed per file or YAML path.
-- Backup status and restore readiness are not first-class facts.
-- Long operations do not have a durable job model.
+### Observation
 
-## Priority track — agent communication
+**0.58 — correct readings**
+
+- Status, logs, Reconcile, config and plugins are read from where the agent runs: a systemd user
+  service, launchd on a Mac, or a Docker container.
+- A profile served by another agent's gateway (`reach.via`) has no service of its own. Beacon says
+  so, and never offers to start a second gateway for it.
+- If the service manager gives no answer, the state is `unknown`.
+- Actions Beacon does not support on Docker, macOS or served profiles are refused. A Reconcile fix
+  runs only if Reconcile offers it at that moment.
+- The quiet-agent check also runs on the scheduler tick, so it works when no agent syncs. An outside
+  monitor can watch the tick. A Beacon outage must not make every agent look quiet.
+- The scheduler's own runs are in the audit log.
+- If Hermes refuses the restart after a chat plugin update, the agent keeps its Beacon chat and A2A
+  until a restart succeeds.
+
+**0.59 — fleet inventory**
+
+- Each host's sync reports to Beacon: Hermes version and commit, how the agent runs, service state,
+  plugins, free disk space and memory. This works without SSH.
+- Beacon keeps the latest report with its age, and every change. Reports have a size limit.
+- A profile behind a shared gateway is reported through the sync of the agent that serves it. An
+  agent with no reporter is listed as not reporting.
+- A fleet page shows every agent, with a "needs attention" view.
+
+**0.60 — drift, history and alerts**
+
+- **Hermes version:** the fleet record sets the version (a commit) for each agent, usually through a
+  template, with exceptions per agent. An owner may still update by hand; Beacon shows the difference.
+- **Configuration:** the host compares its own configuration with the desired one. It sends setting
+  names and whether each matches, never live values.
+- **Backups:** the age of the last local and off-host backup. Without evidence, the age is unknown.
+- Each agent has a history of changes. People are told about drift, stale reports, low disk space
+  and old backups, once per change.
+- Backup and restore commands for Beacon's own database, with a schema version, so that an older
+  Beacon refuses a database it does not support. They change no agent host, so they need not wait
+  for the gate.
+
+**Gate before any new action:** for a week, every agent has a current report or a stated reason why
+not. Every difference found by hand between Beacon and a host is explained or fixed. A stopped sync
+shows as stale.
+
+### Actions
+
+**0.61 — jobs and agent backups**
+
+- A long operation is a job on the host. It survives a closed page and a Beacon restart, and Beacon
+  finds out how it ended.
+- Snapshot and restore with Hermes's own backup commands, with a restore that has been tested.
+  Snapshots hold secrets, so they never pass through Beacon. Off-host copies stay with Borg, restic
+  or another backup system.
+- Purge needs a recent off-host backup, or an explicit override by a person.
+
+**0.62 — safe changes to one agent**
+
+- Deploy and update install the version in the record, in one standard layout. Where Beacon manages
+  Docker or macOS agents, they get the same steps.
+- Every update and config push follows the same steps: check, snapshot, apply, restart, verify. It
+  succeeds only when the running agent reports the expected version or configuration.
+- A failed update restores code and data together. Beacon does this by itself only if the agent has
+  taken no new work since the snapshot. Otherwise a person decides, because a restore would lose
+  that work.
+- A change to a shared install lists every agent it affects before it is approved.
+
+**0.63 — fleet rollouts**
+
+- Roll out a version or a configuration by tag or selection: a test agent, then small batches. The
+  rollout stops at the first failure, and Beacon keeps the result for each agent.
+
+**Acceptance:** one approval rolls out a new Hermes version, and Beacon shows it running on every
+agent in the list. A failed update on a test agent stops the rollout, and that agent returns to its
+earlier version with its data.
+
+### Incus (under evaluation)
+
+Incus containers are being evaluated as a way to deploy agents. Nothing is decided, and Beacon gets
+no Incus driver before that.
+
+- **A system container is a host.** It runs its own systemd, so it should work as an ordinary Linux
+  host: its own host record, SSH into the instance or no SSH, and the sync inside it. This has not
+  been tested. Incus application (OCI) containers do not normally run systemd, and are a separate
+  case.
+- **To check:** whether a systemd user service and lingering work in an unprivileged container;
+  whether A2A and the sync get through its network; whether memory and disk readings show the
+  instance's limits or those of the machine; and how instances are created, updated and backed up.
+- **Snapshots** could replace part of the snapshot and rollback steps in 0.61 and 0.62. First check
+  that a restored snapshot leaves a working agent, and what happens to messages received since.
+  Snapshots in the same storage pool are not off-host backups.
+- **Access:** full access to the Incus API is equivalent to root on the machine. Beacon does not get
+  it. If Beacon ever needs instance state, the choice is between a restricted project and a report
+  from the machine, as narrow as possible. Creating instances stays outside Beacon until then.
+
+**Evaluation result:** one disposable agent in an Incus system container, observed by 0.58 to 0.60
+with no Incus code in Beacon, and a written list of what that cannot show.
+
+### The month
+
+It starts when 0.63 is deployed. Only fixes are released, for chat, the board and the apps too.
+
+- **Use it:** roll out one Hermes update and one configuration change across the fleet. Deploy, back
+  up, restore and decommission a disposable agent.
+- **Break it, on that agent:** a failed update with rollback, an interrupted job, drift, and a
+  stopped sync. Beacon must report each one correctly.
+- **Log every SSH session for fleet work, and why it was needed.** Each is a gap in Beacon or a
+  deliberate exception.
+
+A serious fix to how Beacon updates or restores agents restarts the month, and the affected tests
+are repeated.
+
+### Left out
+
+Probe packs, event collectors, a new role system, ownership rules for each setting, maintenance
+windows, automatic drift fixes and a second driver. One is added only if the month shows that it is
+needed. These were the bulk of the earlier "Horizons" in this file; their text is in its Git history.
+
+## Agent communication (delivered)
 
 **Goal:** agents across the fleet talk to each other: ad hoc, in long
 threads, and around shared tasks. They use an open standard, not a Beacon
@@ -200,7 +301,7 @@ Today every agent on a network may call every other agent on it.
 - Add who-may-call-whom, as an allowlist per agent or per group, to the
   peer config that Beacon distributes.
 - Give agents scoped Beacon credentials instead of the shared MCP bearer
-  (see Horizon 5).
+  (status below).
 - Treat chat-platform exposure as policy. Turn on the `a2a` toolset on a
   chat platform only where that platform accepts known users only.
   Otherwise an open chat bot becomes a way around another agent's
@@ -219,7 +320,7 @@ Status:
   Beacon-only default.
 - **Scoped credentials: in effect.** Agents hold only their own derived
   tokens for `/mesh`, `/a2a`, and `/board`, never the shared MCP bearer.
-  The bearer remains the operators' credential until Horizon 5.
+  The bearer remains the operators' credential.
 - **Chat exposure: delivered.** Board tools stay opt-in (`reach.board`).
   In addition, the host sync reports the settings that open the agent's
   chat to anyone, and Beacon withholds the board while any is on. The
@@ -241,7 +342,7 @@ host, `https://` endpoints, the CA in each host's trust store (Hermes
 verifies with the platform store), and `BEACON_CA_FILE` for Beacon's own
 calls. Beacon does not install or manage terminators.
 
-Related foundation work, in Horizon 0:
+Related work:
 
 - Replace the expired Teleport machine identity with plain SSH or with
   step-ca SSH certificates. This is an operator step: OpenSSH loads
@@ -274,30 +375,6 @@ Related foundation work, in Horizon 0:
      *(delivered: its `api` number)*.
 
    The plan, with the decisions taken: [docs/ios-app-plan.md](docs/ios-app-plan.md).
-
-## Horizon 0 — Protect and stabilize the foundation
-
-**Goal:** establish a trustworthy base before adding governance automation.
-
-- Preserve and review any dirty working-tree changes before merging or
-  discarding them. Never let a Beacon update overwrite local fleet edits.
-- Concurrency protection for the fleet (delivered in 0.24.0: it is in the
-  store, so a write is one transaction). Still open: how a Git change to an
-  exported fleet reaches the store, which is `import`, by hand.
-- Keep the existing Hermes schema guardrail and expand it only from verified
-  upstream schemas.
-- Make SSH configuration paths portable between standalone and container
-  deployments.
-- Use pinned, reproducible tbot images and document the standalone SSH-key
-  path separately from the Teleport path.
-- Keep the API loopback-only or authenticated by default in governance
-  deployments. Open unauthenticated mode is for local development only.
-- Add a documented backup of Beacon's own repository, `state/` (the fleet),
-  and secrets metadata before the first remote reconciliation.
-
-**Acceptance:** a fresh standalone install can inventory a test host, produce a
-config diff, and recover its local fleet definition from an export without touching
-a production agent.
 
 ## Board and workflow — blocked work and asking for help
 
@@ -485,121 +562,7 @@ operator, sees every card in a project they take part in, and sees nothing of on
 **Open:** a limit on open projects per owner; what counts as a similar project (names only, today);
 whether a project's priority should order reminders and calls for help.
 
-## Horizon 1 — Make observation first-class
-
-**Goal:** Beacon tells the operator what is wrong without requiring a human to
-click every agent.
-
-Add a read-only collector and durable operational store. SQLite is the
-initial choice; it complements rather than replaces YAML+Git.
-
-Minimum records:
-
-- **Observation** — agent, collector version, observed time, freshness/expiry,
-  normalized result, and payload digest.
-- **Evidence** — typed source, timestamps, redacted payload or external
-  reference, and retention metadata.
-- **BackupEvidence** — backup system, snapshot/reference ID, last successful
-  backup, repository reachability, and last restore-test timestamp.
-- **AgentDesiredRevision** — Git commit, content digest, resolved template
-  digest, and schema/driver versions used for comparison.
-
-Collect, where the driver supports it:
-
-- agent and host identity;
-- Hermes/runtime version and commit;
-- gateway service state, PID, uptime, and health;
-- active config digest and declared-versus-live drift;
-- plugin and provider inventory;
-- memory-provider identity and scope configuration without collecting secret
-  values;
-- backup freshness and restore-test age;
-- connectivity and evidence freshness.
-
-Status must distinguish `compliant`, `drifted`, `unhealthy`, `unreachable`,
-`stale`, and `unknown`. An unreachable host must never appear compliant merely
-because its last observation was healthy.
-
-Keep scheduled collection external and simple: system cron, launchd,
-Kubernetes CronJob, or a future Beacon worker may invoke a collector. Beacon
-should not require a permanently running scheduler for standalone use.
-
-**Acceptance:** a scheduled read-only collection produces durable evidence,
-never mutates a host, and visibly distinguishes stale data from current
-compliance.
-
-### Osquery-inspired observation model
-
-Beacon borrows the useful parts of osquery's operating model, not its SQL
-surface or its central-control assumptions. The goal is trustworthy,
-low-overhead evidence about an agent deployment.
-
-#### Enrollment and stable node identity
-
-Inventory IDs and SSH targets are not sufficient as the only long-lived
-identity: hosts move, addresses change, and profiles are recreated. Add an
-optional per-installation node identity with:
-
-- installation ID, host/profile identity, and enrollment time;
-- credential generation, revocation state, and last-seen time;
-- declared driver and collection capabilities;
-- a separately tracked stable identity even when host addressing changes.
-
-Standalone deployments may use a locally generated identity plus SSH trust.
-Ecosystem deployments may bind it to Teleport, mTLS, or an enrollment adapter.
-Enrollment is optional; Beacon must still work with ordinary inventory and SSH.
-
-#### Versioned probe packs with discovery
-
-Evolve templates into reusable, versioned **probe packs**: collections of
-read-only checks with a cadence, resource budget, retention class, and explicit
-applicability. A pack should report its ID/version, collector version, checks
-executed, checks skipped and why, results, and evidence timestamps.
-
-```yaml
-id: hermes-gateway-health
-version: 1.2.0
-applies_when:
-  agent_type: hermes
-  platform: [linux, darwin]
-checks:
-  - gateway_service
-  - runtime_version
-  - config_digest
-  - memory_scope
-```
-
-Applicability must be discoverable from the node where possible, rather than
-requiring a perfect central inventory. A database probe should not run on a
-host without the database; a container probe should not pretend a bare-metal
-host is non-compliant because Docker is absent.
-
-#### Baselines, differential observations, and periodic snapshots
-
-Use a full baseline on first observation, record later additions/removals as
-structured differentials, and take periodic full snapshots. Every observation
-needs a stable subject, collector/pack version, sequence number or counter,
-timestamp, and digest. A lost local collector state, policy change, or explicit
-reset creates a new baseline.
-
-This makes drift useful and legible: provider changed, service disappeared,
-PID changed, plugin version changed, or a protected config key appeared or
-vanished. Differentials reduce storage and alert noise; snapshots preserve
-recovery and audit value.
-
-#### Event sources with polling fallback
-
-Support event-derived evidence where a platform exposes it, while retaining
-polling as the portable baseline. Candidate adapters include systemd/launchd
-service events, protected-file watchers, container lifecycle events, package
-manager events, Hermes gateway lifecycle events, backup completion events, and
-Git webhooks.
-
-Events and polls both create observations/evidence. The API must expose source,
-freshness, capability, and confidence; it must not imply that every platform
-has equivalent real-time coverage.
-
-#### Intake plane for outside events
+## Intake plane for outside events
 
 Outside events (forge webhooks, monitor alerts, inbound email) enter Beacon as
 untrusted intake, never as instructions. An event is recorded with its source
@@ -626,279 +589,6 @@ architecture proposal in the operators' own repository):
   but does not run anything from the event;
 - email and monitor sources, which need their own authentication.
 
-#### Scheduled probes, not a cron-to-shell bridge
-
-Schedule probe packs with platform/applicability constraints, cadence,
-timeout, maximum output, concurrency, retention, and alert policy. Health
-observation may run unattended; mutation remains a typed plan/action governed
-by the later horizons. Avoid turning `fleet/cron_jobs` into a generic command
-scheduler.
-
-#### Safe distributed diagnostics
-
-Offer a small, allowlisted family of read-only diagnostic probes with typed
-parameters, output limits, deadlines, and audit records. For a Hermes driver,
-examples are effective gateway status, loaded provider identity, configuration
-digest, enabled plugin inventory, and recent restart receipt.
-
-Do not introduce arbitrary remote SQL, shell, or distributed write commands.
-Mutating work remains subject to plan, approval, backup, execution, and
-verification.
-
-#### Buffered delivery and separate evidence streams
-
-Collectors operating on intermittent laptops or VPN-connected hosts need a
-bounded local queue with retry/backoff, sequence numbers, deduplication,
-maximum disk use, and an explicit dropped-event counter. Never allow unbounded
-local evidence growth.
-
-Keep these streams distinct:
-
-- status/health events;
-- observation and probe results;
-- drift events;
-- action lifecycle records;
-- audit and security events.
-
-A gateway restart must not be represented as configuration drift, and a failed
-SSH connection must not look like a healthy unchanged agent.
-
-#### Cost and safety budgets
-
-Every probe pack/check declares a timeout, output cap, cadence floor,
-concurrency limit, platform restriction, sensitivity classification, and
-retention class. Collection has a fleet cost; a slow check scheduled across a
-fleet is not harmless monitoring.
-
-**Acceptance:** Beacon can run a versioned, applicable read-only probe pack;
-record a baseline plus meaningful differentials; keep observations bounded;
-and explain whether a result came from an event, a poll, or stale evidence.
-
-## Horizon 2 — Separate desired state from operational state
-
-**Goal:** Git remains reviewable while runtime history becomes queryable.
-
-Keep these in the fleet store (exported to YAML for Git):
-
-- host and agent inventory;
-- version/channel pins;
-- declared configuration and templates;
-- ownership and policy declarations;
-- backup requirements;
-- enabled integrations.
-
-Move or mirror these into the operational store:
-
-- cron last-run state and output;
-- observation history;
-- action requests and runs;
-- approvals and decisions;
-- evidence links;
-- deployment receipts;
-- job progress and retries.
-
-Do not automatically rewrite declarative YAML with runtime timestamps or
-command output. A Git diff should answer “what do we want?”; an operational
-query should answer “what happened?”
-
-**Acceptance:** repeated observation and scheduled actions leave the desired
-Git worktree clean, while the UI/API can show current and historical runtime
-state.
-
-## Horizon 3 — Govern changes with typed plans
-
-**Current slice:** Beacon now has the first web-first typed workflow layer. Decision,
-review, and approval requests are durable SQLite records attached to board cards,
-with response history, expiry, and exact plan revision/hash binding. CL3
-`push_config` requires an approved review; CL4/CL5 responses require a human browser
-session and MCP/bearer identity cannot satisfy that gate. This slice does not yet
-provide a complete action ledger, backup evidence chain, or verification receipt.
-
-**Goal:** replace direct mutation calls with inspectable, replay-safe plans.
-
-The change workflow becomes:
-
-1. Resolve the desired state and templates.
-2. Create a plan containing exact targets, parameters, risk clearance, Git revision,
-   content digests, driver version, and expiry.
-3. Show the blast radius and required backup evidence.
-4. Obtain approval when the policy requires it.
-5. Snapshot or verify backup readiness.
-6. Dispatch a fixed typed action.
-7. Record before/after observations and evidence.
-8. Verify runtime state and publish a deployment receipt.
-
-Initial action vocabulary should remain deliberately small:
-
-- `collect_observation`
-- `snapshot_profile`
-- `restart_gateway`
-- `push_declared_config`
-- `deploy_gateway`
-- `update_plugin`
-- `update_agent`
-- `reconcile_fix` with enumerated fix IDs
-- `verify_gateway`
-- `restore_profile`
-- `decommission_agent`
-
-No arbitrary shell commands, shell fragments, or user-authored scripts in
-fleet YAML, API requests, or scheduled policies.
-
-An approved plan becomes invalid if its desired revision or target set
-changes. This prevents “approve one thing, execute another” races.
-
-Introduce a durable background job model for deploys and updates so closing a
-browser does not destroy progress visibility or evidence.
-
-**Acceptance:** every mutation has an immutable request, actor/executor,
-exact desired revision, before/after evidence, outcome, and recovery guidance.
-
-## Horizon 4 — Govern configuration ownership
-
-**Goal:** stop agents and tools silently rewriting protected configuration.
-
-Ownership is expressed by file and YAML path, not only by profile:
-
-- **operator-controlled:** provider, memory identity, gateway policy, network
-  policy, backup policy, version pin;
-- **owner-controlled:** model preferences, selected tools, agent-facing
-  behavior where the deployment permits it;
-- **agent-proposable:** changes that may be submitted as a proposal but not
-  applied silently;
-- **runtime-owned:** session state, leases, PID files, generated health data;
-- **secret-managed:** credentials and tokens, never returned as values;
-- **unmanaged/cache:** ignored unless explicitly adopted.
-
-For every protected change Beacon should be able to show who or what changed
-it, when, why, whether it was approved, and whether the running service loaded
-it. Drift should initially alert and quarantine, not auto-revert: an automatic
-revert during an incident can destroy the very evidence needed to recover.
-
-**Acceptance:** an agent can propose a permitted change, but cannot silently
-change protected identity, provider, gateway, backup, or security settings.
-
-## Horizon 5 — Roles, identity, and policy
-
-**Goal:** make the risk model enforceable without recreating enterprise
-bureaucracy.
-
-Use a small set of roles rather than a universal permission matrix:
-
-- `viewer` — observe and export evidence;
-- `operator` — execute bounded reversible actions;
-- `approver` — approve changes above the operator ceiling;
-- `admin` — manage policy, credentials, and fleet membership.
-
-Separate human identity from agent identity. Replace the shared MCP bearer
-with scoped agent credentials or capability tokens that can propose and read
-but cannot self-approve. Human approval must remain out-of-band for high-risk
-operations.
-
-Policy should cover:
-
-- action clearance and role ceiling;
-- proposer/approver separation for higher-risk changes;
-- maintenance windows;
-- maximum target count and blast radius;
-- required backup freshness;
-- retry, timeout, and circuit-breaker limits;
-- host or fleet tags.
-
-The standalone deployment may use one local operator and explicit confirmation
-instead of OIDC. The ecosystem deployment may use OIDC, Teleport identity,
-scoped MCP credentials, and external review systems. The core action and
-receipt model remains the same.
-
-**Acceptance:** `confirm=true` alone cannot execute a policy-denied action;
-changed plans cannot be approved or executed; all denials are auditable.
-
-## Horizon 6 — Backups and bounded automation
-
-**Goal:** make unattended operation safe enough to use while keeping backup
-responsibility in the right system.
-
-Beacon is not Borg. Borg, restic, filesystem snapshots, or another integration
-remains responsible for backup transport, encryption, retention, pruning, and
-restore. Beacon should:
-
-- require or warn on missing pre-change backup evidence;
-- record backup snapshot IDs against action requests;
-- expose typed snapshot and restore operations through an adapter;
-- track restore-test age;
-- alert when backup evidence is stale or absent;
-- refuse destructive actions when policy says recovery evidence is required.
-
-Start automation with read-only observation and alerting. Later permit only an
-explicit allowlist of reversible actions, such as a bounded gateway restart
-inside a maintenance window. Automatic config pushes, runtime upgrades,
-profile deletion, secret changes, and restores remain approval-required until
-there is strong operational evidence.
-
-Scheduled policies must invoke typed actions against bounded selectors. They
-must emit one action record per target and support retry limits, backoff, and a
-circuit breaker. They must never become a generic cron-to-shell bridge.
-
-**Acceptance:** an automated run cannot exceed its declared target set or
-action allowlist, and every target has an action result plus evidence.
-
-## Horizon 7 — Public standalone and ecosystem distribution
-
-**Goal:** make the same governance model useful outside our environment.
-
-Standalone Beacon should support:
-
-- the local fleet store as the desired-state store, with YAML export for Git;
-- ordinary SSH keys and known-hosts;
-- local cron/launchd/Kubernetes invocation;
-- local auth or one-user operator mode bound to loopback;
-- Borg/restic or no backup adapter;
-- no dependency on Hermes-specific concepts outside the Hermes driver.
-
-Ecosystem integrations should be optional adapters:
-
-- **Git:** GitHub, GitLab, Gitea, or local repositories;
-- **identity:** local operator, OIDC, Teleport/tbot;
-- **backup:** Borg, restic, snapshots, or another provider;
-- **agent:** Hermes first, then genuinely different drivers;
-- **work tracking:** MantisBT, Paperclip, GitHub Issues, or none;
-- **notifications:** webhook, email, ntfy, Slack, or none.
-
-Integration adapters must not leak private fleet assumptions into the public
-core. CQRE/OCEAN deployment policy belongs in a private instance repository or
-adapter configuration, not in the public Beacon repository.
-
-Prove the driver abstraction with a second genuinely different agent type.
-The purpose is architectural evidence, not feature count.
-
-**Acceptance:** a user can run Beacon with only Git, SSH, and one driver; an
-ecosystem deployment can add identity, backup, and review adapters without a
-fork of the core.
-
-## Horizon 8 — Safe fleet rollout
-
-Use rollout rings rather than updating every agent at once:
-
-1. Beacon itself and a disposable test agent;
-2. A local canary agent;
-3. one low-risk remote agent;
-4. family/team canaries;
-5. the remaining fleet.
-
-Each ring requires:
-
-- known-good backup evidence;
-- clean or understood configuration drift;
-- cold start and restart verification;
-- gateway and messaging smoke checks;
-- memory-scope verification where applicable;
-- rollback instructions;
-- a bounded observation period.
-
-Stop on the first failed health or verification criterion. A version pin is
-not a rollout plan, and a green SSH command is not evidence that the runtime
-loaded the intended code.
-
 ## Non-goals
 
 Beacon deliberately does not become:
@@ -919,28 +609,3 @@ The design principle is simple:
 
 > Beacon is a typed desired-state reconciler with evidence, not a remote shell
 > with a dashboard.
-
-## Existing work and next implementation slice
-
-The repository already has a substantial Horizon 0/early Horizon 1 base: tests,
-CI, fixed driver actions, config-schema validation, templates, cron actions,
-and confirmation clearances. Since 0.10.0 it also has agent-to-agent
-communication over A2A.
-
-Agent communication was the first priority and is complete as of 0.22.0.
-Store-and-forward (C2) and the fleet board (C3) needed the same small SQLite
-operational store that Horizon 1 plans. So the store came first, and it
-serves both tracks. Steps 1–3 are done; step 4 is next:
-
-1. add a small SQLite operational store;
-2. relay through Beacon (C1), then store-and-forward on that store (C2);
-3. the fleet board (C3);
-4. record read-only observations and action runs;
-5. add backup evidence as an adapter contract;
-6. keep current mutation endpoints working while introducing plan/execute
-   receipts;
-7. add drift and evidence views without automatic remediation.
-
-This order first gives agents a dependable way to coordinate. Then it gives
-Beacon a trustworthy memory of what happened before Beacon gets more
-authority to change the fleet.
