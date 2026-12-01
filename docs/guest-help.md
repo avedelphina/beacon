@@ -59,6 +59,8 @@ what a guest said. Neither is prevented.
 ## Phases
 
 1. Beacon, the host plugin and the web page.
-2. The app: showing guest conversations and the switch.
+2. The app (done): guest conversations in the list, marked, and the switch in the conversation. The
+   owner reads there and has no field to write in. An app asks for guest conversations; one that does
+   not never sees them.
 3. The owner writing in a guest conversation (a conversation of several people),
    with the owner's words the only instructions.

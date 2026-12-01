@@ -105,6 +105,18 @@ struct DecodingTests {
         #expect(version.api == supportedAPI)
     }
 
+    @Test func aGuestConversationAndItsHelpDecode() throws {
+        let thread = Data(#"{"id":7,"agent":"alpha","title":"t","origin":"app","updated_at":1.0,"unread":0,"last":"x","pinned":false,"guest":"tom@example.com","help_until":99.5}"#.utf8)
+        let found = try Client.decoder.decode(ChatThread.self, from: thread)
+        #expect(found.guest == "tom@example.com" && found.helpUntil == 99.5)
+        let own = Data(#"{"id":8,"agent":"alpha","title":"t","origin":"app","updated_at":1.0,"unread":0,"last":"x"}"#.utf8)  // an older Beacon
+        #expect(try Client.decoder.decode(ChatThread.self, from: own).guest == nil)
+        let agent = try Client.decoder.decode(ChatAgent.self, from: Data(#"{"id":"alpha","connected_at":1.0,"guest":true,"help_until":null}"#.utf8))
+        #expect(agent.guest == true && agent.helpUntil == nil)
+        #expect(GuestBar.label("Tom@Example.com", me: "tom@example.com") == "guest")
+        #expect(GuestBar.label("tom@example.com", me: "ann@example.com") == "tom as guest")
+    }
+
     @Test func anAnswerThatIsNotAnObjectStillDecodes() throws {
         let json = String(decoding: try contract("workflow.json"), as: UTF8.self)
             .replacingOccurrences(of: "\"response\": null", with: "\"response\": \"just text\"")

@@ -968,9 +968,10 @@ plugin, quoting the message.
 
 ### The operator as a guest
 
-An operator can talk with another person's agent as a **guest**, in the web page's
-Chat tab. The agent uses no tool for a guest until its owner switches **Let the
-operator help** on (1, 4 or 24 hours) in that conversation; the owner reads every
+An operator can talk with another person's agent as a **guest**, in the Chat tab of the web page
+and of the app (an app asks for them with `guests=true` on `/api/chat/agents` and `/api/chat/threads`;
+an older app never sees them). The agent uses no tool for a guest until its owner switches **Let the
+operator help** on (1, 4 or 24 hours) in that conversation (in the app, with Face ID or Touch ID); the owner reads every
 guest conversation and is told when one starts. It is consent, not a security
 boundary: the operator runs the hosts. Needs Hermes 0.23 and chat plugin 1.10.
 Rules and how they hold: [docs/guest-help.md](docs/guest-help.md).
