@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.55.0] — 2026-12-01
+
+Workflow requests are written `!12`, and numbers open what they name.
+
+### Upgrading
+
+1. **Back up the database** (stop `beacon` and `mcp`, copy `state/` outside the repository).
+2. `git fetch --tags && git checkout v0.55.0 && docker compose up -d --build`
+
+No database or plugin change; agents' gateways are not restarted. The links in the app need a new app
+build. **To go back to 0.54.0**, check out `v0.54.0` and rebuild.
+
 ### Added
 
 - **Numbers open what they name** in chat, request plans and card text, on the web page and in the app.
