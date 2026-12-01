@@ -87,7 +87,7 @@ what comes next, 1.0 included. Agreed 2026-12-01.
   ([hermes-agent#162458](https://github.com/NousResearch/hermes-agent/issues/162458)). A gateway
   restart brings them back.
 
-**0.59 — fleet inventory**
+**0.59 — fleet inventory** (released as 0.59.0)
 
 - Each host's sync reports to Beacon: Hermes version and commit, how the agent runs, service state,
   plugins, free disk space and memory. This works without SSH.
