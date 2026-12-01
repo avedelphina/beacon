@@ -338,7 +338,31 @@
     sending = false;
   }
 
+  // A file pasted or dropped on the conversation is attached as a picked one is: nothing goes until Send.
+  function attach(file) {
+    if (!file || !open || $("chat-attach").hidden || $("chat-send").hidden) return;  // a guest sends no files
+    attachment = file;
+    $("chat-file").value = "";
+    draw();
+    $("chat-text").focus();
+  }
+
   // ---- wiring ----
+  $("chat-text").addEventListener("paste", (e) => {
+    const file = e.clipboardData.files[0];
+    const words = e.clipboardData.getData("text/plain");
+    if (!file || (words && words !== file.name)) return;  // words paste as words
+    e.preventDefault();
+    attach(file);
+  });
+  const carriesFiles = (e) => e.dataTransfer.types.includes("Files");
+  // Always taken, even where nothing may be attached: otherwise the browser leaves the page for the file.
+  $("chat-pane").addEventListener("dragover", (e) => { if (carriesFiles(e)) e.preventDefault(); });
+  $("chat-pane").addEventListener("drop", (e) => {
+    if (!carriesFiles(e)) return;
+    e.preventDefault();
+    attach(e.dataTransfer.files[0]);
+  });
   $("chat-new").addEventListener("submit", (e) => {
     e.preventDefault();
     if ($("chat-agent").value) show($("chat-agent").value, null);

@@ -415,7 +415,15 @@ struct ChatThreadView: View {
             .onTapGesture { typing = false }
             .onChange(of: messages) { scroll.scrollTo("end", anchor: .bottom) }
         }
+        .onDrop(of: [.fileURL, .image], isTargeted: nil) { providers in
+            Pasted.dropped(providers) { found in
+                if let found { take(found) } else { problem = "That could not be read." }
+            }
+        }
         .safeAreaInset(edge: .bottom) { composer }
+        #if os(macOS)
+        .modifier(PasteMonitor(active: typing && !sending, paste: Pasted.fromClipboard, picked: take))
+        #endif
         .hidesTabBar()
         .phoneTitle(Profiles.name(target.agent, session.profiles))
         #if !os(macOS)
@@ -455,6 +463,16 @@ struct ChatThreadView: View {
         .task(id: poll) { await followQuestions() }
         .onDisappear { ChatFiles.clear() }  // what was fetched to look at
         .privacyBlank(phase != .active)
+    }
+
+    /// A file or picture pasted or dropped: attached, and sent only with Send.
+    private func take(_ found: Attachment) {
+        if let tooLarge = ChatFiles.tooLarge(found.data) {
+            problem = tooLarge
+        } else {
+            attachment = found
+            problem = nil
+        }
     }
 
     private var stopButton: some View {

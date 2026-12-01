@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Paste or drop a picture or file into chat.** Web: ⌘V / Ctrl+V in the message field, or drag onto the
+  conversation. Mac: ⌘V, drag, or "Paste" in the + menu. iPhone and iPad: "Paste" in the + menu, or drag.
+  It is attached as a picked file is, and goes only with Send.
+
 ## [0.55.0] — 2026-12-01
 
 Workflow requests are written `!12`, and numbers open what they name.

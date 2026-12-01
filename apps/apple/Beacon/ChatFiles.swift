@@ -66,7 +66,87 @@ nonisolated enum ChatFiles {
     }
 }
 
-/// The + beside the message field: a photo, the camera, or a file.
+/// What a paste or a drop hands the composer. A file keeps its name and bytes; a picture with no file
+/// behind it (a screenshot) becomes a JPEG, as one from Photos does.
+nonisolated enum Pasted {
+    static func picture(_ data: Data) -> Attachment? {
+        Pictures.jpeg(data).map { Attachment(name: "photo.jpg", data: $0) }
+    }
+
+    /// Only a file on this device: a link dragged from a web page is never fetched.
+    static func file(_ url: URL) -> Attachment? {
+        guard url.isFileURL else { return nil }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        // Mapped, not read: a far too large file is refused by its size without filling memory.
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        return Attachment(name: url.lastPathComponent, data: data)
+    }
+
+    /// The clipboard's file or picture. nil: it has neither, so words paste as words.
+    @MainActor static func fromClipboard() -> Attachment? {
+        #if os(macOS)
+        let board = NSPasteboard.general
+        // A file copied in Finder carries its name as text too, so files are looked for first.
+        let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+        if let url = files?.first { return file(url) }
+        if board.string(forType: .string) != nil { return nil }
+        return (board.data(forType: .png) ?? board.data(forType: .tiff)).flatMap(picture)
+        #else
+        return UIPasteboard.general.image?.pngData().flatMap(picture)  // iOS asks the person first
+        #endif
+    }
+
+    static func dropped(_ providers: [NSItemProvider], then done: @escaping @MainActor @Sendable (Attachment?) -> Void) -> Bool {
+        guard let provider = providers.first else { return false }
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                let got = url.flatMap(file)
+                Task { @MainActor in done(got) }
+            }
+        } else {
+            _ = provider.loadDataRepresentation(for: .image) { data, _ in
+                let got = data.flatMap(picture)
+                Task { @MainActor in done(got) }
+            }
+        }
+        return true
+    }
+}
+
+#if os(macOS)
+/// ⌘V with a picture or a file on the clipboard, while the message field has the cursor. The field's
+/// own paste takes only words and silently ignores the rest, and SwiftUI offers no hook before it.
+struct PasteMonitor: ViewModifier {
+    let active: Bool
+    let paste: () -> Attachment?
+    let picked: (Attachment) -> Void
+    @State private var monitor: Any?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: active, initial: true) { _, on in
+                remove()
+                guard on else { return }
+                monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                    guard event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock) == .command,
+                          event.charactersIgnoringModifiers?.lowercased() == "v",
+                          let found = paste() else { return event }
+                    picked(found)
+                    return nil
+                }
+            }
+            .onDisappear(perform: remove)
+    }
+
+    private func remove() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+}
+#endif
+
+/// The + beside the message field: a photo, the camera, a file, or what is on the clipboard.
 struct AttachButton: View {
     let picked: (Attachment) -> Void
     let failed: (String) -> Void
@@ -85,6 +165,11 @@ struct AttachButton: View {
             }
             #endif
             Button("File", systemImage: "doc") { choosingFile = true }
+            // Always there: whether the clipboard holds something is only asked when tapped.
+            Button("Paste", systemImage: "doc.on.clipboard") {
+                if let found = Pasted.fromClipboard() { offer(found) }
+                else { failed("There is no picture or file on the clipboard.") }
+            }
         }
         .labelStyle(.iconOnly)
         .font(.title)

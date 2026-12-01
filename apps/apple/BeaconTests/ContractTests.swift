@@ -593,6 +593,21 @@ struct FileTests {
     }
 }
 
+struct PastedTests {
+    @Test func aPastedFileKeepsItsNameAndAPictureBecomesAJPEG() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "notes.txt")
+        try Data("hello".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(Pasted.file(url) == Attachment(name: "notes.txt", data: Data("hello".utf8)))
+        // A link is not a file: nothing is fetched.
+        #expect(Pasted.file(URL(string: "https://elsewhere.example.com/x.png")!) == nil)
+        let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
+        let picture = try #require(Pasted.picture(png))
+        #expect(picture.name == "photo.jpg" && picture.data.starts(with: [0xFF, 0xD8]))
+        #expect(Pasted.picture(Data("words".utf8)) == nil)
+    }
+}
+
 struct ChatCardTests {
     private func links(_ text: String) -> [String] {
         let linked = ChatCards.linked(AgentText.render(text))
