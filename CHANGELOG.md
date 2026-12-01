@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Backup and restore for Beacon's database:** `python -m backend.db backup|restore`. The database
+  now records a schema version, and Beacon refuses one newer than it supports.
 - **Fleet notices and history.** Operators are told once when an agent drifts from its record, runs
   low on disk, has an old backup, or stops reporting while it still syncs; the history shows when each
   came and went.

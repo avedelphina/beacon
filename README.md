@@ -109,6 +109,30 @@ nothing if any is invalid (`--skip-invalid` imports the valid ones); a record
 with the same id is replaced, and no other record is touched. In Docker, run
 them with `docker compose exec beacon python -m backend.fleet ...`.
 
+**Backing up the database.** `export` carries the fleet records only. The whole store (fleet, history,
+board, requests, mail, chats, devices) is copied and put back with:
+
+```bash
+python -m backend.db backup [file]     # a consistent copy while Beacon runs
+python -m backend.db restore <file>    # stop Beacon first
+```
+
+In Docker, back up with `docker compose exec beacon python -m backend.db backup`; the copy appears in
+`./state/backups/`. To restore: `docker compose stop beacon mcp`, then
+`docker compose run --rm beacon python -m backend.db restore state/backups/<file>`, then
+`docker compose up -d`. Stop the scheduler tick for that time too.
+
+- A copy is not encrypted and holds everything Beacon knows. Keep it as you keep `state/`, and move
+  one off the host: a copy on the same disk is not a backup of that disk.
+- Not in it: files sent in chat (`state/chat-files`) and the settings in `.env`. Without the same
+  `BEACON_A2A_SECRET`, agents' tokens no longer match.
+- Restore first copies the database it replaces to `state/backups/before-restore-…`.
+- A restore brings back the past: a device you removed since, or a request you answered, is as it
+  was when the copy was made.
+- **Schema version.** From 0.60.0 the database records its schema version, and a Beacon refuses one
+  newer than it supports. To go back after an upgrade that raised it, restore the copy made before
+  the upgrade, using the older version's `restore`. Versions before 0.60.0 do not check.
+
 **First start.** A store with no fleet imports `fleet/` by itself, once. After
 that, Beacon never reads the directory again, so an old copy of `fleet/` that
 comes back with a deploy cannot put old records back. The store file is now the
@@ -2329,6 +2353,7 @@ backend/
   auth.py         Zitadel OIDC login (PKCE) + the auth-gating middleware
   clearances.py        capability -> autonomy clearance registry
   store.py        the fleet in the operational store (hosts, agents, templates, cron, policy) + history
+  db.py           backup and restore of the database (`python -m backend.db`)
   fleet.py        YAML import/export and the first-start import (`python -m backend.fleet`)
   ssh.py          the one place that shells out to `ssh`
   schemas.py      Host/Agent pydantic models
