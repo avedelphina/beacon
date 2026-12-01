@@ -113,6 +113,7 @@ _ROUTES = [(method, re.compile(pattern), subject) for method, pattern, subject i
     ("POST", r"/api/chat/threads", None),
     ("GET", r"/api/chat/threads/\d+", None),
     ("POST", r"/api/chat/threads/\d+/messages", None),
+    ("PATCH", r"/api/chat/threads/\d+", None),     # the name and the pin
     ("DELETE", r"/api/chat/threads/\d+", None),
     ("DELETE", r"/api/chat/messages/\d+", None),
     ("POST", r"/api/chat/files", None),

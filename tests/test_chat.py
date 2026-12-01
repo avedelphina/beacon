@@ -231,6 +231,22 @@ def test_deleting_a_conversation(chatting):
     assert pull(chatting) == []
 
 
+def test_a_conversation_is_pinned_and_renamed_by_whose_it_is(chatting):
+    older = start(chatting, "older").json()
+    newer = start(chatting, "newer").json()
+    tom = browser(chatting, TOM)
+    patch = lambda body, who=tom: chatting.patch(f"/api/chat/threads/{older['id']}", json=body, headers=who)
+    listed = lambda: [(t["title"], t["pinned"]) for t in chatting.get("/api/chat/threads", headers=tom).json()]
+    assert listed() == [("newer", False), ("older", False)]
+    assert patch({"pinned": True}).json()["pinned"] is True
+    assert listed() == [("older", True), ("newer", False)]          # pinned stays on top
+    assert patch({"title": "  Key   rotation "}).json()["title"] == "Key rotation"
+    assert patch({"title": "   "}).status_code == 422
+    assert patch({"title": "mine now"}, browser(chatting, ANN)).status_code == 404
+    assert patch({"pinned": False}).status_code == 200
+    assert listed() == [("newer", False), ("Key rotation", False)]  # renaming did not move it
+
+
 # --- the agent writes first -----------------------------------------------------
 
 def to_owner(client, text, agent_id="tombot", message_id="m1", token=None, method="SendMessage"):

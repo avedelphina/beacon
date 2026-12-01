@@ -22,6 +22,12 @@ nonisolated struct ChatThread: Decodable, Identifiable, Sendable, Hashable {
     let updatedAt: Double
     let unread: Int
     let last: String
+    let pinned: Bool?          // an older Beacon: nil
+}
+
+nonisolated struct ThreadChange: Encodable, Sendable {
+    var title: String?
+    var pinned: Bool?
 }
 
 nonisolated struct ChatMessage: Decodable, Identifiable, Sendable, Hashable {
@@ -133,6 +139,8 @@ struct ChatsView: View {
     @Environment(Session.self) private var session
     @Environment(\.scenePhase) private var phase
     @State private var threads: [ChatThread] = []
+    @State private var renaming: ChatThread?
+    @State private var newName = ""
     @State private var agents: [ChatAgent] = []
     @State private var path = NavigationPath()
     @State private var locked = false
@@ -213,12 +221,38 @@ struct ChatsView: View {
                 let target = ChatTarget(agent: thread.agent, thread: thread.id)
                 #if os(macOS)
                 ThreadRow(thread: thread).tag(target)
-                    .contextMenu { Button("Delete", role: .destructive) { delete(thread) } }
+                    .contextMenu { threadActions(thread) }
                 #else
                 NavigationLink(value: target) { ThreadRow(thread: thread) }
+                    .swipeActions(edge: .leading) { pinButton(thread).tint(.orange) }
                     .swipeActions { Button("Delete", role: .destructive) { delete(thread) } }
+                    .contextMenu { threadActions(thread) }
                 #endif
             }
+        }
+    }
+
+    private func pinButton(_ thread: ChatThread) -> some View {
+        Button(thread.pinned == true ? "Unpin" : "Pin", systemImage: thread.pinned == true ? "pin.slash" : "pin") {
+            change(thread, ThreadChange(pinned: thread.pinned != true))
+        }
+    }
+
+    @ViewBuilder private func threadActions(_ thread: ChatThread) -> some View {
+        pinButton(thread)
+        Button("Rename…", systemImage: "pencil") { newName = thread.title; renaming = thread }
+        Button("Delete", systemImage: "trash", role: .destructive) { delete(thread) }
+    }
+
+    private func change(_ thread: ChatThread, _ change: ThreadChange) {
+        guard let client = session.client else { return }
+        Task {
+            do {
+                let _: ChatThread = try await client.send("PATCH", "/api/chat/threads/\(thread.id)", json: change)
+            } catch {
+                problem = error.localizedDescription
+            }
+            await load()
         }
     }
 
@@ -265,6 +299,14 @@ struct ChatsView: View {
                 }
             }
             .refreshable { await load() }
+            .alert("Name this conversation", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField("Name", text: $newName)
+                Button("Save") {
+                    let title = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if let renaming, !title.isEmpty { change(renaming, ThreadChange(title: title)) }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
     }
 
     private func destinations(_ root: some View) -> some View {
@@ -341,19 +383,30 @@ struct ThreadRow: View {
         HStack(alignment: .top, spacing: 10) {
         AgentFace(id: thread.agent, size: 40)
         VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(verbatim: Profiles.name(thread.agent, session.profiles)).font(.headline)
-                if thread.unread > 0 {
-                    Text("\(thread.unread)").font(.caption.bold()).padding(.horizontal, 6)
-                        .background(.tint, in: Capsule()).foregroundStyle(.white)
-                        .accessibilityLabel("\(thread.unread) unread")
+            HStack(spacing: 6) {
+                // Unread stands out; what was read stays quiet.
+                Text(verbatim: Profiles.name(thread.agent, session.profiles))
+                    .font(.headline).fontWeight(thread.unread > 0 ? .bold : .regular)
+                if thread.pinned == true {
+                    Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Pinned")
                 }
                 Spacer()
                 Text(Date(timeIntervalSince1970: thread.updatedAt), format: .relative(presentation: .named))
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Text(verbatim: thread.title).font(.subheadline).lineLimit(1)
-            Text(AgentText.render(thread.last)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            HStack(spacing: 6) {
+                Text(verbatim: thread.title).font(.subheadline)
+                    .fontWeight(thread.unread > 0 ? .semibold : .regular)
+                    .foregroundStyle(thread.unread > 0 ? .primary : .secondary).lineLimit(1)
+                Spacer(minLength: 0)
+                if thread.unread > 0 {
+                    Text("\(thread.unread)").font(.caption.bold()).padding(.horizontal, 7).padding(.vertical, 1)
+                        .background(.orange, in: Capsule()).foregroundStyle(.white)
+                        .accessibilityLabel("\(thread.unread) unread")
+                }
+            }
+            Text(AgentText.render(thread.last)).font(.footnote)
+                .foregroundStyle(thread.unread > 0 ? .primary : .secondary).lineLimit(1)
         }
         }
     }
