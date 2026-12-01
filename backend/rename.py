@@ -34,6 +34,7 @@ COLUMNS = {
     "health_events": ("agent",),
     "agent_reports": ("agent",),
     "agent_report_changes": ("agent",),
+    "agent_problems": ("agent",),
     "enrollments": ("agent",),
     "chat_threads": ("agent",),
     "chat_seen": ("agent",),

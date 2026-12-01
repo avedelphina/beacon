@@ -11,6 +11,11 @@ arrives here. It is shown, never reverted.
 
 History holds changes between values that were actually read: a check that fails
 once is not a change, and the first report is where history starts.
+
+A problem (drift, low disk, an old backup, reports that stopped) is told once, when
+it is first seen, and again only after it was seen fixed. What cannot be read neither
+raises nor clears one. Backups are known only by evidence: the backup job touches a
+stamp file beside the host sync, and without it the age is unknown.
 """
 
 import json
@@ -27,6 +32,11 @@ from .store import NotFound
 MAX_REPORT_BYTES = 64 * 1024
 STALE_SECONDS = 15 * 60  # three missed syncs
 HISTORY_PER_AGENT = 200
+# Low below the first, fine again only above the second, so a disk near the line is told once.
+LOW_DISK_MB, ENOUGH_DISK_MB = 2048, 3072
+BACKUP_DAYS = {"local": 3, "offhost": 7}  # older than this is old
+# A host that just woke pulls before it reports: reports count as stopped only if they stay so.
+STOPPED_AFTER_SECONDS = 10 * 60
 TRACKED = ("hermes", "commit", "runtime", "state")
 
 
@@ -52,6 +62,9 @@ class Report(BaseModel):
     # it was given (backend/mesh.settings_wanted).
     settings: dict[str, Literal["match", "differs", "missing", "unknown"]] | None = Field(None, max_length=500)
     compared: str | None = Field(None, max_length=64)
+    # When the backup job last touched its stamp (backend/drivers/hermes_mesh_sync.backup_facts).
+    backup_local_at: float | None = Field(None, ge=0, le=10**11)
+    backup_offhost_at: float | None = Field(None, ge=0, le=10**11)
 
 
 def _tracked(agent: Agent, report: Report) -> dict:
@@ -83,13 +96,17 @@ def record(agent: Agent, report: Report, now: float | None = None) -> None:
         known = json.loads(row["known"]) if row else {}
         conn.executemany("INSERT INTO agent_report_changes (agent, field, old, new, at) VALUES (?, ?, ?, ?, ?)",
                          [(agent.id, *change, now) for change in _changes(known, found)])
-        conn.execute("DELETE FROM agent_report_changes WHERE agent = ? AND id NOT IN (SELECT id FROM "
-                     "agent_report_changes WHERE agent = ? ORDER BY id DESC LIMIT ?)",
-                     (agent.id, agent.id, HISTORY_PER_AGENT))
+        _trim(conn, agent.id)
         conn.execute("INSERT INTO agent_reports (agent, at, report, known) VALUES (?, ?, ?, ?) "
                      "ON CONFLICT (agent) DO UPDATE SET at = excluded.at, report = excluded.report, "
                      "known = excluded.known",
                      (agent.id, now, report.model_dump_json(), json.dumps({**known, **found})))
+
+
+def _trim(conn, agent_id: str) -> None:
+    conn.execute("DELETE FROM agent_report_changes WHERE agent = ? AND id NOT IN (SELECT id FROM "
+                 "agent_report_changes WHERE agent = ? ORDER BY id DESC LIMIT ?)",
+                 (agent_id, agent_id, HISTORY_PER_AGENT))
 
 
 def history(agent_id: str, limit: int = 50) -> list[dict]:
@@ -133,6 +150,16 @@ def drift(agent: Agent, report: Report, own: bool) -> dict:
     return {"error": None, "hermes": version, "settings": settings}
 
 
+def _backup_age(at: float | None, now: float) -> int | None:
+    """None without evidence, and for a stamp more than a day ahead: no clock is that far off."""
+    return None if at is None or at - now > 86400 else max(0, int(now - at))
+
+
+def _backup_old(row: dict, kind: str) -> bool | None:
+    age = row[f"backup_{kind}_age"]
+    return None if age is None else age > BACKUP_DAYS[kind] * 86400
+
+
 def _attention(row: dict, seen: dict) -> list[str]:
     """Why a person should look at this agent; empty when nothing says so."""
     if row["freshness"] == "not reporting":
@@ -147,6 +174,10 @@ def _attention(row: dict, seen: dict) -> list[str]:
         reasons.append("restart pending")
     if row["sync"] == "outdated":
         reasons.append("host sync outdated")
+    if row["disk_free_mb"] is not None and row["disk_free_mb"] < LOW_DISK_MB:
+        reasons.append("low disk space")
+    reasons += [f"{label} backup old" for kind, label in (("local", "local"), ("offhost", "off-host"))
+                if _backup_old(row, kind)]
     found = row["drift"]
     if found["error"]:
         reasons.append("record unreadable")
@@ -187,7 +218,72 @@ def view(agents: list[Agent], now: float | None = None) -> list[dict]:
         if source != agent.id:
             row["plugins"] = None
         del row["settings"], row["compared"]  # shown as drift, against what is declared now
+        for kind in BACKUP_DAYS:
+            row[f"backup_{kind}_age"] = _backup_age(row.pop(f"backup_{kind}_at"), now)
         row["drift"] = drift(agent, report, own=source == agent.id)
         row["attention"] = _attention(row, seen.get(source, {}))
         rows.append(row)
     return rows
+
+
+def _problems(row: dict, pulled: float | None, now: float) -> dict[str, tuple[bool | None, str]]:
+    """name -> (is it a problem now; None when that cannot be read, and what it is called)."""
+    current = row["freshness"] == "current"
+    drift = row["drift"]
+    verdict = {"differs": True, "missing": True, "match": False, "unknown": None}
+    found = {}
+    if drift["hermes"]:
+        found["hermes"] = (verdict[drift["hermes"]["status"]] if current else None, "differs")
+    for name, status in (drift["settings"] or {}).items():
+        found[f"setting:{name}"] = (verdict[status] if current else None, status if verdict[status] else "differs")
+    if row["via"] is None:  # the rest is the host's: told once, for the agent that reports it
+        free = row["disk_free_mb"] if current else None
+        low = None if free is None or LOW_DISK_MB <= free < ENOUGH_DISK_MB else free < LOW_DISK_MB
+        found["disk"] = (low, "low")
+        for kind in BACKUP_DAYS:
+            found[f"backup:{kind}"] = (_backup_old(row, kind) if current else None, "old")
+        # The sync still pulls but its report stays old. A sync that stopped altogether is
+        # the quiet-agent notice's to tell, under the policy's `quiet_after`.
+        stopped = (row["freshness"] == "stale" and pulled is not None and now - pulled <= STALE_SECONDS
+                   and availability.heard_long_enough(now))
+        found["report"] = (True if stopped else False if current else None, "stopped")
+    return found
+
+
+def new_problems(agents: list[Agent], now: float | None = None) -> list[tuple[str, list[str]]]:
+    """Problems nobody was told about yet, each claimed once, and kept in the history
+    as they come and go. Called on every pull and every scheduler tick."""
+    now = time.time() if now is None else now
+    pulls = availability.last_pulls()
+    news = []
+    for row in view(agents, now):
+        if row["drift"]["error"]:
+            continue  # what the record declares cannot be read: nothing new, nothing cleared
+        agent_id = row["id"]
+        found = _problems(row, pulls.get(agent_id), now)
+        fresh = []
+        with opstore.connect() as conn:
+            def note(name: str, old: str, new: str) -> None:
+                conn.execute("INSERT INTO agent_report_changes (agent, field, old, new, at) VALUES (?, ?, ?, ?, ?)",
+                             (agent_id, name, old, new, now))
+
+            for name, (bad, word) in found.items():
+                if bad:
+                    conn.execute("INSERT OR IGNORE INTO agent_problems (agent, name, since, told) VALUES (?, ?, ?, 0)",
+                                 (agent_id, name, now))
+                    wait = STOPPED_AFTER_SECONDS if name == "report" else 0
+                    if conn.execute("UPDATE agent_problems SET told = 1 WHERE agent = ? AND name = ? AND told = 0 "
+                                    "AND since <= ?", (agent_id, name, now - wait)).rowcount:
+                        note(name, "ok", word)
+                        fresh.append(f"{name.removeprefix('setting:')}: {word}")
+            for kept in conn.execute("SELECT name, told FROM agent_problems WHERE agent = ?", (agent_id,)).fetchall():
+                name = kept["name"]
+                if name in found and found[name][0] is not False:
+                    continue  # still there, or cannot be read
+                conn.execute("DELETE FROM agent_problems WHERE agent = ? AND name = ?", (agent_id, name))
+                if kept["told"]:  # fixed, or no longer declared
+                    note(name, found.get(name, (None, "differs"))[1], "ok" if name in found else "not declared")
+            _trim(conn, agent_id)
+        if fresh:
+            news.append((agent_id, fresh))
+    return news

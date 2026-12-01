@@ -71,7 +71,7 @@ MAX_LOG_BYTES = 1_000_000
 MAX_SYNC_BYTES = 1_000_000
 UPDATE_RETRY_SECONDS = 3600
 # Announces that this sync delivers held messages itself (pull delivery).
-SYNC_VERSION = "6"
+SYNC_VERSION = "7"
 # How long to wait for the agent's answer before leaving it to the agent's
 # push to Beacon (backend/mailbox.py), so one long task never holds the sync.
 LOCAL_REPLY_TIMEOUT = 60
@@ -771,6 +771,12 @@ def stamp_of(path: Path) -> float:
         return 0
 
 
+def backup_facts(state: Path) -> dict:
+    """When the host's backup jobs last said they succeeded: each touches its stamp
+    here, `backup.local` or `backup.offhost`. No stamp, no claim."""
+    return {f"backup_{kind}_at": stamp_of(state / f"backup.{kind}") or None for kind in ("local", "offhost")}
+
+
 def slow_facts(cfg: dict, state: Path, home: Path) -> dict:
     """Version and plugins, asked again after an hour, or at once when the
     config changed or the gateway started anew (as an update makes it)."""
@@ -856,7 +862,7 @@ def report_inventory(cfg: dict, state: Path, pull_token: str, offer: dict | None
         return  # not asked, or not on Beacon's own address
     home = Path(cfg["env_file"]).parent
     try:
-        report = {**slow_facts(cfg, state, home), **service_facts(cfg, offer), **host_facts(home),
+        report = {**slow_facts(cfg, state, home), **service_facts(cfg, offer), **host_facts(home), **backup_facts(state),
                   **setting_facts(cfg, state, home, offer.get("desired"))}
         request = urllib.request.Request(url, data=json.dumps(report).encode(), method="POST",
                                          headers={"Authorization": f"Bearer {pull_token}",

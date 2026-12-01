@@ -1686,6 +1686,18 @@ Each host's sync reports what its agent runs, so the fleet can be seen without S
   or an outdated host sync.
 - Beacon keeps the latest report and each change of version, commit, runtime, state and plugins (200 per
   agent). A check that fails once is not a change.
+- **Backups** are known by evidence only. After a backup succeeds, the job touches a stamp beside the
+  host sync: `touch <hermes home>/beacon-mesh/backup.local` for a backup on the host, and
+  `backup.offhost` for one that left it, for example
+  `borg create … && touch ~/.hermes/beacon-mesh/backup.offhost` (a named profile has its own
+  `beacon-mesh`; for the Docker install it is in the data volume). Beacon shows the age of each, and
+  `unknown` without a stamp. It takes the stamp's word: it does not open or test a backup.
+- **Notices:** operators are told when an agent's host first shows a difference from the record, less
+  than 2 GB of free disk, a local backup older than 3 days, an off-host one older than 7, or reports
+  that stopped while its sync still pulls. Once each, and again only after it was seen fixed (a disk:
+  above 3 GB). What cannot be read neither raises nor clears a notice. They go the way other notices
+  to people go (push, and email if set up) and need the scheduler tick or other agents' syncs.
+  Problems come and go in the same history as the other changes.
 - A host sends reports once it runs this sync: with `update_sync` in the policy by itself, otherwise
   after you install the sync again.
 

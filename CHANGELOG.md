@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Fleet notices and history.** Operators are told once when an agent drifts from its record, runs
+  low on disk, has an old backup, or stops reporting while it still syncs; the history shows when each
+  came and went.
+- **Backup ages in the Fleet tab,** from a stamp file the backup job touches (see the README). Without
+  one the age is unknown. Needs the new host sync.
 - **Drift in the Fleet tab.** `desired.hermes`, in an agent record or a template, says which Hermes
   commit an agent should run. Each host also compares its settings and `.env` key names with the record
   and sends only their names and whether each matches, never live values. Differences show as "needs

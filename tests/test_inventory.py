@@ -13,7 +13,7 @@ from backend.schemas import Agent, Host
 SYNC_PATH = Path(__file__).parents[1] / "backend" / "drivers" / "hermes_mesh_sync.py"
 GOOD = {"hermes": "0.23.5", "commit": "a428f5344f77", "runtime": "systemd", "active_state": "active",
         "sub_state": "running", "plugins": [{"name": "p", "version": "1.0", "status": "enabled", "source": "git"}],
-        "disk_free_mb": 100, "disk_total_mb": 200, "mem_free_mb": 1, "mem_total_mb": 2}
+        "disk_free_mb": 100000, "disk_total_mb": 200000, "mem_free_mb": 1, "mem_total_mb": 2}
 
 
 @pytest.fixture
@@ -229,3 +229,76 @@ def test_sync_sends_verdicts_and_never_live_values(sync, tmp_path, monkeypatch):
     assert not (tmp_path / "settings.json").exists()  # something was unknown: asked again
     live["model"]["base_url"] = "https://expanded.example"
     assert sync.setting_facts({"hermes": ["hermes"]}, tmp_path, tmp_path, wanted)["settings"]["model.base_url"] == "unknown"
+
+
+def _news(now):
+    return dict(inventory.new_problems(store.list_agents(), now=now))
+
+
+def test_a_problem_is_told_once_and_again_only_after_it_was_seen_fixed(client):
+    now = inventory.time.time()
+    low = {**GOOD, "disk_free_mb": 100, "disk_total_mb": 100000, "backup_local_at": now - 10 * 86400}
+    _post(client, "alpha", low)
+    assert _news(now) == {"alpha": ["disk: low", "backup:local: old"]}
+    assert _news(now) == {}
+    row = _rows(client)["alpha"]
+    assert row["attention"] == ["low disk space", "local backup old"] and row["backup_offhost_age"] is None
+
+    # unreadable, and in between the two lines, neither clear nor raise
+    _post(client, "alpha", {**low, "disk_free_mb": None, "backup_local_at": None})
+    _post(client, "alpha", {**low, "disk_free_mb": 2500, "backup_local_at": None})
+    assert _news(inventory.time.time()) == {}
+    _post(client, "alpha", low)
+    assert _news(inventory.time.time()) == {}
+
+    _post(client, "alpha", {**low, "disk_free_mb": 50000})
+    assert _news(inventory.time.time()) == {}
+    _post(client, "alpha", low)
+    assert _news(inventory.time.time()) == {"alpha": ["disk: low"]}
+    changes = [(c["field"], c["old"], c["new"]) for c in inventory.history("alpha") if c["field"] == "disk"]
+    assert changes == [("disk", "ok", "low"), ("disk", "low", "ok"), ("disk", "ok", "low")]
+
+
+def test_drift_is_told_by_setting_and_forgotten_when_no_longer_declared(client):
+    _declare("alpha", env_keys=["A", "B"])
+    wanted = mesh.settings_wanted(store.get_agent("alpha"))
+    report = {**GOOD, "disk_free_mb": None, "compared": wanted["digest"], "settings": {"env:A": "missing", "env:B": "match"}}
+    _post(client, "alpha", report)
+    assert _news(inventory.time.time()) == {"alpha": ["env:A: missing"]}
+    _post(client, "alpha", {**report, "settings": {"env:A": "missing", "env:B": "missing"}})
+    assert _news(inventory.time.time()) == {"alpha": ["env:B: missing"]}
+    _declare("alpha")
+    assert _news(inventory.time.time()) == {}
+    assert [c["new"] for c in inventory.history("alpha")][:2] == ["not declared", "not declared"]
+
+
+def test_reports_that_stop_are_told_only_while_the_sync_still_pulls_and_stays_so(client, monkeypatch):
+    monkeypatch.setattr(inventory.availability, "heard_long_enough", lambda now: True)
+    _post(client, "alpha", {**GOOD, "disk_free_mb": None})
+    late = inventory.time.time() + inventory.STALE_SECONDS + 60
+    assert _news(late) == {}  # no pull at all: that is a quiet agent's notice
+    monkeypatch.setattr(inventory.availability, "last_pulls", lambda: {"alpha": late})
+    assert _news(late) == {}  # first seen: a host that just woke reports next
+    monkeypatch.setattr(inventory.availability, "last_pulls",
+                        lambda: {"alpha": late + inventory.STOPPED_AFTER_SECONDS})
+    assert _news(late + inventory.STOPPED_AFTER_SECONDS) == {"alpha": ["report: stopped"]}
+
+
+def test_notices_go_to_operators_and_name_no_values(client, monkeypatch):
+    from backend import auth, notify
+    told = []
+    monkeypatch.setattr(auth, "ALLOWED_EMAILS", {"op@example.com"})
+    monkeypatch.setattr(notify, "_tell", lambda to, subject, body, **kw: told.append((to, subject, body, kw)))
+    _post(client, "alpha", {**GOOD, "disk_free_mb": 1, "disk_total_mb": 2})
+    notify.inventory_news()
+    notify.inventory_news()
+    [(to, subject, body, kw)] = told
+    assert to == {"op@example.com"} and "alpha" in subject and "disk: low" in body and kw["bucket"] == "fleet"
+
+
+def test_sync_reports_backup_stamps_and_nothing_without_one(sync, tmp_path):
+    assert sync.backup_facts(tmp_path) == {"backup_local_at": None, "backup_offhost_at": None}
+    (tmp_path / "backup.offhost").touch()
+    facts = sync.backup_facts(tmp_path)
+    assert facts["backup_local_at"] is None and facts["backup_offhost_at"] > 0
+    assert inventory.Report.model_validate(facts)
