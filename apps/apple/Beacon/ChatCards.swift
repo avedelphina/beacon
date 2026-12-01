@@ -63,10 +63,11 @@ nonisolated enum ChatCards {
         url.scheme == requestScheme ? Int(url.absoluteString.dropFirst(requestScheme.count + 1)) : nil
     }
 
-    /// What a conversation about a card or request starts with. Only its number: the agent reads the
+    /// What a conversation about a card, request or project starts with. Only its number: the agent reads the
     /// rest itself, as information. Quoting it here would pass on whatever someone wrote in it as if
     /// you had said it.
     static func draft(card: Int) -> String { "About card #\(card): " }
+    static func draft(project: Int) -> String { "About project #\(project): " }
     static func draft(request: Int, card: Int) -> String { "About your request !\(request) on card #\(card): " }
 }
 
@@ -241,7 +242,7 @@ struct WaitingRequests: View {
     }
 }
 
-/// On a card or a request: talk about it with the agent concerned, if it is one you chat with.
+/// On a card, a request or a project: talk about it with the agent concerned, if it is one you chat with.
 struct DiscussButton: View {
     @Environment(Session.self) private var session
     let agent: String?

@@ -638,6 +638,9 @@ struct ChatCardTests {
 
     @Test func aConversationAboutACardQuotesNothingFromIt() {
         #expect(ChatCards.draft(card: 4) == "About card #4: ")
+        #expect(ChatCards.draft(project: 3) == "About project #3: ")
+        // A project's number is not a card's: it stays text.
+        #expect(links(ChatCards.draft(project: 3)).isEmpty)
         #expect(ChatCards.draft(request: 9, card: 4) == "About your request !9 on card #4: ")
     }
 }

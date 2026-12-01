@@ -174,6 +174,7 @@ struct ProjectView: View {
                     if project.can.steer && project.state == "paused" {
                         Button("Resume project", systemImage: "play.circle") { change(ProjectChange(state: "active")) }.disabled(working)
                     }
+                    DiscussButton(agent: project.owner, draft: ChatCards.draft(project: project.id))
                 }
                 Section("Goal") {
                     Text(project.goal.isEmpty ? AttributedString("None set") : AgentText.render(project.goal)).textSelection(.enabled)
