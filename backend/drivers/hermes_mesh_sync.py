@@ -71,7 +71,7 @@ MAX_LOG_BYTES = 1_000_000
 MAX_SYNC_BYTES = 1_000_000
 UPDATE_RETRY_SECONDS = 3600
 # Announces that this sync delivers held messages itself (pull delivery).
-SYNC_VERSION = "4"
+SYNC_VERSION = "5"
 # How long to wait for the agent's answer before leaving it to the agent's
 # push to Beacon (backend/mailbox.py), so one long task never holds the sync.
 LOCAL_REPLY_TIMEOUT = 60
@@ -685,6 +685,126 @@ def health_headers(state: Path) -> dict:
     return {"X-Beacon-Health": health["state"], "X-Beacon-Health-Detail": detail or "-"}
 
 
+# --- inventory: what this host runs, reported to Beacon (backend/inventory.py) ---
+# Beacon maps the service states; this only says what the service manager said.
+# Whatever could not be read is None, never a guess.
+
+SLOW_FACTS_SECONDS = 3600  # `hermes --version` and the plugin list start Hermes: not on every run
+UNIT_RE = re.compile(r"[A-Za-z0-9_@][A-Za-z0-9_.@-]*")
+VERSION_RE = re.compile(r"^Hermes Agent v(\S+).*?(?:\b([0-9a-f]{7,40}))?$")
+
+
+def output_of(command: list, env: dict | None = None, timeout: int = 60) -> str | None:
+    """stdout of a command that succeeded, else None."""
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, env=env, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def version_facts(cfg: dict) -> dict:
+    out = output_of(cfg["hermes"] + ["--version"])
+    found = VERSION_RE.match((out or "").strip().split("\n")[0].strip())
+    return {"hermes": found and found.group(1)[:64], "commit": found and found.group(2)}
+
+
+def plugin_facts(cfg: dict) -> list | None:
+    """The plugins someone installed. Bundled ones follow the Hermes version."""
+    out = output_of(cfg["hermes"] + ["plugins", "list", "--user", "--json"])
+    if out is None:
+        return None
+    try:
+        return [{key: str(row.get(key) or "")[:200 if key == "source" else 100]
+                 for key in ("name", "version", "status", "source")} for row in json.loads(out)][:200]
+    except (ValueError, AttributeError, TypeError):
+        return [] if "No plugins installed" in out else None
+
+
+def service_facts(cfg: dict, offer: dict) -> dict:
+    """How the agent runs and what its service manager says about it."""
+    unknown = {"runtime": None, "active_state": None, "sub_state": None}
+    command = cfg.get("restart") or []
+    if command[1:2] == ["restart"]:  # `docker restart ... <container>` (the Docker install)
+        out = output_of([command[0], "inspect", "--type", "container", "-f", "{{.State.Status}}", command[-1]])
+        return {**unknown, "runtime": "docker", "active_state": (out or "").strip()[:32] or None}
+    if sys.platform == "darwin":
+        label = str(offer.get("launchd") or "")
+        if not UNIT_RE.fullmatch(label):
+            return unknown
+        out = output_of(["launchctl", "print", f"gui/{os.getuid()}/{label}"])
+        found = re.search(r"^\s?state = (.+)$", out or "", re.M)
+        return {**unknown, "runtime": "launchd", "active_state": found.group(1).strip()[:32] if found else None}
+    unit = str(offer.get("service") or "")
+    if not UNIT_RE.fullmatch(unit):
+        return unknown
+    env = dict(os.environ)
+    env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")  # cron does not set it
+    out = output_of(["systemctl", "--user", "show", unit, "--no-page", "-p", "LoadState,ActiveState,SubState"], env)
+    fields = dict(line.split("=", 1) for line in (out or "").splitlines() if "=" in line)
+    if not fields.get("ActiveState"):
+        return unknown
+    active = "not-found" if fields.get("LoadState") == "not-found" else fields["ActiveState"]
+    return {"runtime": "systemd", "active_state": active[:32], "sub_state": (fields.get("SubState") or "")[:32] or None}
+
+
+def host_facts(home: Path, meminfo: Path = Path("/proc/meminfo")) -> dict:
+    facts = {"disk_free_mb": None, "disk_total_mb": None, "mem_free_mb": None, "mem_total_mb": None}
+    try:
+        disk = shutil.disk_usage(home)
+        facts.update(disk_free_mb=disk.free >> 20, disk_total_mb=disk.total >> 20)
+    except OSError:
+        pass
+    try:
+        memory = dict(line.split(":", 1) for line in meminfo.read_text().splitlines() if ":" in line)
+        facts.update(mem_free_mb=int(memory["MemAvailable"].split()[0]) >> 10,
+                     mem_total_mb=int(memory["MemTotal"].split()[0]) >> 10)
+    except (OSError, KeyError, ValueError, IndexError):
+        pass  # ponytail: Linux only; a Mac reports no memory until someone needs it there
+    return facts
+
+
+def stamp_of(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0
+
+
+def slow_facts(cfg: dict, state: Path, home: Path) -> dict:
+    """Version and plugins, asked again after an hour, or at once when the
+    config changed or the gateway started anew (as an update makes it)."""
+    cache = state / "inventory.json"
+    stamp = [stamp_of(home / "config.yaml"), stamp_of(home / "gateway.pid")]
+    try:
+        kept = json.loads(cache.read_text())
+        if kept["stamp"] == stamp and time.time() - kept["at"] < SLOW_FACTS_SECONDS:
+            return kept["facts"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    facts = {**version_facts(cfg), "plugins": plugin_facts(cfg)}
+    if facts["hermes"] and facts["plugins"] is not None:  # a failed check is tried again next run
+        cache.write_text(json.dumps({"stamp": stamp, "at": time.time(), "facts": facts}))
+    return facts
+
+
+def report_inventory(cfg: dict, state: Path, pull_token: str, offer: dict | None) -> None:
+    """Send what this host runs. Never stops the sync: Beacon shows the age of the last report."""
+    url = str((offer or {}).get("url") or "")
+    if not url.startswith(cfg["beacon"].rstrip("/") + "/"):
+        return  # not asked, or not on Beacon's own address
+    home = Path(cfg["env_file"]).parent
+    try:
+        report = {**slow_facts(cfg, state, home), **service_facts(cfg, offer), **host_facts(home)}
+        request = urllib.request.Request(url, data=json.dumps(report).encode(), method="POST",
+                                         headers={"Authorization": f"Bearer {pull_token}",
+                                                  "Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=20) as response:
+            response.read(1024)
+    except Exception as exc:
+        log(f"inventory not reported: {exc}")
+
+
 def own_hash() -> str:
     return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
@@ -825,6 +945,7 @@ def sync(state: Path) -> int:
 
         if not restarting:
             check_health(cfg, state, mesh)
+        report_inventory(cfg, state, pull_token, mesh.get("inventory"))
         self_update(cfg, state, pull_token, mesh.get("sync"))
     return 0
 

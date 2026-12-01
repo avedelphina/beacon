@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Fleet inventory.** Each host's sync reports the Hermes version and commit, installed plugins, how the
+  gateway runs and its state, free disk space and memory. No SSH. See
+  [Fleet inventory](README.md#fleet-inventory).
+- **A Fleet tab** for operators: every agent, the age of its report, why it needs attention, and what
+  changed. `GET /api/inventory` and `GET /api/agents/{id}/inventory/changes` give the same.
+
+Hosts report once they run the new sync (version 5): with `update_sync` in the policy by itself, otherwise
+after you install it again. Until then they read `not reporting`.
+
 ## [0.58.1] — 2026-12-01
 
 The quiet-agent check no longer depends on agents syncing; cron runs are audited and "Run now" is gated.

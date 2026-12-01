@@ -267,7 +267,16 @@ def config(agent_id: str) -> dict:
         # How the host sync looks after this agent (fleet policy `health`).
         "health": health,
         "sync": sync_offer(agent, health, beacon_url),
+        "inventory": inventory_offer(agent, beacon_url),
     }
+
+
+def inventory_offer(agent: Agent, beacon_url: str | None) -> dict | None:
+    """Where the host sync reports what it runs, and the service names to ask about."""
+    names = getattr(get_driver(agent.type), "service_names", None)
+    if not beacon_url or names is None:
+        return None
+    return {"url": f"{beacon_url}/mesh/{agent.id}/inventory", **names(agent)}
 
 
 def sync_script(agent: Agent) -> bytes | None:

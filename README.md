@@ -1662,6 +1662,32 @@ does not support there, and changes nothing.
   0.58 (`sudo -i`) must be changed.
 - If the configuration cannot be read, the check says so and does not report drift.
 
+### Fleet inventory
+
+Each host's sync reports what its agent runs, so the fleet can be seen without SSH. The **Fleet** tab
+(operators only) shows it, with a "needs attention" filter.
+
+| Reported | From |
+|---|---|
+| Hermes version and commit | `hermes --version` |
+| Plugins someone installed (name, version, status, source) | `hermes plugins list --user` |
+| How the gateway runs and what its service manager says | `systemctl --user show`, `launchctl print`, or `docker inspect` for the Docker install |
+| Free disk space where Hermes lives, free memory | the host (memory on Linux only) |
+
+- Version and plugins are read again after an hour, or at once when `config.yaml` changes or the
+  gateway starts anew. The rest is read on every sync.
+- **Unknown is an answer.** What the host could not read shows `unknown`. A report older than 15 minutes
+  reads stale, and an agent with no report reads `not reporting`. Beacon shows a report as the host sent
+  it; it does not check it against the host.
+- A profile behind another agent's gateway (`reach.via`) shows what that agent's sync reports, and says
+  so. Its own plugins stay unknown.
+- **Needs attention:** not reporting, stale, a gateway not active, failing health, a restart still owed,
+  or an outdated host sync.
+- Beacon keeps the latest report and each change of version, commit, runtime, state and plugins (200 per
+  agent). A check that fails once is not a change.
+- A host sends reports once it runs this sync: with `update_sync` in the policy by itself, otherwise
+  after you install the sync again.
+
 ## Autonomy clearances
 
 *(Called tiers, T0 to T5, before 0.40.0. They are the clearances of the DeepOcean operating model.)*
@@ -2052,6 +2078,9 @@ this one credential.
 | `POST` | `/api/templates/{name}/apply` | Add a template to agents (`{"agent_ids": [...], "confirm": true}`) — CL2 |
 | `GET` | `/api/agents/{id}/status` | Live status |
 | `GET` | `/api/agents/{id}/logs?lines=N` | Log tail |
+| `GET` | `/api/inventory` | Every agent with its host's last report, the report's age and why it needs attention. See [Fleet inventory](#fleet-inventory) |
+| `GET` | `/api/agents/{id}/inventory/changes?limit=N` | What changed in an agent's reports, newest first |
+| `POST` | `/mesh/{id}/inventory` | The host sync's report, at most 64 KB; the agent's own pull token only |
 | `GET` | `/healthz/tick` | No login needed. 200 while the scheduler tick runs and completes, 503 otherwise. See [Cron jobs](#cron-jobs) |
 | `GET` | `/api/version` | Running Beacon version (shown in the page header), and `api`: a number that changes only when a change breaks the native app |
 | `GET` | `/auth/app/config` | No login needed. What the native app needs to log in: `issuer`, `client_id`, `api`. 404 without `ZITADEL_APP_CLIENT_ID` |
@@ -2273,6 +2302,7 @@ backend/
   schemas.py      Host/Agent pydantic models
   templates.py    config templates: load, validate, deep-merge under `desired`
   push.py         Web Push to people's browsers (encryption, VAPID, subscriptions)
+  inventory.py    what each host's sync reports it runs: latest report, changes, needs attention
   app_devices.py  native app login: device tokens, Face ID signatures for CL4/CL5
   apns.py         notifications to the native app through Apple's push service
   drivers/

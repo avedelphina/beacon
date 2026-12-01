@@ -73,6 +73,8 @@ backend/
                   exception: a chat preview sealed for a device that asked for it
   app_devices.py  native app login: Beacon-issued device tokens (from a Zitadel native
                   client's ID token), Secure Enclave signatures required at CL4/CL5
+  inventory.py    what each host's sync reports it runs (POST /mesh/{agent}/inventory): latest
+                  report with its age, changes between known values, why it needs attention
   audit.py        who did what on hosts: a row per action past the confirm gate (host_actions)
   availability.py A2A availability (probe + last pull), health reports from the
                   host sync, quiet-agent detection
