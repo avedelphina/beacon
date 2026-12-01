@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.59.0] — 2026-12-01
+
+The fleet can be seen without SSH: each host reports what it runs, shown in a new Fleet tab.
+
+### Upgrading
+
+1. **Back up the database** (stop `beacon` and `mcp`, copy `state/` outside the repository).
+2. `git fetch --tags && git checkout v0.59.0 && docker compose up -d --build`
+3. **Get the new host sync to the hosts.** With `update_sync` in the policy a host takes it by itself;
+   otherwise install the sync again.
+4. **Reload open web pages** to see the Fleet tab.
+
+Two tables are added on the first start. No gateway restarts and no app update. To go back to 0.58.1, check
+it out and rebuild.
+
 ### Added
 
 - **Fleet inventory.** Each host's sync reports the Hermes version and commit, installed plugins, how the
@@ -10,8 +25,7 @@
 - **A Fleet tab** for operators: every agent, the age of its report, why it needs attention, and what
   changed. `GET /api/inventory` and `GET /api/agents/{id}/inventory/changes` give the same.
 
-Hosts report once they run the new sync (version 5): with `update_sync` in the policy by itself, otherwise
-after you install it again. Until then they read `not reporting`.
+Hosts report once they run the new sync (version 5). Until then they read `not reporting`.
 
 ## [0.58.1] — 2026-12-01
 
