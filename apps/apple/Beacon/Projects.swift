@@ -394,9 +394,12 @@ struct ProjectEditSheet: View {
     @State private var doneWhen = ""
     @State private var owner = ""
     @State private var status = ""
+    // What the fields were filled from: if the project changes meanwhile, what you did not touch is not sent.
+    @State private var original: Project?
 
     private var edits: ProjectChange {
-        ProjectChange.edits(from: project, name: name, goal: goal, doneWhen: doneWhen, owner: owner, status: status)
+        guard let original else { return ProjectChange() }
+        return ProjectChange.edits(from: original, name: name, goal: goal, doneWhen: doneWhen, owner: owner, status: status)
     }
 
     var body: some View {
@@ -426,6 +429,8 @@ struct ProjectEditSheet: View {
         }
         .sheetSize()
         .onAppear {
+            guard original == nil else { return }
+            original = project
             name = project.name
             goal = project.goal
             doneWhen = project.doneWhen ?? ""
