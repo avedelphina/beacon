@@ -362,7 +362,8 @@ CREATE TABLE IF NOT EXISTS chat_threads (
     notified    INTEGER NOT NULL DEFAULT 0,
     guest       TEXT,               -- an operator talking with someone else's agent (docs/guest-help.md); NULL: the owner
     pinned      INTEGER NOT NULL DEFAULT 0,
-    named       INTEGER NOT NULL DEFAULT 0  -- the person gave the title: nothing else renames it
+    named       INTEGER NOT NULL DEFAULT 0, -- the person gave the title: nothing else renames it
+    titled_upto INTEGER NOT NULL DEFAULT 0  -- the newest message when the agent was last asked for a title
 );
 -- An owner letting the operator help: while it lasts, tools work in guest conversations with the agent.
 CREATE TABLE IF NOT EXISTS chat_help (
@@ -535,7 +536,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
     thread_columns = {row[1] for row in conn.execute("PRAGMA table_info(chat_threads)")}
     if thread_columns and "guest" not in thread_columns:
         conn.execute("ALTER TABLE chat_threads ADD COLUMN guest TEXT")
-    for column in ("pinned", "named"):
+    for column in ("pinned", "named", "titled_upto"):
         if thread_columns and column not in thread_columns:
             conn.execute(f"ALTER TABLE chat_threads ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0")
     chat_columns = {row[1] for row in conn.execute("PRAGMA table_info(chat_messages)")}

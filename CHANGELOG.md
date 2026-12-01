@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Chat titles follow the conversation**: after the first answer, and then every ten messages, the
+  agent's own model writes a title of a few words (one small model call each time). A name you gave is
+  never replaced. Needs chat plugin 1.11.0, which reaches hosts through their sync and restarts each
+  chat agent's gateway once.
+
 ## [0.56.0] — 2026-12-01
 
 Chat: paste and drop, pin and rename, clearer unread.

@@ -181,6 +181,25 @@ def test_the_owners_message_reaches_hermes_and_is_receipted(plugin):
     assert plugin.posted == [{"type": "receipt", "ids": [7]}] * 2
 
 
+def test_a_title_is_written_by_the_agents_own_model(plugin):
+    asked = []
+
+    class LLM:
+        async def acomplete(self, messages, **options):
+            asked.append(messages)
+            return types.SimpleNamespace(text="Disk check")
+
+    request = {"id": "k1", "kind": "title", "data": {"current": "please look", "messages": [{"role": "owner", "text": "please look"}]}}
+    adapter = plugin.BeaconChatAdapter(None)
+    plugin.titles.LLM = LLM()
+    asyncio.run(adapter._answer(request))
+    plugin.titles.LLM = None
+    asyncio.run(adapter._answer(request))       # a Hermes without it says so and chat goes on
+    assert plugin.posted[0] == {"type": "answer", "request": "k1", "data": {"title": "Disk check"}}
+    assert "error" in plugin.posted[1]
+    assert "Current name: please look" in asked[0][1]["content"] and "owner: please look" in asked[0][1]["content"]
+
+
 def test_a_late_message_says_so_and_a_command_is_left_alone(plugin):
     late = plugin.compose({"text": "restart it", "written_at": 1000.0}, now=1000.0 + 3600)
     assert late.startswith("(Written 1970-01-01 00:16 UTC, delivered late.)") and late.endswith("restart it")

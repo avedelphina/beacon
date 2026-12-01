@@ -13,6 +13,7 @@ only up to CL3, and must not be enough to command an agent that has a terminal.
 import asyncio
 import base64
 import json
+import logging
 import mimetypes
 import re
 import time
@@ -714,7 +715,8 @@ def pending_requests(agent) -> list[dict]:
     for key, request in _requests.items():
         if request["agent"] == agent.id and request["owner"] == agent.owner.casefold() and not request["sent"]:
             request["sent"] = True
-            out.append({"id": key, "kind": request["kind"], "session": request["session"], "chat": request["chat"]})
+            out.append({"id": key, "kind": request["kind"], "session": request["session"], "chat": request["chat"],
+                        **({"data": request["data"]} if request["data"] else {})})
     return out
 
 
@@ -724,12 +726,13 @@ def answered(agent, request_id: str, data: dict | None, error: str) -> None:
         request["answer"] = {"data": data, "error": error}
 
 
-async def ask(agent, kind: str, session: str = "", chat: str = "", timeout: float | None = None) -> dict:
+async def ask(agent, kind: str, session: str = "", chat: str = "", timeout: float | None = None,
+              data: dict | None = None) -> dict:
     if session and not SESSION_ID_RE.fullmatch(session):
         raise ChatError(400, "not a conversation id")
     key = uuid.uuid4().hex
     _requests[key] = {"agent": agent.id, "owner": agent.owner.casefold(), "kind": kind, "session": session,
-                      "chat": chat, "at": time.time(), "sent": False, "answer": None}
+                      "chat": chat, "data": data, "at": time.time(), "sent": False, "answer": None}
     try:
         deadline = time.monotonic() + (timeout or REQUEST_SECONDS)
         while time.monotonic() < deadline:
@@ -742,6 +745,55 @@ async def ask(agent, kind: str, session: str = "", chat: str = "", timeout: floa
         raise ChatError(504, f"{agent.id} did not answer: other conversations are visible only while it is connected")
     finally:
         _requests.pop(key, None)
+
+
+# --- titles that follow a conversation ------------------------------------------
+# A conversation is first called what its first message said. Beacon has no model: the agent's plugin
+# asks the agent's own for a few words, after the first answer and then as the conversation goes on.
+
+TITLE_PLUGIN = (1, 11)
+TITLE_EVERY = 10                           # messages between one asking and the next
+TITLE_MESSAGES, TITLE_CHARS = 12, 500      # what the name is made from
+TITLE_SECONDS = 90
+
+
+def title_due(agent, remote_id: str) -> tuple[int, dict] | None:
+    """The conversation to name now that the agent said `remote_id`, and what to name it from. Marked
+    as asked, so that one answer asks once. Not a guest's (two people's words), not the home channel's,
+    and never one the person has named."""
+    with opstore.connect() as db:
+        row = db.execute("SELECT t.* FROM chat_threads t JOIN chat_messages m ON m.thread_id = t.id"
+                         " WHERE m.remote_id = ? AND m.sender = 'agent' AND m.kind != 'activity' AND m.final = 1"
+                         " AND t.agent = ? AND t.owner = ? AND t.named = 0 AND t.guest IS NULL AND t.origin != 'home'",
+                         (remote_id, agent.id, agent.owner.casefold())).fetchone()
+        seen_as = db.execute("SELECT plugin FROM chat_seen WHERE agent = ?", (agent.id,)).fetchone()
+        if row is None or seen_as is None or _version(seen_as["plugin"]) < TITLE_PLUGIN:
+            return None
+        said = db.execute("SELECT id, sender, body FROM chat_messages WHERE thread_id = ? AND kind != 'activity'"
+                          " ORDER BY id DESC", (row["id"],)).fetchall()
+        if row["titled_upto"] and sum(m["id"] > row["titled_upto"] for m in said) < TITLE_EVERY:
+            return None
+        db.execute("UPDATE chat_threads SET titled_upto = ? WHERE id = ?", (said[0]["id"], row["id"]))
+        return row["id"], {"current": row["title"], "messages": [
+            {"role": m["sender"], "text": m["body"][:TITLE_CHARS]} for m in reversed(said[:TITLE_MESSAGES])]}
+
+
+def clean_title(value) -> str:
+    """A model's answer as a title: its first line, without quoting, markup or control characters."""
+    line = next((line for line in str(value or "").splitlines() if line.strip()), "")
+    line = " ".join("".join(ch if ch.isprintable() else " " for ch in line).split())
+    return re.sub(r"^#+ +", "", line.strip(" \"'`*")).strip(" \"'`*.")[:60]
+
+
+async def retitle(agent, thread_id: int, data: dict) -> None:
+    try:
+        answer = await ask(agent, "title", chat=f"t{thread_id}", data=data, timeout=TITLE_SECONDS)
+    except ChatError as exc:  # it keeps the name it has, and is asked again later
+        logger.info("no title from %s for conversation %s: %s", agent.id, thread_id, exc.detail)
+        return
+    if title := clean_title(answer.get("title")):
+        with opstore.connect() as db:  # `named`: the person may have renamed it while the model wrote
+            db.execute("UPDATE chat_threads SET title = ? WHERE id = ? AND named = 0", (title, thread_id))
 
 
 async def continue_session(email: str, agent, session: str, title: str) -> dict:
@@ -765,6 +817,7 @@ async def continue_session(email: str, agent, session: str, title: str) -> dict:
 
 # --- routes -------------------------------------------------------------------
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -1016,6 +1069,8 @@ def agent_event(agent_id: str, event: AgentEvent, background: BackgroundTasks,
                                               event.final, event.kind, file))
             if tell:
                 background.add_task(notify.chat_message, agent.id, tell[1], tell[0], tell[2])
+        if event.final and (due := title_due(agent, event.remote_id)):
+            background.add_task(retitle, agent, *due)
     else:
         raise HTTPException(400, f"unknown event {event.type!r}")
     return {"ok": True}
