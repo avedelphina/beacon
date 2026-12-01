@@ -1876,13 +1876,21 @@ def get_cron_job(id_: str) -> CronJob:
 
 
 @app.post("/api/cron-jobs/{id_}/run")
-def run_cron_job(id_: str) -> dict:
+def run_cron_job(id_: str, confirm: bool = False) -> dict:
     """Manually execute a single cron job now, regardless of schedule.
 
     This is the GUI's "Run now" button. It bypasses the schedule but keeps
     the same driver dispatch and last-run persistence as the scheduler.
+
+    A person asking for it now goes through the confirm gate like any other
+    action; only the schedule runs a stored job without it. The gate is not
+    called once confirmed: run_job writes the audit rows, one per agent.
     """
     job = cron_store.get_cron_job(id_)
+    action = job.command.get("action")
+    if not confirm and (plan := _confirm_gate(
+            action, False, f"run cron job {job.id!r} now: {action} {', '.join(job.target_agent_ids)}")):
+        return plan
     return scheduler.run_job(job, datetime.datetime.now(tz=datetime.timezone.utc))
 
 

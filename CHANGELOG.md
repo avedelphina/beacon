@@ -10,6 +10,12 @@
 - **Cron job runs are in the audit log**: one row per agent for `restart` and `push_config`, with how it
   ended; the tick's own have `via` = `scheduler`.
 
+### Changed
+
+- **Running a cron job by hand needs `confirm=true`** (`POST /api/cron-jobs/{id}/run`) when its action
+  does, as other actions do; without it you get what would run. The web page sends it. Scheduled runs
+  are as before. A script that calls this route must add `?confirm=true`.
+
 ### Fixed
 
 - **An outage of Beacon no longer reads as quiet agents.** After Beacon was away for more than 3 minutes,

@@ -253,6 +253,11 @@ def test_api_cron_job_manual_run(client, fake_ssh):
 
     r = client.post("/api/cron-jobs/manual/run")
 
+    assert r.json()["would_run"] is True  # Run now is gated; only the schedule is not
+    assert not fake_ssh.calls
+
+    r = client.post("/api/cron-jobs/manual/run?confirm=true")
+
     assert r.status_code == 200
     assert r.json()["status"] == "ok"
     assert fake_ssh.calls
