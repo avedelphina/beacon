@@ -380,7 +380,8 @@ paid.
   it under about 15 lines;
 - `expires_at` (optional): a Unix time. The default is two working days (24 hours for an urgent
   request). Leave it out unless the plan itself goes stale sooner: people do not answer at night
-  or on weekends.
+  or on weekends. It is the deadline for an answer, not a change window: see "An approval does
+  not expire" below.
 - `urgent_reason` (optional, only when you ask a person): what breaks, and when, if this waits for
   working hours. The person sees it as URGENT with your sentence, and operators hear after 30 minutes
   instead of 4 working hours. Use it for an outage, a security hole being used, data about to be
@@ -435,15 +436,23 @@ history links to that thread.
 new state and the answer. You do not need to poll. End your turn, or do other
 work, and carry on when the notice comes. People are told by email, if the
 operator set that up, so an answer can take as long as a person takes: up to
-the request's expiry, 24 hours by default.
+the request's expiry, 24 hours by default (two working days, as above).
 
 **Follow up:** `workflow_get(request_id)` shows the state and the answer.
 `workflow_list(card_id=N)` shows the requests on a card. States: `pending`,
 `approved`, `answered` (a question was answered: the text is in `response.text`), `rejected`,
 `changes_requested` (read the answer, then send the changed plan
 with `workflow_revise` within 24 hours, or the request expires: it goes back to `pending` for the same
-responder), `expired`, `withdrawn`, `executed` and `failed` (as you reported). An `approved` answer
-covers what the text says and nothing beyond it.
+responder), `expired` (nobody answered in time), `withdrawn`, `executed` and `failed` (as you reported).
+An `approved` answer covers what the text says and nothing beyond it.
+
+**An approval does not expire.** `expires_at` is how long people have to answer. It does not say when
+you may act, and it is not a change window. Once the state is `approved`, it stays approved: act on it
+when you are ready, inside what the text says, even days later. Do not refuse, and do not ask again,
+because the time on the request has passed. Only what the person wrote limits when you may act ("only
+after the release", "before Friday"). Beacon has no change windows; if you think the situation has
+changed so much that the yes no longer fits, say so and `workflow_withdraw` it, or ask again with
+`replaces=`, as below.
 
 **Keep your own requests true.** One request, updated, beats several:
 
@@ -453,8 +462,8 @@ covers what the text says and nothing beyond it.
 - you will not or cannot do it, even after a yes: `workflow_withdraw(request_id, reason)`. An approval
   is then void.
 - you did it, or tried: `workflow_report(request_id, outcome="executed" or "failed", note, links)`
-  with links to the evidence. It is recorded as your own account. Report at once: an approval left
-  alone expires.
+  with links to the evidence. It is recorded as your own account. Report at once, so people see it
+  done; an approval does not expire.
 - an approved plan no longer fits: an approved request is never rewritten. Make a new one with
   `workflow_create(..., replaces=<old id>)` and say in the first lines why you ask again and what
   changed. The old one is withdrawn and the person can read what it said.

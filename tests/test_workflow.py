@@ -648,6 +648,23 @@ def test_every_workflow_change_is_on_the_cards_history_with_actor_and_context():
     assert [e["kind"] for e in workflow.get(request["id"])["events"]][:3] == ["created", "responded", "revised"]
 
 
+def test_an_approval_does_not_expire():
+    """expires_at is the time to answer. An approved request past it is still approved, and the
+    requester can still act on it and report: agents took expiry for a closed change window."""
+    binding = _binding()
+    request = workflow.create(
+        card_id=_card()["id"], kind="review", requester="beacon", eligible_responder="human",
+        capability="push_config", clearance=3, title="Approved", summary="Short-lived",
+        options=[], target={"agent_id": "a1"}, expires_at=time.time() + 0.5, **binding,
+    )
+    workflow.respond(request["id"], actor="human", human=True, action="approved", response={}, **binding)
+    time.sleep(0.6)
+    assert workflow.get(request["id"])["state"] == "approved"
+    assert workflow.expire_due() == 0
+    done = workflow.report(request["id"], actor="beacon", outcome="executed", note="done")
+    assert done["state"] == "executed"
+
+
 def test_expiry_and_a_stale_plan_reach_the_cards_history():
     card = _card()
     binding = _binding()
