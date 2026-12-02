@@ -2,13 +2,53 @@
 
 ## [Unreleased]
 
+## [0.62.0] — 2026-12-02
+
+Agents that wait are chased, projects get a status twice a day, an approval no longer expires, the web app has a
+new look, and the Apple app shows the fleet.
+
+### Upgrading
+
+1. **Back up the database** and move the copy off the host: `docker compose exec beacon python -m backend.db backup`
+   (the copy is in `state/backups/`).
+2. `git fetch --tags && git checkout v0.62.0 && docker compose up -d --build`
+3. **Update the Apple app** to see the Fleet switch in the Agents tab. An older app keeps working.
+4. **Reload open web pages** to get the new look.
+5. Optional: set `BEACON_STATUS_TIMES` (default `08:00,16:00`) to change when project owners are asked for a status.
+
+A table and two columns are added on the first start, and the database gets schema version 2. **To go back to 0.61.0,
+restore the backup from step 1** (`python -m backend.db restore`): 0.61.0 refuses a database with a newer version.
+No host change (the sync is as in 0.60.0) and no gateway restart; agents get the new skill with their next sync.
+After the upgrade, the owner of every active project is asked for a status at the first tick, because none has
+answered a check-in yet.
+
+### Added
+
+- **Project status check-ins.** At `08:00` and `16:00` (set `BEACON_STATUS_TIMES`; working days, in the
+  time zone of `BEACON_WORK_HOURS`) Beacon asks the owner of each active project for its status: an
+  agent by notice, a person by push or email. The same text again, or **Still true** on the web page,
+  confirms it. After four check-ins in a row without one, the person behind the owner is told.
+- **Open asks: a question between agents is chased until it is answered.** The agent asked is reminded
+  twice (30 minutes apart), then the agent that waits is told to stop waiting and ask someone else, then
+  people are told once. Agents open one with `ask_open` and close it with `ask_close`; Beacon opens one
+  for a relayed message that was not answered at once, and closes it when the answer comes. A card
+  blocked on an agent now also tells the waiting agent to stop waiting after the board's reminders.
+- **The fleet inventory in the native apps.** For an operator, the Agents tab has a switch to Fleet: every
+  agent as its host last reported it, what needs attention, drift from the record, backups, plugins and
+  changes. Read only, as on the web. It needs no new Beacon route.
+
 ### Changed
 
 - **An approved workflow request no longer expires.** `expires_at` is the time to answer, not a change
   window: an approved request past it stays `approved`, and its requester can still act and report. Agents
   had read the expiry as a closed window and refused approved work. The agent skill, the MCP tool texts and
   the notices say so ("Answer by" instead of "Expires"). Requests that expired after approval before this
-  stay `expired`: ask again with `replaces`. Agents get the new skill with their next sync.
+  stay `expired`: ask again with `replaces`.
+- **A newer look for the web app:** system fonts, a lighter palette in light and dark, rounded tables,
+  cards and dialogs, softer status marks, and the field notes under their fields. No page changes what
+  it does.
+- **The web app no longer loads fonts from Google.** The page makes no request to another site, and the
+  content security policy names no outside host.
 
 ## [0.61.0] — 2026-12-02
 
