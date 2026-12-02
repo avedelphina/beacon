@@ -174,11 +174,11 @@ struct RequestRow: View {
                 Text(request.state.replacingOccurrences(of: "_", with: " ")).font(.caption)
                     .fontWeight(request.isOpen ? .semibold : .regular)
                     // Not the accent colour: it disappears on the selected row of the iPad list.
-                    .foregroundStyle(request.isOpen ? .primary : .secondary)
+                    .foregroundStyle(request.state == "failed" ? .red : request.isOpen ? .primary : .secondary)
             }
-            // Bold only what needs a look: a request that went through (approved, executed, answered)
-            // reads plain, so the ones still wanting attention stand out in the list.
-            Text(request.title).font(.headline).fontWeight(request.isSatisfied ? .regular : .bold).lineLimit(2)
+            // Bold only what someone has to act on now. A failure is shown by its red label, so it
+            // does not read as unread; finished requests stay plain.
+            Text(request.title).font(.headline).fontWeight(request.needsAction ? .bold : .regular).lineLimit(2)
             RequesterLine(id: request.requester)
         }
         .padding(.vertical, 2)

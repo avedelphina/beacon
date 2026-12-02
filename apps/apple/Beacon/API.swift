@@ -96,8 +96,9 @@ nonisolated struct WorkflowRequest: Decodable, Identifiable, Sendable, Hashable 
     }
 
     var isOpen: Bool { state == "pending" }
-    /// Went through (or is approved and waiting to run): shown plain in lists, not bold.
-    var isSatisfied: Bool { ["approved", "claimed", "executed", "verified", "answered"].contains(state) }
+    /// Someone has to act on it now: the approver (pending) or the requester (changes requested).
+    /// Only these are bold in lists; a failure is marked by its state label, not by weight.
+    var needsAction: Bool { state == "pending" || state == "changes_requested" }
     var needsFaceID: Bool { clearance >= 4 }
 }
 
