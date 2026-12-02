@@ -855,7 +855,7 @@ function renderFleetTable() {
       <td>${r.plugins ? r.plugins.length : "unknown"}</td>
       <td>${esc(gib(r.disk_free_mb))}</td>
       <td>${esc(gib(r.mem_free_mb))}</td>
-      <td>local ${esc(backupAge(r.backup_local_age))}<br><span class="hint">off-host ${esc(backupAge(r.backup_offhost_age))}</span></td>
+      <td class="nowrap">local ${esc(backupAge(r.backup_local_age))}<br><span class="hint">off-host ${esc(backupAge(r.backup_offhost_age))}</span></td>
       <td>${esc(ago(r.age))}</td>
       <td class="row-actions"><button class="link-btn" data-fleet="${esc(r.id)}">Details</button></td>`,
     { fleet: openFleetDetail });
@@ -1550,7 +1550,7 @@ async function renderProjects() {
     const counts = BOARD_STATES.filter((s) => p.cards[s]).map((s) => `${p.cards[s]} ${s}`).join(", ");
     return `<article class="workflow-item">
       <header class="wf-head">
-        <div><div class="wf-kind">#${esc(p.id)} · ${esc(projectOwner(p))}</div>
+        <div><div class="wf-kind">#${esc(p.id)} · <span class="nocase">${esc(projectOwner(p))}</span></div>
           <h3 class="wf-title"><a href="#" data-open-project="${esc(p.id)}">${esc(p.name)}</a></h3></div>
         <span class="chip${p.state === "paused" ? " chip-warn" : ""}">${esc(p.state)}</span>
       </header>

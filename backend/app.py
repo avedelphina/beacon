@@ -199,14 +199,11 @@ async def _csp(request, call_next):
     # hosts (plugin manifests, config.yaml values), so a second layer here
     # limits what an XSS payload that slips through can actually do.
     response = await call_next(request)
-    # style-src/font-src: frontend/index.html loads IBM Plex from Google
-    # Fonts (the stylesheet from googleapis.com, the actual font files from
-    # gstatic.com) — both need an explicit allowance or the browser silently
-    # drops the request and every page falls back to a system font.
+    # No outside host: the page uses system fonts, so loading it tells no third party who is looking.
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self'; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-        "font-src 'self' https://fonts.gstatic.com"
+        "style-src 'self' 'unsafe-inline'; "
+        "font-src 'self'"
     )
     # The page is static files with an ETag but no lifetime, so a browser may
     # reuse an old app.js for a while next to a new index.html (a form with a
