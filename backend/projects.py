@@ -205,7 +205,9 @@ def list_projects(actor: str, include_closed: bool = False) -> list[dict]:
 
 
 def _row(db, ref) -> dict:
-    """By number or by name."""
+    """By number or by name. "%12", as a project's number is written, is its number."""
+    if isinstance(ref, str) and ref.startswith("%") and ref[1:].isdigit():
+        ref = ref[1:]
     column = "id" if isinstance(ref, int) or str(ref).isdigit() else "name"
     row = db.execute(f"SELECT * FROM projects WHERE {column} = ?", (ref,)).fetchone()
     if row is None:
@@ -498,9 +500,9 @@ def merge(actor: str, ref, into) -> dict:
         db.execute("UPDATE projects SET state = 'abandoned', merged_into = ?, paused_by = NULL, updated_at = ?"
                    " WHERE id = ?", (target["id"], now, source["id"]))
         moved = f"{cards} cards, {milestones} milestones"
-        _event(db, target["id"], actor, "edit", f"merged in {source['name']!r} (project #{source['id']}): {moved}"
+        _event(db, target["id"], actor, "edit", f"merged in {source['name']!r} (project %{source['id']}): {moved}"
                + (f"\nits goal was: {source['goal']}" if source["goal"] and target["goal"] else ""))
-        _event(db, source["id"], actor, "state", f"merged into {target['name']!r} (project #{target['id']})")
+        _event(db, source["id"], actor, "state", f"merged into {target['name']!r} (project %{target['id']})")
     target = find(target["id"])
     for agent_id in agents | {p["owner"] for p in (source, target) if p["owner"]}:
         _tell_agent(target, agent_id, actor, f"The project {source['name']!r} was merged into this one: {moved} "
@@ -766,6 +768,6 @@ def _tell_agent(project: dict, agent_id: str, actor: str, text: str) -> None:
     if agent is None or agent.reach is None or _same(agent_id, actor):
         return
     mailbox.enqueue(mesh.BEACON_PEER, agent_id, "notice",
-                    f"Beacon project #{project['id']} {project['name']!r} (by {actor}).\n{text}\n"
+                    f"Beacon project %{project['id']} {project['name']!r} (by {actor}).\n{text}\n"
                     f"Goal: {project['goal'][:600] or 'none set'}")
     threading.Thread(target=mailbox.deliver_pending, args=(agent_id,), daemon=True).start()

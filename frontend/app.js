@@ -1550,7 +1550,7 @@ async function renderProjects() {
     const counts = BOARD_STATES.filter((s) => p.cards[s]).map((s) => `${p.cards[s]} ${s}`).join(", ");
     return `<article class="workflow-item">
       <header class="wf-head">
-        <div><div class="wf-kind">#${esc(p.id)} · <span class="nocase">${esc(projectOwner(p))}</span></div>
+        <div><div class="wf-kind">%${esc(p.id)} · <span class="nocase">${esc(projectOwner(p))}</span></div>
           <h3 class="wf-title"><a href="#" data-open-project="${esc(p.id)}">${esc(p.name)}</a></h3></div>
         <span class="chip${p.state === "paused" ? " chip-warn" : ""}">${esc(p.state)}</span>
       </header>
@@ -1584,7 +1584,7 @@ async function openProject(id) {
     ? `<p><button class="btn" id="project-discuss">Discuss with ${esc(p.owner)}</button></p>` : "";
   document.getElementById("project-detail").innerHTML = `
     <h2>${esc(p.name)}</h2>
-    <p class="hint">#${esc(p.id)} · ${p.merged_into ? `merged into project #${esc(p.merged_into)}` : esc(p.state)} · owner ${esc(projectOwner(p))} · started by ${esc(p.created_by)} · ${when(p.created_at)}</p>
+    <p class="hint">%${esc(p.id)} · ${p.merged_into ? `merged into project %${esc(p.merged_into)}` : esc(p.state)} · owner ${esc(projectOwner(p))} · started by ${esc(p.created_by)} · ${when(p.created_at)}</p>
     ${discuss}
     <dl class="card-plan">
       <dt>Goal</dt><dd class="project-text">${p.goal ? esc(p.goal) : '<span class="hint">not set</span>'}${p.goal_by ? ` <span class="hint">(set by ${esc(p.goal_by)})</span>` : ""}</dd>
@@ -1609,7 +1609,7 @@ async function openProject(id) {
     }
   });
   document.getElementById("project-discuss")?.addEventListener("click", () =>
-    window.beaconDiscuss(p.owner, `About project #${p.id}: `));
+    window.beaconDiscuss(p.owner, `About Beacon project %${p.id}: `));
   document.querySelectorAll("#project-detail [data-open-card]").forEach((a) => a.addEventListener("click", (e) => {
     e.preventDefault();
     openCard(a.dataset.openCard);
@@ -1786,13 +1786,14 @@ function workflowWhen(t) {
 
 const WORKFLOW_KIND_LABEL = { decision: "Decision", question: "Question", review: "Review", approval: "Approval", handoff: "Handoff" };
 
-// "#12" is a card and "!12" a workflow request: each is numbered on its own, so the sign says which.
-// "request #12" is how older text wrote a request. Other things have numbers too ("project #3",
-// "PR #15"): those are left as text rather than opening the wrong card.
-const NUMBER_REF = /(^|[\s(\[])([#!])(\d{1,7})\b/g;
+// "#12" is a card, "!12" a workflow request and "%12" a project: each is numbered on its own, so the sign
+// says which. "request #12" is how older text wrote a request. Other things have numbers too ("Mantis #3",
+// "PR #15", and "project #3" from before the "%"): those are left as text rather than opening the wrong card.
+const NUMBER_REF = /(^|[\s(\[])([#!%])(\d{1,7})\b/g;
 function refKind(sign, before) {
   if (sign === "!") return "request";
-  if (/\b(project|milestone|issue|pr|pull request|merge request)\s+$/i.test(before)) return null;
+  if (sign === "%") return "project";
+  if (/\b(project|milestone|issue|ticket|bug|mantis|pr|pull request|merge request)\s+$/i.test(before)) return null;
   return /\b(workflow|request|handoff)\s+$/i.test(before) ? "request" : "card";
 }
 
@@ -1821,11 +1822,15 @@ function linkNumbers(root) {
 const linkNumbersIn = (root) => root.querySelectorAll(".card-body, .card-text, .wf-plan, .wf-note, .project-text").forEach(linkNumbers);
 
 document.addEventListener("click", (e) => {
-  const link = e.target.closest?.("[data-ref-card], [data-ref-request]");
+  const link = e.target.closest?.("[data-ref-card], [data-ref-request], [data-ref-project]");
   if (!link) return;
   e.preventDefault();
   if (link.dataset.refRequest) return openRequest(link.dataset.refRequest);
-  closeModal("request-modal");  // the card opens where the request was
+  closeModal("request-modal");  // the card or project opens where the request was
+  if (link.dataset.refProject) {
+    closeModal("card-modal");
+    return openProject(link.dataset.refProject);
+  }
   openCard(link.dataset.refCard);
 });
 

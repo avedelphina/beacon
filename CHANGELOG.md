@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Projects have a number sign of their own: `%12`.** Cards stay `#12` and requests `!12`. The web page and the
+  app link all three; text such as `project #3` from before stays text. A number after `Mantis`,
+  `ticket` or `bug` is no longer taken for a card.
+- **Discuss says the number is Beacon's:** `About Beacon card #12:`, `About Beacon project %12:`,
+  `About your Beacon request !12 on card #3:`. The agent skill says how to write and read the three, and to
+  name another tracker with its numbers. Agents get it with their next sync; update the app for its links.
+
 ## [0.62.0] — 2026-12-02
 
 Agents that wait are chased, projects get a status twice a day, an approval no longer expires, the web app has a

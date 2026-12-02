@@ -652,6 +652,8 @@ struct ChatCardTests {
         #expect(links("Workflow request #6, workflow #7 and handoff #8")
                 == ["#6=beacon-request:6", "#7=beacon-request:7", "#8=beacon-request:8"])
         #expect(links("project #3, milestone #2, PR #15, pull request #16, issue #9 and a != 1!").isEmpty)
+        // Another tracker's numbers are not cards, and a percentage is not a project.
+        #expect(links("Mantis #123, ticket #4, bug #5, up 50% and 100%3").isEmpty)
         #expect(ChatCards.requestNumber(URL(string: "beacon-request:6")!) == 6)
         #expect(ChatCards.number(URL(string: "beacon-request:6")!) == nil)
     }
@@ -662,11 +664,12 @@ struct ChatCardTests {
     }
 
     @Test func aConversationAboutACardQuotesNothingFromIt() {
-        #expect(ChatCards.draft(card: 4) == "About card #4: ")
-        #expect(ChatCards.draft(project: 3) == "About project #3: ")
-        // A project's number is not a card's: it stays text.
-        #expect(links(ChatCards.draft(project: 3)).isEmpty)
-        #expect(ChatCards.draft(request: 9, card: 4) == "About your request !9 on card #4: ")
+        #expect(ChatCards.draft(card: 4) == "About Beacon card #4: ")
+        #expect(ChatCards.draft(project: 3) == "About Beacon project %3: ")
+        // A project's number is not a card's: it has its own sign, and its own link.
+        #expect(links(ChatCards.draft(project: 3)) == ["%3=beacon-project:3"])
+        #expect(ChatCards.projectNumber(URL(string: "beacon-project:3")!) == 3)
+        #expect(ChatCards.draft(request: 9, card: 4) == "About your Beacon request !9 on card #4: ")
     }
 }
 
