@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **A newer look for the web app:** system fonts, a lighter palette in light and dark, rounded tables,
+  cards and dialogs, softer status marks, and the field notes under their fields. No page changes what
+  it does. Reload open pages.
+- **The web app no longer loads fonts from Google.** The page makes no request to another site, and the
+  content security policy names no outside host.
+
 ## [0.61.0] — 2026-12-02
 
 An operator's guest conversations are in the app, and the web app can discuss a project with its agent.
