@@ -62,6 +62,13 @@ def launchd_label(agent: Agent) -> str:
     return agent.desired.get("service") or (f"ai.hermes.gateway-{profile}" if profile else "ai.hermes.gateway")
 
 
+def install_key(agent: Agent) -> tuple | None:
+    """What agents share one Hermes install, and so one backup and one restore: the same host and the
+    same OS user. A snapshot holds every profile of that install. None for an agent in a container,
+    whose files are not the host's."""
+    return None if container_of(agent) else (agent.host, target_user(agent) or "")
+
+
 def container_of(agent: Agent) -> str | None:
     return agent.desired.get("container") or None
 

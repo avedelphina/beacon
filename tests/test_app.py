@@ -170,6 +170,10 @@ def test_decommission_without_confirm_does_not_touch_ssh(client, host_and_agent,
 
 
 def test_decommission_purge_without_confirm_shows_t5(client, host_and_agent, fake_ssh):
+    from backend import inventory, store
+    import time
+    # Purging needs evidence of a recent off-host backup (tests/test_jobs.py covers the refusal).
+    inventory.record(store.get_agent("a1"), inventory.Report(backup_offhost_at=time.time() - 60))
     r = client.post("/api/agents/a1/decommission", json={"purge": True})
     assert r.json()["clearance"] == "CL5"
     assert fake_ssh.calls == []

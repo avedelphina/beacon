@@ -36,6 +36,7 @@ COLUMNS = {
     "agent_report_changes": ("agent",),
     "agent_problems": ("agent",),
     "asks": ("asker", "target"),
+    "host_jobs": ("agent", "requested_by"),
     "enrollments": ("agent",),
     "chat_threads": ("agent",),
     "chat_seen": ("agent",),

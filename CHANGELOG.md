@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Snapshots and restores of an agent, as jobs on its host** (step 0.61 of the management plan). Hermes's own
+  `hermes backup` and `hermes import`, run by the host's sync, so they outlive a closed page and a Beacon
+  restart, and Beacon learns how each ended from the host. A snapshot never passes through Beacon (secrets):
+  the host keeps it and reports a name, a size and a hash; a restore checks the hash first and needs a
+  person (CL4), who is shown every agent in the install it replaces. See
+  [Snapshots and jobs](README.md#snapshots-and-jobs). Needs sync version 8.
+- **A job whose host goes silent is `lost`**, not guessed to have worked.
+
+### Changed
+
+- **Purging an agent's data needs a recent off-host backup.** `decommission` with `purge` is refused unless the
+  host reported an off-host backup stamp newer than 7 days, or a person sends `override_backup` and a reason.
+- The database schema version is 3 (a table for jobs). A Beacon older than this refuses it.
+
 ## [0.62.0] — 2026-12-02
 
 Agents that wait are chased, projects get a status twice a day, an approval no longer expires, the web app has a

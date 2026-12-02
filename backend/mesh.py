@@ -31,7 +31,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import opstore, policy, store, templates
+from . import jobs, opstore, policy, store, templates
 from .drivers import get_driver
 from .schemas import ID_RE, Agent
 
@@ -268,6 +268,8 @@ def config(agent_id: str) -> dict:
         "health": health,
         "sync": sync_offer(agent, health, beacon_url),
         "inventory": inventory_offer(agent, beacon_url),
+        # Long work this host is to run or keep reporting on (backend/jobs.py).
+        "jobs": jobs.offer(agent.id),
     }
 
 

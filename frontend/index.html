@@ -421,6 +421,13 @@
 
     <div class="op-only">
     <div class="inspect-logs-head">
+      <span class="hint">Snapshots</span>
+      <button type="button" class="link-btn" id="inspect-snapshot">Take snapshot</button>
+    </div>
+    <p class="hint" id="inspect-snapshot-note">Hermes's own backup of the agent's install, kept on its host. It holds secrets, so it never passes through Beacon.</p>
+    <div id="inspect-snapshots" class="reconcile-results"></div>
+
+    <div class="inspect-logs-head">
       <span class="hint">Plugins</span>
       <button type="button" class="link-btn" id="inspect-plugins-list">List plugins</button>
     </div>

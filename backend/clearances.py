@@ -73,6 +73,18 @@ CAPABILITY_CLEARANCES: dict[str, tuple[Clearance, str]] = {
         "Installs a new gateway (simple/add-profile/new-user). Meaningful footprint on the "
         "host, but a fresh install with nothing yet depending on it.",
     ),
+    "snapshot": (
+        Clearance.CL2,
+        "Hermes's own backup of an agent's whole install, written on its host: nothing is changed or "
+        "removed, and the file never passes through Beacon. It costs disk and a little load, and is the "
+        "way back from a bad change.",
+    ),
+    "restore": (
+        Clearance.CL4,
+        "Puts a snapshot back over the live install: configuration, skills, sessions and data of every "
+        "agent in it return to what they were, and what they did since is lost. A person in a browser "
+        "session or the app, who is shown which agents it reaches.",
+    ),
     "apply_template": (
         Clearance.CL2,
         "Adds a template name to agent records — fleet YAML only, touches no host. "

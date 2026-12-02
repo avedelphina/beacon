@@ -191,9 +191,9 @@ def housekeeping() -> bool:
     agent (backend/board.py, remind), and tell about agents that went quiet. Each part is
     isolated: one failing must not stop the others, or the cron jobs of the same tick.
     True when every part ran."""
-    from . import asks, board, notify, projects, workflow
+    from . import asks, board, jobs, notify, projects, workflow
     complete = True
-    for name, step in (("workflow expiry", workflow.expire_due), ("owner nudges", workflow.nudge_operators),
+    for name, step in (("workflow expiry", workflow.expire_due), ("lost jobs", jobs.expire), ("owner nudges", workflow.nudge_operators),
                        ("board reminders", board.remind), ("asks", asks.remind), ("stalled projects", projects.check_stalled),
                        ("status check-ins", projects.check_status),
                        ("quiet agents", notify.quiet_agents),

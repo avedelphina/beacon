@@ -469,6 +469,8 @@ async function openInspect(id) {
   document.getElementById("inspect-logs-section").hidden = !!mine && !mine.member_logs;
   renderYolo(id);
   openModal("inspect-modal");
+  document.getElementById("inspect-snapshots").innerHTML = "";
+  if (!isMember) loadSnapshots();
   const terminal = document.getElementById("inspect-terminal");
   terminal.hidden = true;
   terminal.removeAttribute("href");
@@ -714,6 +716,70 @@ document.getElementById("inspect-update-agent").addEventListener("click", async 
   await streamInto(document.getElementById("inspect-update-agent-output"), e.target, `/api/agents/${currentInspectId}/update?confirm=true`);
 });
 
+// ---- snapshots: long work the agent's own host runs (backend/jobs.py) ----
+let snapshotTimer = null;
+
+function jobLine(job, restorable) {
+  const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+  const at = new Date((job.finished_at || job.created_at) * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  const by = esc((job.requested_by || "").split("@")[0]);
+  if (job.state === "queued" || job.state === "running") {
+    return finding("warn", `${esc(job.kind)} #${job.id}: ${job.state === "queued" ? "waiting for the host to pick it up" : "running on the host"} (asked by ${by})`);
+  }
+  if (job.state === "done" && job.kind === "snapshot") {
+    const r = job.result || {};
+    return finding(r.removed ? "info" : "ok", `snapshot #${job.id}: ${at}, ${size(r.size)}, ${r.files} files${r.removed ? " — removed from the host" : ""}`,
+      restorable ? `<button type="button" class="link-btn danger" data-restore="${job.id}">Restore…</button>` : "");
+  }
+  if (job.state === "done") return finding("ok", `restore #${job.id} done, ${at}`);
+  return finding("critical", `${esc(job.kind)} #${job.id} ${esc(job.state)}, ${at}: ${esc(job.error || "")}`);
+}
+
+async function loadSnapshots() {
+  const id = currentInspectId, el = document.getElementById("inspect-snapshots");
+  if (!id) return;
+  clearTimeout(snapshotTimer);
+  try {
+    const { jobs, snapshots, shares } = await json(`/api/agents/${id}/jobs`);
+    if (id !== currentInspectId || !document.getElementById("inspect-modal").classList.contains("open")) return;
+    document.getElementById("inspect-snapshot-note").textContent = shares.length > 1
+      ? `Hermes's own backup of the whole install, kept on the host: ${shares.join(", ")} share it. It holds secrets, so it never passes through Beacon.`
+      : "Hermes's own backup of the agent's install, kept on its host. It holds secrets, so it never passes through Beacon.";
+    el.innerHTML = jobs.length ? jobs.slice(0, 8).map((j) => jobLine(j, snapshots.includes(j.id))).join("") : finding("info", "no snapshot yet");
+    bindActions(el, { restore: restoreSnapshot });
+    // A job is the host's to report, on its next sync (a few minutes): look again while one is open.
+    if (jobs.some((j) => j.state === "queued" || j.state === "running")) snapshotTimer = setTimeout(loadSnapshots, 20000);
+  } catch (err) {
+    el.innerHTML = finding("critical", esc(err.message));
+  }
+}
+
+// A would-run answer first (what it reaches, at which clearance), then the same call with confirm.
+async function gated(path, body) {
+  const gate = await json(path, "POST", body);
+  if (!gate.would_run) return gate;
+  if (!confirm(`${gate.detail.replace(" Call again with confirm=true to actually run it.", "")}\n\nGo on?`)) return null;
+  return json(path, "POST", { ...body, confirm: true });
+}
+
+document.getElementById("inspect-snapshot").addEventListener("click", async () => {
+  if (!currentInspectId) return;
+  try {
+    if (await gated(`/api/agents/${currentInspectId}/snapshot`, {})) await loadSnapshots();
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+async function restoreSnapshot(snapshot) {
+  if (!currentInspectId) return;
+  try {
+    if (await gated(`/api/agents/${currentInspectId}/restore`, { snapshot: Number(snapshot) })) await loadSnapshots();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
 document.getElementById("inspect-decommission").addEventListener("click", async (e) => {
   if (!currentInspectId) return;
   const id = currentInspectId;
@@ -734,8 +800,20 @@ document.getElementById("inspect-decommission").addEventListener("click", async 
       agent.desired.os_user);
   }
 
+  // Purging deletes the data for good: Beacon wants evidence of a recent off-host backup, or your reason.
+  const extra = {};
+  if (purge) {
+    const row = (await json("/api/inventory")).find((r) => r.id === id);
+    if (!row || row.backup_offhost_age == null || row.backup_offhost_age > 7 * 86400) {
+      const reason = prompt(`Beacon has no evidence of an off-host backup of ${id} newer than 7 days` +
+        `${row && row.backup_offhost_age != null ? ` (the last was ${Math.floor(row.backup_offhost_age / 86400)} days ago)` : ""}. ` +
+        `Purging cannot be undone.\n\nTo purge anyway, say why that is fine. Cancel keeps the data.`);
+      if (reason && reason.trim().length >= 5) Object.assign(extra, { override_backup: true, override_reason: reason.trim() });
+      else purge = false;
+    }
+  }
   await streamInto(document.getElementById("inspect-decommission-output"), e.target,
-    `/api/agents/${id}/decommission`, { purge, remove_user: removeUser, confirm: true });
+    `/api/agents/${id}/decommission`, { purge, remove_user: removeUser, confirm: true, ...extra });
   // The modal stays open: its output says whether the teardown worked, and the
   // operator has to be able to read it. They close it themselves.
   renderAgents();

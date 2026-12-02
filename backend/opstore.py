@@ -21,7 +21,7 @@ STATE_DIR = Path(os.environ.get("BEACON_STATE_DIR", Path(__file__).resolve().par
 # Written into the database (PRAGMA user_version). Raise it with every change to the
 # tables or columns (tests/test_db.py holds you to it): a Beacon refuses a database
 # with a higher number than its own, instead of writing into one it does not know.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 class SchemaTooNew(RuntimeError):
@@ -506,6 +506,24 @@ CREATE TABLE IF NOT EXISTS asks (
     closed_note TEXT
 );
 CREATE INDEX IF NOT EXISTS asks_open ON asks (state, target);
+
+-- Long work on an agent's host (backend/jobs.py): started by the host's own sync, so it outlives a
+-- closed page and a Beacon restart, and Beacon learns how it ended from the host's report.
+CREATE TABLE IF NOT EXISTS host_jobs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent       TEXT NOT NULL,
+    kind        TEXT NOT NULL,               -- snapshot | restore
+    state       TEXT NOT NULL,               -- queued | running | done | failed | lost
+    args        TEXT NOT NULL DEFAULT '{}',  -- JSON, what the host is told
+    result      TEXT,                        -- JSON, what the host reported (never a secret: names, sizes, hashes)
+    error       TEXT,
+    requested_by TEXT NOT NULL,
+    created_at  REAL NOT NULL,
+    updated_at  REAL NOT NULL,               -- the host's last word about it
+    started_at  REAL,
+    finished_at REAL
+);
+CREATE INDEX IF NOT EXISTS host_jobs_by_agent ON host_jobs (agent, id);
 
 -- Phones and tablets logged in through the native app, one row per device (backend/app_devices.py).
 -- The token is kept only as a hash; the public key is the device's Secure Enclave key, which signs
