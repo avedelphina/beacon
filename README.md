@@ -1335,7 +1335,10 @@ that waits (`pending` or `changes_requested`) carries a badge.
   one is also an event in the card's history, with an optional `context_id`; the agent skill
   explains when to use them, and an agent may leave out `plan_revision` and
   `plan_hash` so that Beacon binds the request to its own text). It is served at the address agents
-  already reach for their mesh config. An agent authenticates with its own
+  already reach for their mesh config. A fleet agent may read every workflow request
+  (`workflow_get`, `workflow_list(all_requests=true)`), because plans often name steps of several
+  agents; who may answer, change, report or execute one does not change, and requests on cards
+  kept from agents (intake) stay hidden. An agent authenticates with its own
   pull token and is recorded under its own name. The MCP bearer is
   recorded as `beacon`. The endpoint has board tools only; fleet operations
   stay in the separate MCP service.
