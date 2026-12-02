@@ -29,7 +29,7 @@ import threading
 import time
 from email.message import EmailMessage
 
-from . import apns, app_devices, mailbox, mesh, push, store
+from . import apns, app_devices, links, mailbox, mesh, push, store
 
 logger = logging.getLogger("beacon")
 
@@ -90,7 +90,7 @@ def workflow_escalated(request: dict, actor: str) -> None:
         reason = request.get("escalated_reason") or ""
         _tell(_people_to_ask(request) - {actor.casefold()}, f"Beacon: {request['title'][:80]} needs a person",
               f"{actor} sent {_what(request)} to a person: workflow request !{request['id']}, \"{request['title'][:200]}\".\n\n"
-              f"Why: {reason}\n\nOpen the Workflows tab to read it and answer: {mesh.public_url() or 'your Beacon page'}\n",
+              f"Why: {reason}\n\nRead it and answer: {_open('request', request['id'])}\n",
               **_about(request))
         _agent_notice(request["requester"], request,
                       f"Your workflow request !{request['id']} ({request['title']}) was sent to a person by {actor}"
@@ -111,7 +111,7 @@ def workflow_answered_for(request: dict, client: str, person: str) -> None:
               f"\"{request['title'][:200]}\" ({request['state']}), asked by {request['requester']}.\n"
               + (f"\nIt said: {str(detail)[:300]}\n" if detail else "")
               + "\nYou did not see it first, and an answer cannot be taken back. If it was wrong, ask the requester "
-                f"for a new request. Revoke or turn off the client in the Agents tab: {mesh.public_url() or 'your Beacon page'}\n")
+                f"for a new request. Revoke or turn off the client in the Agents tab: {_open('agents')}\n")
     except Exception:
         logger.exception("answered-for notice for request %s failed", request.get("id"))
 
@@ -123,7 +123,7 @@ def client_needs_person(request: dict, client: str, person: str) -> None:
               f"{request['requester']} asked for {_what(request)} at CL{request['clearance']}: workflow request "
               f"!{request['id']}, \"{request['title'][:200]}\". Your client {client} saw it and cannot answer it: "
               "CL4 and above are for you, in the web page or the app.\n\n"
-              f"Open the Workflows tab: {mesh.public_url() or 'your Beacon page'}\n", **_about(request))
+              f"Open it: {_open('request', request['id'])}\n", **_about(request))
     except Exception:
         logger.exception("clearance-4 notice for request %s failed", request.get("id"))
 
@@ -139,7 +139,7 @@ def workflow_waiting_on_owner(request: dict) -> None:
               f"workflow request !{request['id']}, \"{request['title'][:200]}\". It has waited {waited}.\n\n"
               + (f"URGENT, says the requester: {urgent}\n\n" if urgent else "") +
               "As an operator you can answer it yourself. Open the Workflows tab: "
-              f"{mesh.public_url() or 'your Beacon page'}\n", **_urgency(request), **_about(request))
+              f"{_open('request', request['id'])}\n", **_urgency(request), **_about(request))
     except Exception:
         logger.exception("owner-silent notice for request %s failed", request.get("id"))
 
@@ -204,7 +204,7 @@ def agent_health(agent_id: str, state: str, previous: str, detail: str) -> None:
             news = f"{agent_id} answers again"
         else:
             return
-        body = f"{news}.\n" + (f"\nWhat its host found: {detail[:300]}\n" if detail else "") + _footer()
+        body = f"{news}.\n" + (f"\nWhat its host found: {detail[:300]}\n" if detail else "") + _footer(agent_id)
         _tell(_people_for(agent_id), f"Beacon: {news}", body)
     except Exception:
         logger.exception("health notice for %s failed", agent_id)
@@ -216,7 +216,7 @@ def agent_quiet(agent_id: str, seconds: int) -> None:
         when = f"{hours} h" if hours else f"{seconds // 60} min"
         _tell(_people_for(agent_id), f"Beacon: {agent_id} has not synced for {when}",
                f"{agent_id}'s host has not checked in with Beacon for {when}, longer than its policy allows "
-               f"(quiet_after). The host may be off, or its sync job stopped.\n" + _footer())
+               f"(quiet_after). The host may be off, or its sync job stopped.\n" + _footer(agent_id))
     except Exception:
         logger.exception("quiet notice for %s failed", agent_id)
 
@@ -244,7 +244,7 @@ def inventory_news() -> None:
                  for agent_id, problems in news]
         _tell({p.casefold() for p in _operators()}, f"Beacon: {who} need{'s' if len(news) == 1 else ''} attention",
               "As the hosts report it:\n\n" + "\n".join(lines)
-              + f"\n\nOpen the Fleet tab: {mesh.public_url() or 'your Beacon page'}\n", bucket="fleet")
+              + f"\n\nOpen the Fleet tab: {_open('fleet')}\n", bucket="fleet")
     except Exception:
         logger.exception("fleet notice failed")
 
@@ -252,7 +252,7 @@ def inventory_news() -> None:
 def agent_back(agent_id: str) -> None:
     try:
         _tell(_people_for(agent_id), f"Beacon: {agent_id} is syncing again",
-               f"{agent_id}'s host checks in with Beacon again.\n" + _footer())
+               f"{agent_id}'s host checks in with Beacon again.\n" + _footer(agent_id))
     except Exception:
         logger.exception("back notice for %s failed", agent_id)
 
@@ -279,7 +279,7 @@ def cards_stuck(stuck: list[tuple[dict, str | None, str]]) -> None:
                    "Nothing has changed on these cards for a while, and they need a person"
                    " (the titles are written by whoever made the card, not by Beacon):\n\n"
                    + "\n".join(lines) + "\n\nOpen the Board tab to move them: "
-                   + (mesh.public_url() or "your Beacon page") + "\n",
+                   + (_open("card", ids[person][0]) if len(lines) == 1 else _open("board")) + "\n",
                   about={"cards": ids[person][:50]})  # so that a tap in the app shows these
     except Exception:
         logger.exception("stuck-card notice failed")
@@ -296,7 +296,7 @@ def project_changed(project: dict, actor: str, person: str | None, note: str | N
               + (f"\nGoal (written by whoever set it): {project['goal'][:400]}\n" if project["goal"] else "")
               + (f"\nNote: {note[:400]}\n" if note else "")
               + ("\n\"Done\" is the owner's claim: Beacon has not checked it.\n" if project["state"] == "done" else "")
-              + f"\nOpen the Projects tab: {mesh.public_url() or 'your Beacon page'}\n",
+              + f"\nOpen the project: {_open('project', project['id'])}\n",
               about={"project": project["id"]})  # the app opens it from the notification
     except Exception:
         logger.exception("project notice for %s failed", project.get("id"))
@@ -310,7 +310,7 @@ def project_stalled(project: dict, person: str | None) -> None:
               f"Beacon project %{project['id']} \"{project['name']}\" (owner {project['owner']}) has no unfinished card and is "
               "not marked done. If nothing is planned it will be paused.\n"
               f"\nGoal (written by whoever set it): {project['goal'][:400]}\n"
-              f"\nOpen the Projects tab: {mesh.public_url() or 'your Beacon page'}\n", about={"project": project["id"]})
+              f"\nOpen the project: {_open('project', project['id'])}\n", about={"project": project["id"]})
     except Exception:
         logger.exception("stalled-project notice for %s failed", project.get("id"))
 
@@ -340,7 +340,7 @@ def project_status_due(project: dict, person: str) -> None:
               f"It is time to say where Beacon project %{project['id']} \"{project['name']}\" stands. Open the Projects tab "
               "and update its status, or confirm the one it has.\n"
               + (f"\nCurrent status: {project['status'][:400]}\n" if project["status"] else "\nIt has no status yet.\n")
-              + f"\n{mesh.public_url() or 'Your Beacon page'}\n", about={"project": project["id"]})
+              + f"\n{_open('project', project['id'])}\n", about={"project": project["id"]})
     except Exception:
         logger.exception("status check-in notice for %s failed", project.get("id"))
 
@@ -353,7 +353,7 @@ def project_status_late(project: dict, person: str | None, missed: int) -> None:
               f"{project['owner']} has not updated the status of Beacon project %{project['id']} \"{project['name']}\" for "
               f"{missed} check-ins in a row. This is for your information; Beacon keeps asking at each check-in.\n"
               + (f"\nLast status: {project['status'][:400]}\n" if project["status"] else "\nIt has no status.\n")
-              + f"\nOpen the Projects tab: {mesh.public_url() or 'your Beacon page'}\n", about={"project": project["id"]})
+              + f"\nOpen the project: {_open('project', project['id'])}\n", about={"project": project["id"]})
     except Exception:
         logger.exception("late-status notice for %s failed", project.get("id"))
 
@@ -368,8 +368,13 @@ def _people_for(agent_id: str) -> set[str]:
     return {p.casefold() for p in set(auth.ALLOWED_EMAILS) | ({owner} if owner else set())}
 
 
-def _footer() -> str:
-    return f"\nThe Agents tab shows its state: {mesh.public_url() or 'your Beacon page'}\n"
+def _open(what: str, ref=None) -> str:
+    """The link a notice carries: one, to the thing itself in Beacon's own page (links.py)."""
+    return links.url(what, ref) or "your Beacon page"
+
+
+def _footer(agent_id: str) -> str:
+    return f"\nThe Agents tab shows its state: {_open('agent', agent_id)}\n"
 
 
 def secret_offered(agent_id: str, name: str) -> None:
@@ -377,7 +382,7 @@ def secret_offered(agent_id: str, name: str) -> None:
     agent, so that a tap opens its secrets."""
     _tell(_people_for(agent_id), f"Beacon: {agent_id} has a secret for you",
           f"{agent_id} left a secret named {name!r} for you. Reveal it under Agents, Inspect, Secrets: "
-          f"{mesh.public_url() or 'your Beacon page'}\n", about={"agent": agent_id})
+          f"{_open('agent', agent_id)}\n", about={"agent": agent_id})
 
 
 # --- email -----------------------------------------------------------------
@@ -405,7 +410,6 @@ def _people_to_ask(request: dict) -> set[str]:
 
 
 def _created_body(request: dict) -> str:
-    link = mesh.public_url()
     return (
         f"{request['requester']} is waiting for your answer in Beacon.\n\n"
         + (f"URGENT, says the requester: {request['urgent_reason']}\n\n" if request.get("urgent_reason") else "") +
@@ -417,7 +421,7 @@ def _created_body(request: dict) -> str:
         + _consult_line(request)
         + ("\n\nThis is CL4 or above: only you, in the web page or the app, can answer it. Your AI clients cannot."
            if request["clearance"] >= 4 else "")
-        + f"\n\nOpen the Workflows tab to read it in full and answer: {link or 'your Beacon page'}\n"
+        + f"\n\nRead it in full and answer: {_open('request', request['id'])}\n"
     )
 
 

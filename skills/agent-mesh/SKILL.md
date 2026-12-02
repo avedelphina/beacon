@@ -348,6 +348,10 @@ and the reader can open any of them. Other trackers number things too: write the
 project %12", read it with `board_card(12)`, `workflow_get(12)` or `project_get("12")`; do not look for it
 elsewhere.
 
+**Links from outside.** When you point at a card, request or project somewhere that is not Beacon (a
+Mantis issue, a pull request, an email), give the `url` that `board_card`, `workflow_get` or `project_get`
+returns. Never build or guess one.
+
 ### Ask people broadly and rarely; be exact with agents
 
 A person's attention is the scarcest thing on the fleet. A stream of narrow requests is the wrong

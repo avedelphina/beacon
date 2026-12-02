@@ -18,6 +18,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from . import links
+
 ZITADEL_ISSUER = os.environ.get("ZITADEL_ISSUER", "").rstrip("/")
 ZITADEL_CLIENT_ID = os.environ.get("ZITADEL_CLIENT_ID", "")
 AUTH_ENABLED = bool(ZITADEL_ISSUER and ZITADEL_CLIENT_ID)
@@ -190,7 +192,9 @@ def callback(request: Request, code: str = "", state: str = "", error: str = "")
         "email": email,
         "name": claims.get("name") or claims.get("preferred_username") or claims.get("email"),
     }
-    return RedirectResponse("/")
+    # The link that sent them to log in (backend/links.py). Checked again: only Beacon's own paths.
+    wanted = request.session.pop("next", None)
+    return RedirectResponse(wanted if links.fragment(wanted) else "/")
 
 
 @router.post("/auth/logout")
@@ -333,4 +337,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
     def _refuse(request: Request):
         if request.url.path.startswith("/api/"):
             return JSONResponse({"detail": "not authenticated"}, status_code=401)
+        if request.method == "GET" and links.fragment(request.url.path):
+            request.session["next"] = request.url.path  # a link followed while logged out: open it after
         return RedirectResponse("/auth/login")

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Links into Beacon from outside:** `<beacon>/go/card/12`, `/go/request/12`, `/go/project/12`,
+  `/go/agent/<id>`, `/go/fleet/<id>` and `/go/<view>`. Someone logged out is brought there after logging in. The
+  dialogs have **Copy link**, notices link to the item itself, and `board_card`, `workflow_get` and
+  `project_get` return a `url` for agents.
+
 ### Changed
 
 - **Projects have a number sign of their own: `%12`.** Cards stay `#12` and requests `!12`. The web page and the

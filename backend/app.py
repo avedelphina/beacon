@@ -10,13 +10,13 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
-from fastapi.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AliasChoices, BaseModel, Field, field_validator, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import app_devices, asks, audit, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, hermes_approvals, intake, inventory, mailbox, members, mesh, notify, onboarding, opstore, policy, profiles, projects, push, scheduler, secret_pipe, store, templates, terminal, workflow, workhours, yolo
+from . import app_devices, asks, audit, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, hermes_approvals, intake, inventory, links, mailbox, members, mesh, notify, onboarding, opstore, policy, profiles, projects, push, scheduler, secret_pipe, store, templates, terminal, workflow, workhours, yolo
 from .board_mcp import board_app
 from .drivers import NoSSH, for_agent
 from .schemas import Agent, AgentClient, CronJob, Host, SecretError
@@ -2006,5 +2006,14 @@ def push_unsubscribe(body: PushEndpoint, request: Request) -> dict:
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 # Board tools over MCP for agents and operators (backend/board_mcp.py), before
 # the frontend's catch-all.
+@app.get("/go/{path:path}")
+def follow_link(path: str) -> RedirectResponse:
+    """A link from outside into the page (backend/links.py)."""
+    target = links.fragment(f"/go/{path}")
+    if target is None:
+        raise HTTPException(404, "not one of Beacon's links")
+    return RedirectResponse(f"/#{target}")
+
+
 app.mount("/board", board_app)
 app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
