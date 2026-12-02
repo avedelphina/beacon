@@ -1550,7 +1550,7 @@ async function renderProjects() {
     const counts = BOARD_STATES.filter((s) => p.cards[s]).map((s) => `${p.cards[s]} ${s}`).join(", ");
     return `<article class="workflow-item">
       <header class="wf-head">
-        <div><div class="wf-kind">#${esc(p.id)} · ${esc(projectOwner(p))}</div>
+        <div><div class="wf-kind">#${esc(p.id)} · <span class="nocase">${esc(projectOwner(p))}</span></div>
           <h3 class="wf-title"><a href="#" data-open-project="${esc(p.id)}">${esc(p.name)}</a></h3></div>
         <span class="chip${p.state === "paused" ? " chip-warn" : ""}">${esc(p.state)}</span>
       </header>
