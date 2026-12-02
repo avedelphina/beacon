@@ -3,8 +3,10 @@ import contextlib
 import datetime
 import hashlib
 import hmac
+import json
 import logging
 import os
+import time
 import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -16,7 +18,7 @@ from pydantic import AliasChoices, BaseModel, Field, field_validator, Validation
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import app_devices, asks, audit, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, hermes_approvals, intake, inventory, mailbox, members, mesh, notify, onboarding, opstore, policy, profiles, projects, push, scheduler, secret_pipe, store, templates, terminal, workflow, workhours, yolo
+from . import app_devices, asks, audit, jobs, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, hermes_approvals, intake, inventory, mailbox, members, mesh, notify, onboarding, opstore, policy, profiles, projects, push, scheduler, secret_pipe, store, templates, terminal, workflow, workhours, yolo
 from .board_mcp import board_app
 from .drivers import NoSSH, for_agent
 from .schemas import Agent, AgentClient, CronJob, Host, SecretError
@@ -48,6 +50,15 @@ class TemplateBody(BaseModel):
 class DecommissionRequest(BaseModel):
     purge: bool = False
     remove_user: bool = False
+    confirm: bool = False
+    # Purging deletes an agent's data for good: Beacon wants evidence of a recent off-host copy, or a
+    # person's reason for going on without one.
+    override_backup: bool = False
+    override_reason: str = ""
+
+
+class RestoreRequest(BaseModel):
+    snapshot: int
     confirm: bool = False
 
 
@@ -1289,6 +1300,7 @@ def mesh_config(id_: str, background: BackgroundTasks, authorization: str | None
     # Every pull also looks for agents that stopped pulling (so does the scheduler tick).
     background.add_task(notify.quiet_agents)
     background.add_task(notify.inventory_news)
+    background.add_task(jobs.expire)
     if x_beacon_restart in ("pending", "none"):
         availability.record_restart(id_, x_beacon_restart == "pending")
     if x_beacon_open_chat is not None:
@@ -1328,6 +1340,91 @@ async def mesh_inventory(id_: str, request: Request, authorization: str | None =
         raise HTTPException(422, f"not a report: {exc.errors()[0]['msg']}")
     inventory.record(store.get_agent(id_), report)
     return {"ok": True}
+
+
+def _require_offhost_backup(id_: str, body: DecommissionRequest) -> None:
+    """Purge needs evidence of an off-host backup newer than inventory.BACKUP_DAYS, or a person's reason.
+    "Unknown" is not evidence: a host whose backup job does not report is exactly the one to ask about."""
+    limit = inventory.BACKUP_DAYS["offhost"] * 86400
+    row = next((r for r in inventory.view([store.get_agent(id_)]) if r["id"] == id_), None)
+    age = row["backup_offhost_age"] if row else None
+    if age is not None and age <= limit:
+        return
+    if body.override_backup:
+        if len(body.override_reason.strip()) < 5:
+            raise HTTPException(422, "override_backup needs override_reason: why going on without a recent off-host backup is fine")
+        return
+    seen = "Beacon has no evidence of one" if age is None else f"the last was {age // 86400} days ago"
+    raise HTTPException(409, f"Purging deletes {id_}'s data for good, and {seen} (needed: one within "
+                             f"{inventory.BACKUP_DAYS['offhost']} days, which the host's backup job reports by touching "
+                             f"backup.offhost). Make one, or repeat with override_backup and override_reason.")
+
+
+@app.post("/mesh/{id_}/jobs/{job_id}")
+async def mesh_job_report(id_: str, job_id: int, request: Request, authorization: str | None = Header(None)) -> dict:
+    """What a host's sync says about a job it runs (backend/jobs.py). Only that agent's pull token."""
+    if not mesh.may_pull(id_, authorization):
+        raise HTTPException(401, "not authorized for this agent's mesh config")
+    length = request.headers.get("content-length", "")
+    if not length.isdigit() or int(length) > 8192:
+        raise HTTPException(413, "a job report is at most 8 KiB")
+    try:
+        body = json.loads(await request.body())
+        job = jobs.report(id_, job_id, body["state"], body.get("result"), body.get("error"))
+    except (ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(422, f"not a job report: {exc}")
+    except store.NotFound as exc:
+        raise HTTPException(404, str(exc))
+    return {"ok": True, "state": job["state"]}
+
+
+@app.get("/api/agents/{id_}/jobs")
+def get_agent_jobs(id_: str) -> dict:
+    """An agent's recent jobs (snapshots, restores) and the snapshots its host still holds."""
+    store.get_agent(id_)
+    return {"jobs": jobs.list_for(id_), "snapshots": [j["id"] for j in jobs.snapshots(id_)], "shares": jobs.affected(id_)}
+
+
+@app.post("/api/agents/{id_}/snapshot")
+def snapshot_agent(id_: str, confirm: bool = False) -> dict:
+    agent = store.get_agent(id_, resolved=True)
+    try:
+        jobs.check_supported(agent)
+    except jobs.JobError as exc:
+        raise HTTPException(409, str(exc))
+    shares = jobs.affected(id_)
+    if (gate := _confirm_gate("snapshot", confirm, f"take a snapshot of {id_!r}'s Hermes install on its host "
+                              f"(it holds {', '.join(shares)}; the file stays there)", target=id_)) is not None:
+        return gate
+    try:
+        return jobs.request(id_, "snapshot", store.ACTOR.get() or "beacon")
+    except jobs.JobError as exc:
+        raise HTTPException(409, str(exc))
+
+
+@app.post("/api/agents/{id_}/restore")
+def restore_agent(id_: str, body: RestoreRequest, request: Request) -> dict:
+    _require_human_session(request, "restore")
+    agent = store.get_agent(id_, resolved=True)
+    try:
+        jobs.check_supported(agent)
+        snapshot = next((s for s in jobs.snapshots(id_) if s["id"] == body.snapshot), None)
+        if snapshot is None:
+            raise jobs.JobError(f"{id_} has no snapshot {body.snapshot} on its host")
+    except jobs.JobError as exc:
+        raise HTTPException(409, str(exc))
+    shares = jobs.affected(id_)
+    taken = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(snapshot["finished_at"]))
+    if (gate := _confirm_gate("restore", body.confirm,
+                              f"restore {id_!r} from snapshot {snapshot['id']} ({taken}). This replaces the configuration, skills, "
+                              f"sessions and data of every agent in that install ({', '.join(shares)}) with what the snapshot "
+                              f"holds, and what they did since is lost. Files made after the snapshot stay",
+                              target=id_)) is not None:
+        return gate
+    try:
+        return jobs.request(id_, "restore", store.ACTOR.get() or "beacon", {"snapshot": snapshot["id"]})
+    except jobs.JobError as exc:
+        raise HTTPException(409, str(exc))
 
 
 @app.get("/api/inventory")
@@ -1866,7 +1963,10 @@ def decommission_agent(id_: str, body: DecommissionRequest, request: Request) ->
     _require_human_session(request, "decommission", purge=body.purge, remove_user=body.remove_user)
     gate_desc = f"decommission {id_!r}"
     if body.purge:
+        _require_offhost_backup(id_, body)
         gate_desc += " and purge its profile data"
+        if body.override_backup:
+            gate_desc += f" (no recent off-host backup, said to be fine: {body.override_reason.strip()[:200]})"
     if body.remove_user:
         gate_desc += " and delete its OS user account"
     if (gate := _confirm_gate("decommission", body.confirm, gate_desc, target=id_, purge=body.purge, remove_user=body.remove_user)) is not None:

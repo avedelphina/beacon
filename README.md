@@ -2035,6 +2035,43 @@ Each push is encrypted to the browser (RFC 8291), so the push service cannot
 read it. The manifest, the service worker and the icons load without a
 session: they contain nothing about the fleet.
 
+### Snapshots and jobs
+
+Long work on an agent's host is a **job**: a record in Beacon's database that the host's own sync
+picks up on its next pull (within about 5 minutes; no SSH, so it works behind NAT too), runs
+detached, and reports on until it ends. A closed page or a Beacon restart loses nothing: Beacon
+learns how it ended from the host. A job whose host says nothing for 30 minutes (or never picks it
+up in a day) is `lost`; Beacon does not guess which way it went. Only fixed kinds exist, built into
+the sync (`backend/jobs.py`); a job carries an id, a kind and, for a restore, the name of a file the
+sync made itself, never a path or a command.
+
+- **Snapshot** (`POST /api/agents/{id}/snapshot`, CL2): Hermes's own `hermes backup`, kept on the
+  agent's host under `<hermes root>/backups/beacon-snapshots/` (a directory Hermes leaves out of its
+  own backups, mode 0700). It holds secrets (`.env`, tokens, conversations), so it **never passes
+  through Beacon**: the report is a name, a size, a hash and a file count. The host keeps the newest
+  three and removes older ones itself. A successful snapshot also stamps the local backup age shown in
+  the Fleet tab. A snapshot that fails or is incomplete is deleted, never offered for restore. It
+  copies the whole Hermes install, every profile in it: agents with the same host and OS user share
+  one, and the page says which. Off-host copies stay with your backup system (Borg, restic): have its
+  job touch `backup.offhost`, as in [Fleet inventory](#fleet-inventory).
+- **Restore** (`POST /api/agents/{id}/restore {"snapshot": id}`, CL4: a person in the web page or the
+  app, never the MCP token): Hermes's own `hermes import`, after the host checked the file's hash
+  against the one it reported. It puts back configuration, skills, sessions and databases for every
+  agent in the install, and what they did since is lost. It does **not** delete files made after the
+  snapshot: they stay. The confirmation names every agent it reaches. Hermes stops and restarts the
+  gateway around it.
+- One job at a time per install. Not for agents in a container (use the container's own backup) or
+  profiles served by another agent's gateway (snapshot the agent that holds the files).
+- `GET /api/agents/{id}/jobs` lists an agent's jobs and its snapshots. The Inspect dialog has a
+  **Snapshots** section.
+- **Purge needs a recent off-host backup.** `decommission` with `purge` is refused unless the host
+  reported an off-host backup stamp newer than 7 days. "Unknown" is not enough: the host whose
+  backup job does not report is the one to ask about. A person can go on without one by sending
+  `override_backup` and an `override_reason`, which the audit log keeps.
+
+Needs sync version 8 on the host. Snapshots and restores through Beacon were tried against the real
+Hermes CLI: restoring put back `config.yaml` and the SQLite state exactly as the snapshot had them.
+
 ### Badge and stuck cards
 
 The app's icon shows what waits on you: pending requests you may answer, plus
@@ -2204,7 +2241,11 @@ this one credential.
 | `GET` | `/api/agents/{id}/onboarding` | The enrollment checklist: command run, first sync, schedule, A2A, chat status |
 | `GET` | `/enroll/{code}` | The install script for a valid code, once. No session: the code is the credential |
 | `POST` | `/api/agents/{id}/update?confirm=true` | `hermes update` on the shared install (streamed) — CL4 |
-| `POST` | `/api/agents/{id}/decommission` | Tear down (`{"purge": bool, "remove_user": bool, "confirm": true}`, streamed) — CL4, CL5 if purge/remove_user |
+| `POST` | `/api/agents/{id}/decommission` | Tear down (`{"purge": bool, "remove_user": bool, "confirm": true, "override_backup": bool, "override_reason": ""}`, streamed) — CL4, CL5 if purge/remove_user; a purge needs a recent off-host backup stamp or an override |
+| `GET` | `/api/agents/{id}/jobs` | The agent's recent jobs, the snapshots its host holds, and the agents that share its install. See [Snapshots and jobs](#snapshots-and-jobs) |
+| `POST` | `/api/agents/{id}/snapshot` | Take a snapshot on the agent's host (`?confirm=true`) — CL2 |
+| `POST` | `/api/agents/{id}/restore` | Restore it from a snapshot (`{"snapshot": id, "confirm": true}`) — CL4, a person only |
+| `POST` | `/mesh/{id}/jobs/{job_id}` | The host's report on a job. Only that agent's own pull token |
 | `GET`/`PUT`/`DELETE` | `/api/cron-jobs/{id}` | Cron job CRUD |
 | `GET` | `/api/cron-jobs` | List cron jobs |
 | `GET` | `/api/push` | The key a browser subscribes with (`null` when Beacon cannot push) |
@@ -2403,6 +2444,7 @@ backend/
   push.py         Web Push to people's browsers (encryption, VAPID, subscriptions)
   inventory.py    what each host's sync reports it runs: latest report, changes, needs attention
   asks.py         questions between agents that wait for an answer: reminders, then stop waiting, then people
+  jobs.py         long work on an agent's host (snapshot, restore), run by its sync and reported back
   app_devices.py  native app login: device tokens, Face ID signatures for CL4/CL5
   apns.py         notifications to the native app through Apple's push service
   drivers/

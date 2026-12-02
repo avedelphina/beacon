@@ -78,6 +78,8 @@ backend/
   inventory.py    what each host's sync reports it runs (POST /mesh/{agent}/inventory): latest
                   report with its age, changes between known values, why it needs attention
   audit.py        who did what on hosts: a row per action past the confirm gate (host_actions)
+  jobs.py         long work on a host (snapshot, restore): a record the host's sync picks up, runs detached and
+                  reports on; fixed kinds only, nothing but ids and a file name it made itself goes to the host
   asks.py         open asks: a question one agent waits on another for is chased in steps
                   (reminder, tell the asker to stop waiting, people); tools ask_open/ask_close
   availability.py A2A availability (probe + last pull), health reports from the

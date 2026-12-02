@@ -37,6 +37,7 @@ NOT_AGENTS = {
     "agent_reports": {"report", "known"},
     "agent_problems": {"name"},
     "asks": {"question", "state", "closed_note"},
+    "host_jobs": {"kind", "state", "args", "result", "error"},
     "agent_report_changes": {"field", "old", "new"},
     "heartbeats": {"name"},          # Beacon's own processes
     "enrollments": {"code_hash", "docker", "docker_user", "created_by"},

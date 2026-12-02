@@ -56,6 +56,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import zipfile
 from pathlib import Path
 
 # Read once, when Hermes's A2A adapter starts; a change needs a restart.
@@ -71,7 +72,7 @@ MAX_LOG_BYTES = 1_000_000
 MAX_SYNC_BYTES = 1_000_000
 UPDATE_RETRY_SECONDS = 3600
 # Announces that this sync delivers held messages itself (pull delivery).
-SYNC_VERSION = "7"
+SYNC_VERSION = "8"
 # How long to wait for the agent's answer before leaving it to the agent's
 # push to Beacon (backend/mailbox.py), so one long task never holds the sync.
 LOCAL_REPLY_TIMEOUT = 60
@@ -873,6 +874,150 @@ def report_inventory(cfg: dict, state: Path, pull_token: str, offer: dict | None
         log(f"inventory not reported: {exc}")
 
 
+# ---- jobs: long work Beacon asks of this host (backend/jobs.py) ----
+# Only the two kinds below exist, and a job brings nothing but an id, a kind and (for a restore) the name
+# of a file this sync made itself: no path and no command comes from Beacon.
+SNAPSHOT_FILE_RE = re.compile(r"^beacon-snapshot-[0-9]{1,12}\.zip$")
+JOB_KINDS = ("snapshot", "restore")
+
+
+def hermes_root(home: Path) -> Path:
+    """Hermes's own root: a named profile's home sits under <root>/profiles. `hermes backup` and
+    `hermes import` work on the root, so a snapshot holds every profile in it."""
+    return home.parent.parent if home.parent.name == "profiles" else home
+
+
+def snapshot_dir(home: Path) -> Path:
+    # Under backups/, which Hermes leaves out of its own backups: a snapshot never holds the earlier ones.
+    return hermes_root(home) / "backups" / "beacon-snapshots"
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as source:
+        for chunk in iter(lambda: source.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def post_job(cfg: dict, pull_token: str, job_id: int, body: dict) -> bool:
+    """True when Beacon took the report. If not, the job's files stay and the next run says it again."""
+    request = urllib.request.Request(
+        f"{cfg['beacon']}/mesh/{cfg['agent']}/jobs/{job_id}", data=json.dumps(body).encode(), method="POST",
+        headers={"Authorization": f"Bearer {pull_token}", "Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(request, timeout=20).close()
+        return True
+    except Exception as exc:
+        log(f"could not report job {job_id} to Beacon: {exc}")
+        return False
+
+
+def job_alive(pid_file: Path) -> bool:
+    try:
+        os.kill(int(pid_file.read_text().strip()), 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def last_line(path: Path) -> str:
+    try:
+        lines = [line.strip() for line in path.read_text(errors="replace").splitlines() if line.strip()]
+    except OSError:
+        return ""
+    return lines[-1][:300] if lines else ""
+
+
+def prune_snapshots(snapdir: Path, keep: int, newest: str) -> list:
+    """Remove the oldest snapshots this sync made, keeping `keep` (the new one counts). Returns the names."""
+    found = sorted((f for f in snapdir.glob("beacon-snapshot-*.zip") if SNAPSHOT_FILE_RE.match(f.name)),
+                   key=lambda f: (f.name != newest, -f.stat().st_mtime))
+    removed = []
+    for old in found[max(keep, 1):]:
+        try:
+            old.unlink()
+            removed.append(old.name)
+        except OSError as exc:
+            log(f"could not remove old snapshot {old.name}: {exc}")
+    return removed
+
+
+def start_job(cfg: dict, state: Path, job: dict, snapdir: Path) -> str | None:
+    """Start the job detached, so it outlives this run. Returns why it could not, or None."""
+    work = state / "jobs"
+    jid, args = job["id"], job.get("args") or {}
+    if job["kind"] == "snapshot":
+        snapdir.mkdir(parents=True, exist_ok=True)
+        os.chmod(snapdir, 0o700)  # a snapshot holds the agent's secrets
+        command = cfg["hermes"] + ["backup", "-o", str(snapdir / f"beacon-snapshot-{jid}.zip"), "-k", "0"]
+    else:
+        name = str(args.get("file") or "")
+        target = snapdir / name
+        if not SNAPSHOT_FILE_RE.match(name) or not target.is_file():
+            return f"this host has no snapshot {name!r}"
+        if file_sha256(target) != args.get("sha256"):
+            return f"snapshot {name} is not what Beacon was told it holds (its hash differs): not restored"
+        command = cfg["hermes"] + ["import", "--force", str(target)]
+    exit_file = work / f"{jid}.exit"
+    script = (f"umask 077; {shlex.join(command)}; code=$?; echo $code > {shlex.quote(str(exit_file))}.tmp && "
+              f"mv {shlex.quote(str(exit_file))}.tmp {shlex.quote(str(exit_file))}")
+    with open(work / f"{jid}.log", "w") as out:
+        proc = subprocess.Popen(["sh", "-c", script], stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                start_new_session=True)
+    (work / f"{jid}.pid").write_text(str(proc.pid))
+    log(f"job {jid} ({job['kind']}) started: {' '.join(command[:4])}")
+    return None
+
+
+def finish_job(cfg: dict, state: Path, job: dict, snapdir: Path) -> dict:
+    """The report for a job whose exit code is on disk."""
+    work, jid = state / "jobs", job["id"]
+    code = (work / f"{jid}.exit").read_text().strip()
+    tail = last_line(work / f"{jid}.log")
+    if job["kind"] == "snapshot":
+        name = f"beacon-snapshot-{jid}.zip"
+        target = snapdir / name
+        if code != "0" or not target.is_file():
+            target.unlink(missing_ok=True)  # an incomplete snapshot is not one to restore from
+            return {"state": "failed", "error": f"hermes backup exited {code}: {tail}"}
+        pruned = prune_snapshots(snapdir, int((job.get("args") or {}).get("keep") or 3), name)
+        (state / "backup.local").touch()  # the host's own proof that a local backup exists
+        with zipfile.ZipFile(target) as archive:
+            files = len(archive.namelist())
+        return {"state": "done", "result": {"file": name, "size": target.stat().st_size, "files": files,
+                                            "sha256": file_sha256(target), "pruned": pruned}}
+    if code == "0":
+        return {"state": "done", "result": {"note": f"restored from {(job.get('args') or {}).get('file')}"}}
+    return {"state": "failed", "error": f"hermes import exited {code}: {tail}"}
+
+
+def run_jobs(cfg: dict, state: Path, pull_token: str, jobs: list | None) -> None:
+    """Start what Beacon offers, and say how each running or ended job stands. Never stops the sync."""
+    for job in jobs or []:
+        try:
+            if not isinstance(job.get("id"), int) or job.get("kind") not in JOB_KINDS:
+                continue
+            work = state / "jobs"
+            work.mkdir(exist_ok=True)
+            jid = job["id"]
+            snapdir = snapshot_dir(Path(cfg["env_file"]).parent)
+            pid_file, exit_file = work / f"{jid}.pid", work / f"{jid}.exit"
+            if exit_file.exists():
+                report = finish_job(cfg, state, job, snapdir)
+            elif pid_file.exists():
+                report = {"state": "running"} if job_alive(pid_file) else \
+                    {"state": "failed", "error": "the job stopped without saying how it ended (the host restarted?)"}
+            else:
+                why = start_job(cfg, state, job, snapdir)
+                report = {"state": "running"} if why is None else {"state": "failed", "error": why}
+            if post_job(cfg, pull_token, jid, report) and report["state"] != "running":
+                for suffix in ("pid", "exit", "log"):
+                    (work / f"{jid}.{suffix}").unlink(missing_ok=True)
+        except Exception as exc:  # a job problem must never cost the agent its sync
+            log(f"job {job.get('id')}: {exc}")
+
+
 def own_hash() -> str:
     return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
@@ -1014,6 +1159,7 @@ def sync(state: Path) -> int:
         if not restarting:
             check_health(cfg, state, mesh)
         report_inventory(cfg, state, pull_token, mesh.get("inventory"))
+        run_jobs(cfg, state, pull_token, mesh.get("jobs"))
         self_update(cfg, state, pull_token, mesh.get("sync"))
     return 0
 
