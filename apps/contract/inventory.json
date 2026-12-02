@@ -1,0 +1,44 @@
+[
+  {
+    "active_state": "active",
+    "age": 0,
+    "attention": [
+      "Hermes differs from record",
+      "1 setting differs"
+    ],
+    "backup_local_age": 3600,
+    "backup_offhost_age": null,
+    "commit": "a428f5344f77",
+    "disk_free_mb": 150000,
+    "disk_total_mb": 200000,
+    "drift": {
+      "error": null,
+      "hermes": {
+        "status": "differs",
+        "wanted": "bbbbbbb"
+      },
+      "settings": {
+        "env:KEY": "missing"
+      }
+    },
+    "freshness": "current",
+    "hermes": "0.23.5",
+    "host": "h1",
+    "id": "alpha",
+    "mem_free_mb": 3000,
+    "mem_total_mb": 8000,
+    "plugins": [
+      {
+        "name": "chat",
+        "source": "git",
+        "status": "enabled",
+        "version": "1.2"
+      }
+    ],
+    "runtime": "systemd",
+    "state": "active",
+    "sub_state": "running",
+    "sync": "unknown",
+    "via": null
+  }
+]

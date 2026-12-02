@@ -732,3 +732,39 @@ struct UpdateTests {
         #expect(UpdateSettings.configured(["SUFeedURL": "https://example.org/appcast.xml", "SUPublicEDKey": "key"]))
     }
 }
+
+struct FleetInventoryTests {
+    private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
+        try Client.decoder.decode(T.self, from: contract(name))
+    }
+
+    @Test func theInventoryAndItsChangesDecode() throws {
+        let rows = try decode([FleetRow].self, "inventory.json")
+        let row = try #require(rows.first)
+        #expect(row.id == "alpha" && row.state == "active" && row.runtime == "systemd" && row.freshness == "current")
+        #expect(row.diskFreeMb == 150_000 && row.backupLocalAge == 3600 && row.backupOffhostAge == nil)
+        #expect(row.plugins?.first?.name == "chat" && row.via == nil)
+        #expect(row.attention == ["Hermes differs from record", "1 setting differs"])
+        let changes = try decode([FleetChange].self, "inventory-changes.json")
+        #expect(FleetText.change(try #require(changes.first)) == "hermes: 0.23.4 → 0.23.5")
+    }
+
+    @Test func theWordsAreThePagesWords() throws {
+        let row = try #require(try decode([FleetRow].self, "inventory.json").first)
+        #expect(FleetText.record(row.drift) == "differs")
+        #expect(FleetText.drift(row.drift) == "Hermes commit bbbbbbb: differs\nenv:KEY: missing")
+        #expect(FleetText.size(150_000) == "146.5 GB" && FleetText.size(900) == "900 MB" && FleetText.size(nil) == "unknown")
+        #expect(FleetText.ago(7) == "7 s ago" && FleetText.ago(3600) == "60 min ago" && FleetText.ago(10_800) == "3 h ago")
+        #expect(FleetText.ago(259_200) == "3 days ago" && FleetText.ago(nil) == "never")
+        // No stamp is no evidence: unknown, not never.
+        #expect(FleetText.backup(nil) == "unknown" && FleetText.backup(3600) == "60 min ago")
+    }
+
+    @Test func aSettingNameKeepsItsUnderscores() throws {
+        let json = #"{"id":"a","host":"h","state":"active","sync":"unknown","freshness":"current","attention":[],"disk_free_mb":5,"#
+            + #""drift":{"error":null,"hermes":null,"settings":{"agent.max_turns":"match"}}}"#
+        let row = try Client.decoder.decode(FleetRow.self, from: Data(json.utf8))
+        #expect(row.drift.settings == ["agent.max_turns": "match"] && row.diskFreeMb == 5)
+        #expect(FleetText.record(row.drift) == "matches")
+    }
+}

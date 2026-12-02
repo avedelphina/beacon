@@ -193,9 +193,30 @@ nonisolated struct Client: Sendable {
 
     static let decoder: JSONDecoder = {
         let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.keyDecodingStrategy = .custom(Self.key)
         return decoder
     }()
+
+    /// snake_case → camelCase for fields, as `.convertFromSnakeCase` does. Not for the names inside
+    /// `settings` (a setting such as `agent.max_turns` is data the page shows as it is).
+    static func key(_ path: [CodingKey]) -> CodingKey {
+        let key = path[path.count - 1]
+        if path.count >= 2, path[path.count - 2].stringValue == "settings", path.contains(where: { $0.stringValue == "drift" }) { return key }
+        let name = key.stringValue
+        guard name.contains("_") else { return key }
+        let lead = name.prefix { $0 == "_" }, tail = name.reversed().prefix { $0 == "_" }
+        let parts = name.dropFirst(lead.count).dropLast(tail.count).split(separator: "_", omittingEmptySubsequences: true)
+        guard let first = parts.first else { return key }
+        let camel = String(lead) + first + parts.dropFirst().map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined() + String(tail)
+        return AnyKey(stringValue: camel)
+    }
+
+    private struct AnyKey: CodingKey {
+        let stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
 
     func get<T: Decodable>(_ path: String, as type: T.Type = T.self) async throws -> T {
         try await send("GET", path, body: nil)

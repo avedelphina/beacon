@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- **The fleet inventory in the native apps.** For an operator, the Agents tab has a switch to Fleet: every
+  agent as its host last reported it, what needs attention, drift from the record, backups, plugins and
+  changes. Read only, as on the web. It needs no new Beacon route; update the app.
+
 ## [0.61.0] — 2026-12-02
 
 An operator's guest conversations are in the app, and the web app can discuss a project with its agent.

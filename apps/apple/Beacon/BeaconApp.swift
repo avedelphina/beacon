@@ -175,7 +175,7 @@ struct MainView: View {
                 .badge(session.waiting.requests)
             Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: Tabs.chats) { ChatsView() }
                 .badge(session.waiting.chats)
-            Tab("Agents", systemImage: "cpu", value: Tabs.agents) { AgentsView() }
+            Tab("Agents", systemImage: "cpu", value: Tabs.agents) { AgentsTab() }
             Tab("Board", systemImage: "rectangle.stack", value: Tabs.board) { BoardView() }
             Tab("Projects", systemImage: "flag", value: Tabs.projects) { ProjectsView() }
             // A phone's tab bar holds five: there Settings is the gear on Requests.
