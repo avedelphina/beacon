@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.64.0] — 2026-12-02
+
+Beacon's web page can hand what it shows to the Apple app.
+
+### Upgrading
+
+1. `git fetch --tags && git checkout v0.64.0 && docker compose up -d --build`
+2. **Reload open web pages.**
+3. **Update the Apple app.** An older app keeps working, but the new button does nothing there.
+
+No database change (to go back to 0.63.0, check it out and rebuild), no host change and no gateway restart.
+
 ### Added
 
 - **Open in app:** on a Mac, iPhone or iPad the card, request, project, agent and fleet dialogs have a button that
