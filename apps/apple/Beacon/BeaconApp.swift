@@ -54,6 +54,9 @@ final class Session {
     var openSecrets: String?
     /// A project to show, from a tapped notification.
     var openProject: Int?
+    /// An agent, or its row in the fleet, to show, from a link (AppLinks.swift).
+    var openAgent: String?
+    var openFleet: String?
     /// A tab to show, from the Mac's menu bar.
     var openTab: MainView.Tabs?
     #if os(macOS)
@@ -63,6 +66,7 @@ final class Session {
     var wantsWindow: Bool {
         openRequest != nil || openApproval != nil || openQuestion != nil || openSecrets != nil
             || openProject != nil || openChat != nil || openCards != nil
+            || openAgent != nil || openFleet != nil
     }
     #endif
     /// A conversation to show, from a tapped notification ("alpha sent you a message").
@@ -144,6 +148,10 @@ struct RootView: View {
     @Environment(Session.self) private var session
 
     var body: some View {
+        content.onOpenURL { url in if let link = AppLink(url) { session.open(link) } }
+    }
+
+    @ViewBuilder private var content: some View {
         if let problem = session.incompatible {
             ContentUnavailableView("Update needed", systemImage: "arrow.triangle.2.circlepath", description: Text(problem))
         } else if session.loggedIn {
@@ -201,6 +209,8 @@ struct MainView: View {
         .onChange(of: session.openQuestion, initial: true) { if session.openQuestion != nil { tab = .requests } }
         .onChange(of: session.openSecrets, initial: true) { if session.openSecrets != nil { tab = .agents } }
         .onChange(of: session.openProject, initial: true) { if session.openProject != nil { tab = .projects } }
+        .onChange(of: session.openAgent, initial: true) { if session.openAgent != nil { tab = .agents } }
+        .onChange(of: session.openFleet, initial: true) { if session.openFleet != nil { tab = .agents } }
         .onChange(of: session.openChat, initial: true) { if session.openChat != nil { tab = .chats } }
         .onChange(of: session.openCards, initial: true) { if session.openCards != nil { tab = .board } }
         .onChange(of: session.openTab, initial: true) {

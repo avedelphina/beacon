@@ -2,6 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- beacon://card/12 and the like (Beacon/AppLinks.swift), from the web page's "Open in app". -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>beacon</string>
+			</array>
+		</dict>
+	</array>
 	<!-- Merged into the generated Info.plist. Chat notifications are shown as messages from an agent. -->
 	<key>NSUserActivityTypes</key>
 	<array>

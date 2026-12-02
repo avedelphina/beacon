@@ -1452,7 +1452,12 @@ Each of those dialogs has **Copy link**. Beacon's notices link to the item itsel
 `workflow_get` and `project_get` return a `url` (with `BEACON_PUBLIC_URL` set), so agents can link without
 guessing. A link carries only a number or an id and grants nothing: the person logs in if needed, is brought
 to the item afterwards, and sees it only if they may. Only these paths are ever redirected to. The native
-apps do not open these links; they open in the browser.
+apps do not open these `https` links; they open in the browser.
+
+On a Mac, iPhone or iPad those dialogs also have **Open in app**: `beacon://card/12` (and `request`, `project`,
+`agent`, `fleet`) shows the same item in the Apple app. A scheme of Beacon's own, because an https link opens an
+app only when the build names the server's domain. Such a link names no server (it opens in the Beacon the app
+is logged in to) and only ever shows something. Keep the https link for anything written down.
 
 **Asking a person.** A workflow request names who may answer in
 `eligible_responder`, and Beacon refuses a name nobody can answer (before, an

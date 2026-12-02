@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Open in app:** on a Mac, iPhone or iPad the card, request, project, agent and fleet dialogs have a button that
+  opens the same item in the Apple app, through links of its own: `beacon://card/12`, `request/12`, `project/12`,
+  `agent/<id>`, `fleet/<id>`. They work with any Beacon, with no domain built into the app. Needs the updated app;
+  without the app the button does nothing. A link names no server, so it opens in the Beacon the app is logged in to.
+
 ## [0.63.0] — 2026-12-02
 
 Beacon's cards, requests, projects and agents can be linked from outside, and projects have a number sign of

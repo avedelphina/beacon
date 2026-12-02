@@ -2462,6 +2462,14 @@ function offerLink(modal, what, ref) {
   }
   button.textContent = "Copy link";
   button.dataset.url = `${location.origin}/go/${what}/${ref}`;
+  // Only where the app runs. It does nothing without it: a page cannot ask whether an app is installed.
+  if (!/Mac|iPhone|iPad/.test(navigator.userAgent)) return;
+  let app = actions.querySelector(".open-app");
+  if (!app) {
+    app = Object.assign(document.createElement("a"), { className: "btn open-app", textContent: "Open in app" });
+    button.after(app);
+  }
+  app.href = `beacon://${what}/${ref}`;
 }
 
 setInterval(() => {

@@ -233,6 +233,7 @@ td[data-label="ID"] .chip { margin-left: 0.4rem; }
   box-shadow: var(--shadow-sm);
   transition: background-color 0.12s, border-color 0.12s, filter 0.12s;
 }
+a.btn { text-decoration: none; text-align: center; }
 .btn:hover { background: var(--surface-2); }
 .btn:active { background: var(--surface-3); }
 .btn.primary { background: var(--signal); border-color: var(--signal); color: var(--on-signal); }

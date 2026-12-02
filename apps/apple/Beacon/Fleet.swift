@@ -25,6 +25,13 @@ struct AgentsTab: View {
         }
         // A tapped "has a secret for you" notice is about an agent, not the fleet.
         .onChange(of: session.openSecrets, initial: true) { if session.openSecrets != nil { mode = .agents } }
+        .onChange(of: session.openAgent, initial: true) { if session.openAgent != nil { mode = .agents } }
+        // The fleet is the operator's: a member's link to it shows their agents.
+        .onChange(of: session.openFleet, initial: true) {
+            if session.openFleet != nil {
+                if session.role == "operator" { mode = .fleet } else { session.openFleet = nil }
+            }
+        }
     }
 }
 
@@ -75,6 +82,19 @@ struct FleetView: View {
             .readableWidth()
         }
         .task { await load() }
+        // A link. Cleared only after the load: a Mac replaces the view it has just made.
+        .task(id: session.openFleet) {
+            guard let id = session.openFleet else { return }
+            await load()
+            guard !Task.isCancelled else { return }
+            if rows.contains(where: { $0.id == id }) {
+                attentionOnly = false
+                selected = id
+            } else if problem == nil {
+                problem = "\(id) is not in the fleet view."
+            }
+            session.openFleet = nil
+        }
     }
 
     private func load() async {

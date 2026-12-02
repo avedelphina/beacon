@@ -673,6 +673,22 @@ struct ChatCardTests {
     }
 }
 
+struct AppLinkTests {
+    private func link(_ text: String) -> AppLink? { URL(string: text).flatMap { AppLink($0) } }
+
+    @Test func aLinkNamesOneThingAndNothingElseIsFollowed() {
+        #expect(link("beacon://card/12") == .card(12))
+        #expect(link("beacon://request/4") == .request(4))
+        #expect(link("beacon://project/3") == .project(3))
+        #expect(link("beacon://agent/alpha-1") == .agent("alpha-1"))
+        #expect(link("beacon://fleet/bravo") == .fleet("bravo"))
+        for other in ["beacon://card/", "beacon://card/x", "beacon://card/12/approve", "beacon://card/12?do=it",
+                      "beacon://agent/../x", "beacon://policy", "https://card/12", "beacon-card:12"] {
+            #expect(link(other) == nil, "\(other)")
+        }
+    }
+}
+
 struct MentionTests {
     @Test func namesAreOfferedWhileAnAtWordIsTyped() {
         let agents = ["alpha", "bravo", "alpine"]
