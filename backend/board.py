@@ -1268,6 +1268,13 @@ def remind(puller: str | None = None, now: float | None = None) -> None:
               or (again and now - card["escalated_at"] >= wait)) \
                 and _claim(card, "escalated_at = ?", (now,), "escalated_at"):
             stuck.append((card, who, _why_stuck(card, who, agent, sent, now)))
+    for card, who, why in stuck:
+        # The agent a card waits on stayed silent through its reminders: the one that waits is told, once, to stop waiting.
+        waiting = fleet.get(card["assignee"] or "")
+        if card["state"] == "blocked" and card["blocked_reason"] == "waiting" and who == card["waiting_on"] \
+                and why.endswith("was reminded and nothing changed") \
+                and waiting is not None and waiting.reach is not None and waiting.id != who:
+            mailbox.enqueue(mesh.BEACON_PEER, waiting.id, "notice", _stop_waiting_text(card, who))
     for agent_id, reminded in mine.items():
         notice_id = mailbox.enqueue(mesh.BEACON_PEER, agent_id, "notice", _reminder_text(reminded, now))
         with opstore.connect() as db:
@@ -1309,6 +1316,14 @@ def _why_stuck(card: dict, who: str | None, agent, sent: int, now: float | None 
 
 def _idle(seconds: float) -> str:
     return f"{int(seconds // 86400)} d" if seconds >= 86400 else f"{int(seconds // 3600)} h"
+
+
+def _stop_waiting_text(card: dict, target: str) -> str:
+    return (f"Reminder from the Beacon board: card #{card['id']} \"{card['title'][:120]}\" has waited on {target} for "
+            f"{_idle(time.time() - card['updated_at'])}, and {target} did not move it although it was reminded {REMINDERS} "
+            "times. Do not keep waiting: ask another agent who can do it (a2a_list shows who you can reach), or do it "
+            "another way, and say so on the card (card_update). If only a person can decide, make a workflow_request "
+            "for exactly that. Beacon has now told people.")
 
 
 def _reminder_text(cards: list[dict], now: float) -> str:

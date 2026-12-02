@@ -23,6 +23,9 @@ Who may do what, and why:
   the reason there is none: a claim others can follow up, never checked here.
 - A project with nothing unfinished and no goal reached is stalled: the scheduler reminds the
   owner, then tells the person behind it, then pauses (check_stalled).
+- An owner says where an active project stands at each check-in time (twice a day, check_status):
+  the same text again confirms it, and Beacon reminds an owner who has not, then tells the person
+  behind it after four check-ins in a row.
 - A person's comment on a project they steer is a steering note: it reaches the owner and the
   agents with unfinished cards in it, and a card's notice says there are notes to read.
 - Two projects that are one are merged by a person who steers both. The folded one stays,
@@ -353,9 +356,13 @@ def update(actor: str, ref, *, name: str | None = None, goal: str | None = None,
     if owner is not DEFAULT and not _same(owner or None, project["owner"]) and (owner or None) != project["owner"]:
         owner = _check_owner(actor, owner or None)
         steered.append(("owner", owner, "owner", f"owner: {project['owner'] or 'operators'} -> {owner or 'operators'}"))
+    confirmed = False  # the same status again: still true, which is an update too (check_status)
     if status is not None and status.strip() != (project["status"] or ""):
         status = status.strip()[:MAX_TEXT] or None
         steered.append(("status", status, "status", f"status: {status or '-'}"))
+    elif status is not None and status.strip():
+        confirmed = True
+        steered.append(("status_at", None, "", ""))  # only to have the steering check below apply to it
     if links is not None and (links := board._links(links)) != project["links"]:
         steered.append(("links", json.dumps(links), "edit", "links changed"))
     new_state = state if state is not None and state != project["state"] else None
@@ -376,6 +383,7 @@ def update(actor: str, ref, *, name: str | None = None, goal: str | None = None,
     if not changes and not note:
         return get(actor, project["id"])
     now = time.time()
+    changes = [c for c in changes if c[0] != "status_at"]
     with opstore.connect() as db:
         db.execute("BEGIN IMMEDIATE")
         if new_state == "done" and db.execute(
@@ -396,6 +404,9 @@ def update(actor: str, ref, *, name: str | None = None, goal: str | None = None,
                 db.execute("UPDATE projects SET status_at = ? WHERE id = ?", (now, project["id"]))
             if kind:
                 _event(db, project["id"], actor, kind, text + (f" ({note})" if note else ""))
+        if confirmed:
+            db.execute("UPDATE projects SET status_at = ? WHERE id = ?", (now, project["id"]))
+            _event(db, project["id"], actor, "status", "status confirmed: still true" + (f" ({note})" if note else ""))
         if goal_changed:
             db.execute("UPDATE projects SET goal_by = ? WHERE id = ?", (actor, project["id"]))
         # The stall clock starts over when work could not have been expected before: resumed, reopened,
@@ -669,6 +680,62 @@ def _stalled(project: dict, step: int) -> None:
                     "Create the next card, or mark it done with evidence, or abandon it with why.")
     elif step == 0 or not _same(owner, person):
         notify.project_stalled(project, person)
+
+
+# --- status check-ins -----------------------------------------------------------
+
+STATUS_MISSED_TELL = 4  # check-ins in a row without an update, then the person behind the owner is told
+
+
+def check_status(now: float | None = None) -> int:
+    """For the scheduler and every pull. At each check-in time (workhours.last_check_in) the owner of an
+    active project is asked for its status, once, unless the status was updated, or the project made or
+    resumed, since. Each such time that passes without an update counts; after STATUS_MISSED_TELL in a row
+    the person behind the owner is told. Paused and finished projects are not asked. Returns how many
+    owners were asked."""
+    from . import notify
+    now = time.time() if now is None else now
+    slot = workhours.last_check_in(now)
+    if slot is None:
+        return 0
+    with opstore.connect() as db:
+        rows = db.execute("SELECT * FROM projects WHERE state = 'active' AND owner IS NOT NULL"
+                          " AND COALESCE(status_nag_at, 0) < ?", (slot,)).fetchall()
+    asked = 0
+    for row in rows:
+        project = _decode(row)
+        if max(row["status_at"] or 0, row["created_at"], row["active_at"]) >= slot:
+            continue  # said, made or resumed since the check-in: nothing is due
+        missed = row["status_missed"] + 1 if row["status_nag_at"] and (row["status_at"] or 0) < row["status_nag_at"] else 1
+        with opstore.connect() as db:
+            if db.execute("UPDATE projects SET status_nag_at = ?, status_missed = ? WHERE id = ? AND state = 'active'"
+                          " AND status_nag_at IS ?", (slot, missed, project["id"], row["status_nag_at"])).rowcount != 1:
+                continue  # another tick has it
+            if missed == STATUS_MISSED_TELL:
+                _event(db, project["id"], mesh.BEACON_PEER, "edit",
+                       f"no status for {missed} check-ins: told the person behind {project['owner']}")
+        asked += 1
+        _status_due(project, missed)
+        person = person_behind(project["owner"])
+        if missed == STATUS_MISSED_TELL and not _same(project["owner"], person):
+            notify.project_status_late(project, person, missed)
+    return asked
+
+
+def _status_due(project: dict, missed: int) -> None:
+    from . import notify
+    owner, current = project["owner"], project["status"]
+    when = f"{time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(project['status_at']))}" if project["status_at"] else None
+    if _is_person(owner):
+        notify.project_status_due(project, owner)
+        return
+    _tell_agent(project, owner, mesh.BEACON_PEER, (
+        "Status check-in: say where the project stands now. Call project_update with status: what is done since "
+        "your last status, what is next, and what blocks you. If nothing changed, send the same status again: "
+        "that confirms it is still true. Two or three lines are enough."
+        + (f"\nYour status from {when}: {current[:400]}" if current and when else "\nIt has no status yet.")
+        + (f"\nThis is check-in {missed} in a row without a status; after {STATUS_MISSED_TELL} the person behind "
+           "you is told." if missed > 1 else "")))
 
 
 # --- telling ------------------------------------------------------------------

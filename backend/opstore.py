@@ -21,7 +21,7 @@ STATE_DIR = Path(os.environ.get("BEACON_STATE_DIR", Path(__file__).resolve().par
 # Written into the database (PRAGMA user_version). Raise it with every change to the
 # tables or columns (tests/test_db.py holds you to it): a Beacon refuses a database
 # with a higher number than its own, instead of writing into one it does not know.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class SchemaTooNew(RuntimeError):
@@ -97,6 +97,8 @@ CREATE TABLE IF NOT EXISTS projects (
     active_at   REAL NOT NULL DEFAULT 0,     -- created, reopened, resumed or planned: the stall clock starts no earlier
     stall_step  INTEGER NOT NULL DEFAULT 0,  -- 1 owner reminded, 2 person told, 3 paused (projects.check_stalled)
     stall_at    REAL,                        -- when; a step older than the last activity no longer counts
+    status_nag_at REAL,                      -- the check-in time the owner was last reminded for (projects.check_status)
+    status_missed INTEGER NOT NULL DEFAULT 0, -- check-ins in a row that passed without a status update
     created_by  TEXT NOT NULL,
     created_at  REAL NOT NULL,
     updated_at  REAL NOT NULL
@@ -485,6 +487,26 @@ CREATE TABLE IF NOT EXISTS agent_problems (
     PRIMARY KEY (agent, name)
 );
 
+-- Questions one agent has put to another and is waiting on (backend/asks.py): Beacon reminds the
+-- one asked, then tells the one waiting to stop waiting, then tells people.
+CREATE TABLE IF NOT EXISTS asks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    asker       TEXT NOT NULL,
+    target      TEXT NOT NULL,
+    question    TEXT NOT NULL,
+    card_id     INTEGER,
+    mailbox_id  INTEGER,                     -- set when Beacon relayed the message: it is open while that is
+    state       TEXT NOT NULL,               -- open | answered | declined | withdrawn | expired
+    created_at  REAL NOT NULL,
+    last_at     REAL NOT NULL,               -- the last step (created, reminded, asker told)
+    reminders   INTEGER NOT NULL DEFAULT 0,
+    asker_told_at REAL,
+    escalated_at REAL,
+    closed_at   REAL,
+    closed_note TEXT
+);
+CREATE INDEX IF NOT EXISTS asks_open ON asks (state, target);
+
 -- Phones and tablets logged in through the native app, one row per device (backend/app_devices.py).
 -- The token is kept only as a hash; the public key is the device's Secure Enclave key, which signs
 -- what needs a person (CL4/CL5). Logging out or revoking deletes the row.
@@ -596,6 +618,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     project_columns = {row[1] for row in conn.execute("PRAGMA table_info(projects)")}
     if project_columns and "merged_into" not in project_columns:
         conn.execute("ALTER TABLE projects ADD COLUMN merged_into INTEGER")
+    for column, decl in (("status_nag_at", "REAL"), ("status_missed", "INTEGER NOT NULL DEFAULT 0")):
+        if project_columns and column not in project_columns:
+            conn.execute(f"ALTER TABLE projects ADD COLUMN {column} {decl}")
     thread_columns = {row[1] for row in conn.execute("PRAGMA table_info(chat_threads)")}
     if thread_columns and "guest" not in thread_columns:
         conn.execute("ALTER TABLE chat_threads ADD COLUMN guest TEXT")

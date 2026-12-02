@@ -59,3 +59,36 @@ def after(start: float, seconds: float) -> float:
                 return begin + seconds
             seconds -= max(left, 0)
         day += datetime.timedelta(days=1)
+
+
+CHECK_IN_ENV = "BEACON_STATUS_TIMES"
+CHECK_IN_DEFAULT = "08:00,16:00"
+
+
+def check_in_times() -> list[datetime.time]:
+    """When project owners are asked for a status, from BEACON_STATUS_TIMES ("08:00,16:00"), in the
+    working hours' time zone. A bad value raises."""
+    spec = (os.environ.get(CHECK_IN_ENV) or "").strip() or CHECK_IN_DEFAULT
+    try:
+        times = sorted({datetime.time.fromisoformat(part.strip()) for part in spec.split(",")})
+    except ValueError as exc:
+        raise ValueError(f'{CHECK_IN_ENV}={spec!r} is not a list of times such as "08:00,16:00": {exc}') from exc
+    return times
+
+
+def last_check_in(now: float) -> float | None:
+    """The latest check-in time at or before `now`, on a working day (any day, in UTC, when the clock
+    counts): the moment owners were last due to say where their project stands."""
+    hours = window()
+    days, zone = (hours[0], hours[3]) if hours else (set(range(7)), datetime.timezone.utc)
+    local = datetime.datetime.fromtimestamp(now, zone)
+    times = check_in_times()
+    for back in range(8):
+        day = local.date() - datetime.timedelta(days=back)
+        if day.weekday() not in days:
+            continue
+        for at in reversed(times):
+            moment = datetime.datetime.combine(day, at, zone).timestamp()
+            if moment <= now:
+                return moment
+    return None

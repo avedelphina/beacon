@@ -23,7 +23,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
-from . import auth, board, clients, intake, mesh, onboarding, projects, secret_pipe, store, workflow
+from . import asks, auth, board, clients, intake, mesh, onboarding, projects, secret_pipe, store, workflow
 
 INSTRUCTIONS = """The Beacon fleet board: shared cards for work that spans agents, hosts, or days.
 Use it to hand work to another agent, to record progress where others can see it, and to find
@@ -193,7 +193,8 @@ def build() -> MCPServer:
         next, replaced each time. state: active, paused, done (every card and milestone must be done; give
         evidence_links [{url, label}] to the ticket, pull request or commit, or no_evidence_because) or
         abandoned. You can change goal and done_when only if you set them;
-        otherwise propose the change to whoever did. note says why and is kept in the history."""
+        otherwise propose the change to whoever did. note says why and is kept in the history.
+        Beacon asks the owner for a status twice a day: send the same text again to confirm it is still true."""
         return _for_agent(ctx, projects.update(_author(ctx), project, name=name, goal=goal, done_when=done_when,
                                                owner=projects.DEFAULT if owner is None else owner, state=state,
                                                status=status, links=links, note=note, evidence_links=evidence_links,
@@ -203,6 +204,27 @@ def build() -> MCPServer:
     def project_comment(ctx: Context, project: str, text: str) -> dict:
         """Add to a project's history; its owner is told."""
         return _for_agent(ctx, projects.comment(_author(ctx), project, text))
+
+    @server.tool()
+    def ask_open(ctx: Context, target: str, question: str, card_id: int | None = None) -> dict:
+        """Say that you asked another agent something and are waiting for its answer. Do this when you cannot go on
+        until it answers: Beacon then reminds that agent, and if it stays silent tells you to stop waiting and ask
+        someone else, and tells people. Without it nobody knows you wait. You may only ask an agent you may call.
+        question is what you asked, in a sentence or two. card_id, if it is about a card. Close it with ask_close
+        when you have the answer or no longer need it."""
+        return asks.open_ask(_author(ctx), target, question, card_id)
+
+    @server.tool()
+    def ask_close(ctx: Context, ask_id: int, outcome: str, note: str = "") -> dict:
+        """End an ask. The one who asked closes it "answered" (it has what it needed) or "withdrawn" (not needed
+        any more). The one asked closes it "answered" (after answering the asker) or "declined" (it cannot or
+        should not: say why in note, and the asker is told so it can ask someone else)."""
+        return asks.close(ask_id, _author(ctx), outcome, note)
+
+    @server.tool()
+    def ask_list(ctx: Context, include_closed: bool = False) -> list[dict]:
+        """Your asks: those you wait on, and those waiting on you. Open ones unless include_closed."""
+        return asks.list_asks(_author(ctx), include_closed)
 
     @server.tool()
     def milestone_add(ctx: Context, project: str, title: str, done_when: str, due: str | None = None) -> dict:
