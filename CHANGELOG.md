@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [0.65.0] — 2026-12-02
+
+An agent can check another agent's approval in Beacon itself, and the Apple app's request list marks only what
+needs action.
+
+### Upgrading
+
+1. `git fetch --tags && git checkout v0.65.0 && docker compose up -d --build`
+2. **Update the Apple app** for the calmer Requests list. An older app keeps working.
+
+No database change (to go back to 0.64.0, check it out and rebuild), no host change and no gateway restart.
+Agents get the new skill with their next sync.
+
 ### Changed
 
 - **Agents may read every workflow request:** `workflow_get` opens any of them for a fleet agent, and
