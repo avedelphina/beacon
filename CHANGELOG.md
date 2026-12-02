@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **An approved workflow request no longer expires.** `expires_at` is the time to answer, not a change
+  window: an approved request past it stays `approved`, and its requester can still act and report. Agents
+  had read the expiry as a closed window and refused approved work. The agent skill, the MCP tool texts and
+  the notices say so ("Answer by" instead of "Expires"). Requests that expired after approval before this
+  stay `expired`: ask again with `replaces`. Agents get the new skill with their next sync.
+
 ## [0.61.0] — 2026-12-02
 
 An operator's guest conversations are in the app, and the web app can discuss a project with its agent.

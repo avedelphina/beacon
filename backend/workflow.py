@@ -235,11 +235,15 @@ def expire_due(now: float | None = None) -> int:
 
 
 def _expire_due(db, now: float) -> int:
-    """A request still waiting for its responder (pending), for someone to carry it out
-    (approved), or for its requester to send the changed plan (changes_requested) expires
-    at its time, so a card cannot wait on one forever."""
+    """A request still waiting for its responder (pending), or for its requester to send the
+    changed plan (changes_requested), expires at its time, so a card cannot wait on one forever.
+
+    An approved request never expires. `expires_at` is how long people have to answer, not a
+    change window: agents read an approval that ran out as "the window closed" and refused to do
+    what a person had said yes to. A time limit on the work itself belongs in the plan the person
+    approved, and a change window would be a feature of its own."""
     rows = db.execute(
-        "SELECT id, state FROM workflow_requests WHERE state IN ('pending', 'approved', 'changes_requested')"
+        "SELECT id, state FROM workflow_requests WHERE state IN ('pending', 'changes_requested')"
         " AND expires_at <= ?", (now,)
     ).fetchall()
     for row in rows:
