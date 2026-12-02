@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.63.0] — 2026-12-02
+
+Beacon's cards, requests, projects and agents can be linked from outside, and projects have a number sign of
+their own.
+
+### Upgrading
+
+1. **Back up the database:** `docker compose exec beacon python -m backend.db backup`.
+2. `git fetch --tags && git checkout v0.63.0 && docker compose up -d --build`
+3. **Check `BEACON_PUBLIC_URL`:** notices and agents now link to items under it. It has to be an address people
+   can open, and one your identity provider accepts for login.
+4. **Reload open web pages.** **Update the Apple app** to have `%12` open projects; an older app keeps working.
+
+No database change (to go back to 0.62.0, check it out and rebuild), no host change and no gateway restart.
+Agents get the new skill with their next sync.
+
 ### Added
 
 - **Links into Beacon from outside:** `<beacon>/go/card/12`, `/go/request/12`, `/go/project/12`,
