@@ -478,7 +478,7 @@ def build() -> MCPServer:
                         context_id: str | None = None) -> dict:
         """Say what became of your approved request once you have acted: outcome "executed" or "failed",
         note what happened, links [{url, label}] to the evidence. Recorded as your own account; Beacon
-        does not check it. Report promptly: an approval left alone expires."""
+        does not check it. Report promptly, so people see it done. An approval does not expire."""
         _discussion_only_request(ctx, workflow.get(request_id, actor=_author(ctx)))
         return workflow.report(request_id, actor=_author(ctx), outcome=outcome, note=note, links=links,
                                context_id=context_id)
@@ -503,7 +503,9 @@ def build() -> MCPServer:
         independent agent to review, 4 asks the human authority (your owner; an operator may always
         answer), 5 asks an operator only. Beacon sends a clearance 4 request addressed to "human" to
         your owner when you have one, and refuses 4 or 5 addressed to the wrong person. People answer in working
-        hours, and the default expiry counts those. Set urgent_reason (what breaks, and when) only for a request to
+        hours, and the default expiry counts those. expires_at is the deadline for an ANSWER: it is not a
+        change window. Once approved, a request stays approved and you may act on it whenever you are ready,
+        inside what it says; an approval that waited is not a reason to refuse. Set urgent_reason (what breaks, and when) only for a request to
         a person where waiting for working hours does real damage: it is shown to them as urgent. The person sees the card the request is
         on, but only what it points at: before you ask about a PR, issue or ticket, add it to the card with
         card_reference_add (the full url), because links in the summary are not shown as links. summary is Markdown:
