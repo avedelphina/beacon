@@ -1440,6 +1440,20 @@ another tracker's word (`Mantis #12`, `issue #12`, `PR #12`) stays text. **Discu
 `About Beacon card #12:`, `About your Beacon request !12 on card #3:` or `About Beacon project %12:`, so the agent
 knows whose number it is.
 
+**Links from outside.** A ticket, a pull request or a message can link into Beacon:
+
+| Link | Opens |
+|---|---|
+| `<beacon>/go/card/12`, `/go/request/12`, `/go/project/12` | that card, request or project |
+| `<beacon>/go/agent/<id>`, `/go/fleet/<id>` | the agent's Inspect dialog, or its fleet details |
+| `<beacon>/go/board` (also `workflows`, `projects`, `chat`, `agents`, `hosts`, `fleet`, `policy`, `templates`, `cron-jobs`) | that view |
+
+Each of those dialogs has **Copy link**. Beacon's notices link to the item itself, and `board_card`,
+`workflow_get` and `project_get` return a `url` (with `BEACON_PUBLIC_URL` set), so agents can link without
+guessing. A link carries only a number or an id and grants nothing: the person logs in if needed, is brought
+to the item afterwards, and sees it only if they may. Only these paths are ever redirected to. The native
+apps do not open these links; they open in the browser.
+
 **Asking a person.** A workflow request names who may answer in
 `eligible_responder`, and Beacon refuses a name nobody can answer (before, an
 unknown name such as a first name was accepted, and the request sat pending

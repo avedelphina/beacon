@@ -39,6 +39,8 @@ from . import projects, store, workflow
 # (method, path, what the path names: an agent, a card, a workflow request, or nothing)
 _ROUTES = [(method, re.compile(pattern), subject) for method, pattern, subject in (
     ("GET", r"/api/version", None),
+    # A link into the page (backend/links.py): it only opens the page, which asks for what they may see.
+    ("GET", r"/go/.+", None),
     ("GET", r"/api/clearances", None),
     ("GET", r"/api/agents", None),
     ("GET", r"/api/availability", None),

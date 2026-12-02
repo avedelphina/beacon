@@ -469,6 +469,7 @@ async function openInspect(id) {
   document.getElementById("inspect-logs-section").hidden = !!mine && !mine.member_logs;
   renderYolo(id);
   openModal("inspect-modal");
+  offerLink("inspect-modal", "agent", id);
   const terminal = document.getElementById("inspect-terminal");
   terminal.hidden = true;
   terminal.removeAttribute("href");
@@ -871,6 +872,7 @@ async function openFleetDetail(id) {
     : row.plugins.map((p) => `${p.name} ${p.version} ${p.status} (${p.source})`).join("\n") || "none installed";
   changes.textContent = "loading…";
   openModal("fleet-detail-modal");
+  offerLink("fleet-detail-modal", "fleet", id);
   try {
     // A served profile has no history of its own: its gateway's is shown.
     const list = await json(`/api/agents/${encodeURIComponent(row.via ?? id)}/inventory/changes`);
@@ -1435,6 +1437,7 @@ async function openCard(id) {
   form.dataset.milestone = String(c.milestone_id ?? 0);
   form.dataset.help = c.help_by ? "1" : "";
   openModal("card-modal");
+  offerLink("card-modal", "card", id);
   // Where the history scrolls on its own (wide screens), start at the newest entry.
   const history = document.querySelector("#card-detail .card-history");
   history.scrollTop = history.scrollHeight;
@@ -1643,6 +1646,7 @@ async function openProject(id) {
     if (b.dataset.projectState === "active") b.textContent = closed ? "Reopen" : "Resume";
   });
   openModal("project-modal");
+  offerLink("project-modal", "project", p.id);
 }
 
 function evidenceHtml(e) {
@@ -1854,6 +1858,7 @@ async function openRequest(id) {
   linkNumbersIn(box);
   document.getElementById("request-answer").hidden = w.state !== "pending";
   openModal("request-modal");
+  offerLink("request-modal", "request", w.id);
 }
 document.getElementById("request-answer").addEventListener("click", () => {
   document.querySelectorAll(".modal-backdrop.open").forEach((m) => m.classList.remove("open"));
@@ -2408,10 +2413,56 @@ async function start() {
   renderWorkflows();  // the page opens on Workflows
   if (!isMember) renderClients();
   renderDevices();
-  renderAgents();
+  const agents = renderAgents();
   renderBoard();
+  await agents;  // a link to an agent needs the list
+  await openLink();
 }
 start();
+window.addEventListener("hashchange", openLink);
+
+// ---- links from outside: /go/card/12 arrives here as #card/12 (backend/links.py) ----
+async function openLink() {
+  const [what, ref] = location.hash.slice(1).split("/");
+  if (!what) return;
+  history.replaceState(null, "", location.pathname);  // a reload does not open it again; the same link works twice
+  const view = { card: "board", request: "workflows", project: "projects", agent: "agents", fleet: "fleet" }[what] ?? what;
+  const tab = [...document.querySelectorAll(".tab")].find((t) => t.dataset.tab === view);
+  if (!tab || (isMember && tab.classList.contains("op-only"))) return;
+  tab.click();
+  if (!ref) return;
+  if (what === "card") await openCard(Number(ref));
+  else if (what === "request") await openRequest(Number(ref));
+  else if (what === "project") await openProject(Number(ref));
+  else if (what === "agent") {
+    if (allAgents.some((a) => a.id === ref)) await openInspect(ref);
+    else alert(`No agent "${ref}" that you can see.`);
+  } else if (what === "fleet") {
+    await renderFleet();
+    if (fleetRows.some((r) => r.id === ref)) await openFleetDetail(ref);
+    else alert(`No agent "${ref}" in the fleet view.`);
+  }
+}
+
+// "Copy link" on a dialog: the address that opens it again, for a ticket, a pull request or a message.
+function offerLink(modal, what, ref) {
+  const actions = document.querySelector(`#${modal} .modal-actions`);
+  let button = actions.querySelector(".copy-link");
+  if (!button) {
+    button = Object.assign(document.createElement("button"), { type: "button", className: "btn copy-link" });
+    actions.prepend(button);
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.url);
+        button.textContent = "Copied";
+      } catch {
+        prompt("Copy this link", button.dataset.url);  // no clipboard without HTTPS
+      }
+    });
+  }
+  button.textContent = "Copy link";
+  button.dataset.url = `${location.origin}/go/${what}/${ref}`;
+}
 
 setInterval(() => {
   updateWorkflowBadge();

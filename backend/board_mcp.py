@@ -23,7 +23,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
-from . import asks, auth, board, clients, intake, mesh, onboarding, projects, secret_pipe, store, workflow
+from . import asks, auth, board, clients, intake, links, mesh, onboarding, projects, secret_pipe, store, workflow
 
 INSTRUCTIONS = """The Beacon fleet board: shared cards for work that spans agents, hosts, or days.
 Use it to hand work to another agent, to record progress where others can see it, and to find
@@ -101,6 +101,12 @@ def _for_agent(ctx: Context, project: dict) -> dict:
     return {**project, "card_list": [c for c in project["card_list"] if intake.agent_may_see(author, c)]}
 
 
+def _linked(item: dict, what: str) -> dict:
+    """With the address that opens it from outside, if Beacon knows its own (links.py)."""
+    url = links.url(what, item["id"])
+    return {**item, "url": url} if url else item
+
+
 def _author(ctx: Context) -> str:
     author = author_for((ctx.headers or {}).get("authorization"))
     if author is None:  # the HTTP gate already checked; this only guards misuse
@@ -158,8 +164,9 @@ def build() -> MCPServer:
 
     @server.tool()
     def board_card(ctx: Context, card_id: int) -> dict:
-        """One card with its full history: who created, moved, assigned, or commented, and when."""
-        return _visible_card(ctx, card_id)
+        """One card with its full history: who created, moved, assigned, or commented, and when. url, where
+        given, is the link that opens it from outside Beacon."""
+        return _linked(_visible_card(ctx, card_id), "card")
 
     @server.tool()
     def project_list(ctx: Context, include_closed: bool = False) -> list[dict]:
@@ -170,8 +177,8 @@ def build() -> MCPServer:
     @server.tool()
     def project_get(ctx: Context, project: str) -> dict:
         """One project (by name or number): goal, done-when, owner, status, history, its cards, and
-        `can`, what you may change."""
-        return _for_agent(ctx, projects.get(_author(ctx), project))
+        `can`, what you may change. url, where given, is the link that opens it from outside Beacon."""
+        return _linked(_for_agent(ctx, projects.get(_author(ctx), project)), "project")
 
     @server.tool()
     def project_create(ctx: Context, name: str, goal: str, done_when: str, owner: str | None = None,
@@ -435,10 +442,11 @@ def build() -> MCPServer:
 
     @server.tool()
     def workflow_get(ctx: Context, request_id: int) -> dict:
-        """Get one visible workflow request with its response and event history."""
+        """Get one visible workflow request with its response and event history. url, where given, is the
+        link that opens it from outside Beacon."""
         request = workflow.get(request_id, actor=_author(ctx))
         _discussion_only_request(ctx, request)
-        return request
+        return _linked(request, "request")
 
     @server.tool()
     def workflow_respond(ctx: Context, request_id: int, action: str, plan_revision: str,
