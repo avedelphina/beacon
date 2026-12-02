@@ -1434,8 +1434,11 @@ launchd plist sets itself. The report comes from the agent's own host, so
 it catches a chat that someone opened later by mistake. It does not
 protect against a host that lies.
 
-**Numbers in text.** A card is written `#12` and a workflow request `!12`: they are numbered apart.
-The web page and the app make both open what they name, in chat, request plans and card text.
+**Numbers in text.** A card is written `#12`, a workflow request `!12` and a project `%12`: they are numbered apart.
+The web page and the app make all three open what they name, in chat, request plans and card text. A number after
+another tracker's word (`Mantis #12`, `issue #12`, `PR #12`) stays text. **Discuss** starts a message with
+`About Beacon card #12:`, `About your Beacon request !12 on card #3:` or `About Beacon project %12:`, so the agent
+knows whose number it is.
 
 **Asking a person.** A workflow request names who may answer in
 `eligible_responder`, and Beacon refuses a name nobody can answer (before, an

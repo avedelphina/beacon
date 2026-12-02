@@ -27,22 +27,25 @@ nonisolated enum ChatCards {
     }
 
     static let requestScheme = "beacon-request"
+    static let projectScheme = "beacon-project"
 
-    /// "#12" (a card) and "!12" (a workflow request) become links the app itself handles: the two are
-    /// numbered apart, so the sign says which. "request #12" is how older text wrote a request; "project
-    /// #3" and "PR #15" are neither, and stay text. Run after AgentText.render, which removed every link the agent wrote: the only links left are these,
-    /// made here, to a number.
+    /// "#12" (a card), "!12" (a workflow request) and "%12" (a project) become links the app itself handles:
+    /// they are numbered apart, so the sign says which. "request #12" is how older text wrote a request;
+    /// "Mantis #3", "PR #15" and "project #3" from before the "%" are not cards, and stay text. Run after
+    /// AgentText.render, which removed every link the agent wrote: the only links left are these, made
+    /// here, to a number.
     static func linked(_ text: AttributedString) -> AttributedString {
         var out = text
         let plain = String(text.characters)
-        for match in plain.matches(of: /(?:^|[\s(\[])([#!])([0-9]{1,7})\b/) {
+        for match in plain.matches(of: /(?:^|[\s(\[])([#!%])([0-9]{1,7})\b/) {
             guard let number = Int(match.2) else { continue }
             let start = match.1.startIndex
             let before = plain[..<start]
             let hash = match.1 == "#"
-            if hash && before.contains(/(?i)\b(?:project|milestone|issue|pr|pull request|merge request)\s+$/) { continue }
-            let isRequest = !hash || before.contains(/(?i)\b(?:workflow|request|handoff)\s+$/)
-            guard let url = URL(string: "\(isRequest ? requestScheme : scheme):\(number)") else { continue }
+            if hash && before.contains(/(?i)\b(?:project|milestone|issue|ticket|bug|mantis|pr|pull request|merge request)\s+$/) { continue }
+            let kind = match.1 == "%" ? projectScheme
+                : !hash || before.contains(/(?i)\b(?:workflow|request|handoff)\s+$/) ? requestScheme : scheme
+            guard let url = URL(string: "\(kind):\(number)") else { continue }
             // From the sign to the last digit.
             let from = plain.distance(from: plain.startIndex, to: start)
             let length = plain.distance(from: start, to: match.2.endIndex)
@@ -63,18 +66,22 @@ nonisolated enum ChatCards {
         url.scheme == requestScheme ? Int(url.absoluteString.dropFirst(requestScheme.count + 1)) : nil
     }
 
+    static func projectNumber(_ url: URL) -> Int? {
+        url.scheme == projectScheme ? Int(url.absoluteString.dropFirst(projectScheme.count + 1)) : nil
+    }
+
     /// What a conversation about a card, request or project starts with. Only its number: the agent reads the
     /// rest itself, as information. Quoting it here would pass on whatever someone wrote in it as if
     /// you had said it.
-    static func draft(card: Int) -> String { "About card #\(card): " }
-    static func draft(project: Int) -> String { "About project #\(project): " }
-    static func draft(request: Int, card: Int) -> String { "About your request !\(request) on card #\(card): " }
+    static func draft(card: Int) -> String { "About Beacon card #\(card): " }
+    static func draft(project: Int) -> String { "About Beacon project %\(project): " }
+    static func draft(request: Int, card: Int) -> String { "About your Beacon request !\(request) on card #\(card): " }
 }
 
 private struct CardLinksKey: EnvironmentKey { static let defaultValue = false }
 
 extension EnvironmentValues {
-    /// Whether "#12" and "!12" in an agent's text open what they name (set where something handles it).
+    /// Whether "#12", "!12" and "%12" in an agent's text open what they name (set where something handles it).
     var cardLinks: Bool {
         get { self[CardLinksKey.self] }
         set { self[CardLinksKey.self] = newValue }
@@ -85,6 +92,7 @@ extension EnvironmentValues {
 /// nothing else is followed; on a card or a request, the app's own links to sources work as before.
 struct NumberLinks: ViewModifier {
     let others: OpenURLAction.Result
+    @Environment(Session.self) private var session
     @State private var card: CardNumber?
     @State private var request: RequestNumber?
 
@@ -94,6 +102,7 @@ struct NumberLinks: ViewModifier {
             .environment(\.openURL, OpenURLAction { url in
                 if let number = ChatCards.number(url) { card = CardNumber(id: number) }
                 else if let number = ChatCards.requestNumber(url) { request = RequestNumber(id: number) }
+                else if let number = ChatCards.projectNumber(url) { session.openProject = number }  // the Projects tab
                 else { return others }
                 return .handled
             })

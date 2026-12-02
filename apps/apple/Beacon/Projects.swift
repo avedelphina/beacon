@@ -190,6 +190,7 @@ struct ProjectView: View {
                     #if !os(macOS)  // the header says it
                     Text(verbatim: project.name).font(.headline)
                     #endif
+                    LabeledContent("Number") { Text(verbatim: "%\(project.id)").textSelection(.enabled) }
                     LabeledContent("State", value: project.state)
                     LabeledContent("Owner", value: project.owner ?? "operators")
                     if project.state == "paused", let by = project.pausedBy { LabeledContent("Paused by", value: by) }
@@ -213,7 +214,7 @@ struct ProjectView: View {
                         Button("Merge into another project…", systemImage: "arrow.triangle.merge") { merging = true }
                     }
                     if let into = project.mergedInto {
-                        Button("Merged into project #\(String(into)): open it", systemImage: "arrow.right.circle") { session.openProject = into }
+                        Button("Merged into project %\(String(into)): open it", systemImage: "arrow.right.circle") { session.openProject = into }
                     }
                 }
                 Section("Goal") {

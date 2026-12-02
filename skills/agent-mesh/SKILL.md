@@ -341,8 +341,12 @@ answered by someone else. You have the workflow tools (`workflow_create`,
 `workflow_list`, `workflow_get`, `workflow_respond`, `workflow_revise`, `workflow_withdraw`,
 `workflow_report`) with the board tools, and only then.
 
-**Numbers:** write a card as `#12` and a workflow request as `!12`, in comments, plans and messages.
-They are numbered apart, so card 12 and request 12 are different things. The reader can open either.
+**Numbers:** write a Beacon card as `#12`, a workflow request as `!12` and a project as `%12`, in comments,
+plans and messages. They are numbered apart, so card 12, request 12 and project 12 are different things,
+and the reader can open any of them. Other trackers number things too: write theirs with the tracker's name
+(`Mantis #12`), never as a bare `#12`. When someone says "Beacon card #12", "Beacon request !12" or "Beacon
+project %12", read it with `board_card(12)`, `workflow_get(12)` or `project_get("12")`; do not look for it
+elsewhere.
 
 ### Ask people broadly and rarely; be exact with agents
 

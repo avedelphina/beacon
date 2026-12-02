@@ -453,3 +453,10 @@ def test_a_database_from_before_the_check_ins_gets_their_columns(fleet):
     with opstore.connect() as db:
         names = {r[1] for r in db.execute("PRAGMA table_info(projects)")}
     assert {"status_nag_at", "status_missed"} <= names
+
+
+def test_a_projects_number_has_its_own_sign(world):
+    made = projects.create("a1", "Numbers", **GOAL)
+    assert projects.find(f"%{made['id']}")["name"] == "Numbers"          # as agents are told to write it
+    projects.update("a1", made["id"], owner="a2")
+    assert f"Beacon project %{made['id']} 'Numbers'" in _mail("a2")[-1]
