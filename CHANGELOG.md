@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **Apple app, Requests list:** a request that went through (approved, executed, answered) shows its title in regular weight; open ones and those that failed, were sent back or withdrawn stay bold.
+- **Apple app, Requests list:** only requests someone has to act on (pending, changes requested) have a bold title. A failed request shows its state in red; finished ones are plain.
 
 ## [0.64.0] — 2026-12-02
 
