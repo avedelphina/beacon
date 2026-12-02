@@ -1268,6 +1268,13 @@ on Monday. `always` counts clock time instead (default expiry 24 hours). Holiday
 not known. The first notice is sent as soon as the request is made, at any hour. An `expires_at` set by the
 requester is used as given.
 
+**An approval does not expire.** `expires_at` is the time people have to answer (and the requester has to
+send a changed plan). A request nobody answered by then becomes `expired`; one that was approved stays
+`approved` until the requester reports, withdraws or replaces it, however long that takes. It is not a
+change window: Beacon has none, and the agent skill says so, because agents took an approved request past
+its time for a closed window and refused to act. A limit on when the work may happen goes in the plan the
+person approves.
+
 **Urgent requests.** A request to a person may carry `urgent_reason`: what breaks if it waits. It counts the
 clock (operators hear after 30 minutes, default expiry 24 hours), the page and the notices say URGENT with
 that reason, the push asks the device to wake (`Urgency: high`), and urgent notices have their own hourly
@@ -1584,8 +1591,8 @@ A scheduled, recurring Beacon action against one or more agents. The scheduler
 is external: a system cron/launchd/k8s CronJob calls
 `python -m backend.scheduler tick` every minute; Beacon itself has no
 background scheduler process. The same tick also does what Beacon owes by the clock:
-it expires workflow requests that ran out of time (including requests waiting for
-their requester to send a changed plan), and reminds and escalates stale board
+it expires workflow requests that ran out of time while waiting for an answer (including requests waiting for
+their requester to send a changed plan; an approved one never expires), and reminds and escalates stale board
 cards for every agent, so neither waits for an agent to pull. Run the tick where
 Beacon's own environment is (its mail settings and state directory), for example
 `docker compose exec -T beacon python -m backend.scheduler tick`; `--dry-run` runs

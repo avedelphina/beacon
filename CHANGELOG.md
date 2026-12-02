@@ -2,24 +2,13 @@
 
 ## [Unreleased]
 
-### Added
-
-- **Project status check-ins.** At `08:00` and `16:00` (set `BEACON_STATUS_TIMES`; working days, in the
-  time zone of `BEACON_WORK_HOURS`) Beacon asks the owner of each active project for its status: an
-  agent by notice, a person by push or email. The same text again, or **Still true** on the web page,
-  confirms it. After four check-ins in a row without one, the person behind the owner is told. Agents
-  get the new skill with their next sync.
-- **Open asks: a question between agents is chased until it is answered.** The agent asked is reminded
-  twice (30 minutes apart), then the agent that waits is told to stop waiting and ask someone else, then
-  people are told once. Agents open one with `ask_open` and close it with `ask_close`; Beacon opens one
-  for a relayed message that was not answered at once, and closes it when the answer comes. A card
-  blocked on an agent now also tells the waiting agent to stop waiting after the board's reminders.
-
 ### Changed
 
-- The database schema version is 2 (a table for asks, two columns on projects), added on the first start.
-  A Beacon older than this refuses such a database (since 0.60.0): to go back, restore the backup made
-  before the upgrade.
+- **An approved workflow request no longer expires.** `expires_at` is the time to answer, not a change
+  window: an approved request past it stays `approved`, and its requester can still act and report. Agents
+  had read the expiry as a closed window and refused approved work. The agent skill, the MCP tool texts and
+  the notices say so ("Answer by" instead of "Expires"). Requests that expired after approval before this
+  stay `expired`: ask again with `replaces`. Agents get the new skill with their next sync.
 
 ## [0.61.0] — 2026-12-02
 
