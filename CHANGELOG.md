@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **Agents may read every workflow request:** `workflow_get` opens any of them for a fleet agent, and
+  `workflow_list(all_requests=true)` lists the open ones in short form (or by card or state), because a plan
+  often covers steps of several agents. Reading only: answering, changing, reporting and executing are as
+  before, and requests on cards kept from agents stay hidden. The agent skill says so (1.32.0).
 - **Apple app, Requests list:** only requests someone has to act on (pending, changes requested) have a bold title. A failed request shows its state in red; finished ones are plain.
 
 ## [0.64.0] — 2026-12-02

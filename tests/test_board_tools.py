@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend import board, board_mcp, intake, store
+from backend import board, board_mcp, intake, store, workflow
 from backend.schemas import Agent, Host
 
 
@@ -45,3 +45,27 @@ def test_intake_cards_are_hidden_from_agents_until_the_setting_allows_them(reade
     intake.set_visibility("operator@example.com", members=False, agents=True)
     assert intake_card["id"] in [c["id"] for c in _tool("board_list")(ctx=reader)]
     assert _tool("board_card")(ctx=reader, card_id=intake_card["id"])["id"] == intake_card["id"]
+
+
+def test_a_fleet_agent_reads_requests_it_takes_no_part_in_but_cannot_answer_them(reader):
+    store.upsert_agent(Agent.model_validate({"id": "asker", "type": "hermes", "host": "h-tools",
+                                             "reach": {"endpoint": "http://asker.test:9900", "board": True}}))
+
+    def ask(card):
+        binding = workflow.plan_binding({"card": card})
+        return workflow.create(card_id=card, kind="approval", requester="asker", eligible_responder="human",
+                               capability="push_config", clearance=4, title="Two agents, one plan",
+                               summary="asker pushes, reader verifies", options=[], target={}, **binding), binding
+
+    request, binding = ask(board.create_card("beacon", "Plain card")["id"])
+    hidden = ask(intake.record("forge", "push", b"{}")["id"])[0]
+
+    assert _tool("workflow_list")(ctx=reader) == []
+    assert [r["id"] for r in _tool("workflow_list")(ctx=reader, all_requests=True)] == [request["id"]]
+    assert _tool("workflow_get")(ctx=reader, request_id=request["id"])["summary"] == "asker pushes, reader verifies"
+    with pytest.raises(store.NotFound):
+        _tool("workflow_get")(ctx=reader, request_id=hidden["id"])
+    with pytest.raises(workflow.UnauthorizedWorkflowAccess):
+        _tool("workflow_respond")(ctx=reader, request_id=request["id"], action="approved", **binding)
+    with pytest.raises(workflow.UnauthorizedWorkflowAccess):
+        _tool("workflow_withdraw")(ctx=reader, request_id=request["id"], reason="not mine")

@@ -101,6 +101,16 @@ def _for_agent(ctx: Context, project: dict) -> dict:
     return {**project, "card_list": [c for c in project["card_list"] if intake.agent_may_see(author, c)]}
 
 
+def _reads_all_requests(author: str) -> bool:
+    """A fleet agent may read any workflow request: an approved plan often names steps of other
+    agents, and they have to see what was said. Reading only: who may answer, change, report or
+    execute a request does not change. An operator's client keeps to what its operator sees."""
+    try:
+        return store.get_agent(author).client is None
+    except (store.NotFound, store.InvalidId):
+        return False
+
+
 def _linked(item: dict, what: str) -> dict:
     """With the address that opens it from outside, if Beacon knows its own (links.py)."""
     url = links.url(what, item["id"])
@@ -425,16 +435,29 @@ def build() -> MCPServer:
         return owner_lookup(_author(ctx), agent_id)
 
     @server.tool()
-    def workflow_list(ctx: Context, card_id: int | None = None, state: str | None = None) -> list[dict]:
-        """List typed decision, question, handoff, review, and approval requests visible to this caller. For an
+    def workflow_list(ctx: Context, card_id: int | None = None, state: str | None = None,
+                      all_requests: bool = False) -> list[dict]:
+        """List typed decision, question, handoff, review, and approval requests you made or may answer.
+        all_requests=true (fleet agents) lists everyone's instead, in short form: open ones, or by
+        card_id or state; read one with workflow_get. For an
         operator's client that includes the requests its operator can see, each with a `delegate` field:
         `can_answer`, and `why_not` when it may not (CL4 and above, above your ceiling, made by you or
         your operator, sent to a person). Tell your operator about anything pending that you cannot answer."""
         if card_id is not None:
             card = _visible_card(ctx, card_id)
             _discussion_only(ctx, card)
-        requests = workflow.list_requests(card_id=card_id, state=state, actor=_author(ctx))
         author = _author(ctx)
+        if all_requests:
+            if not _reads_all_requests(author):
+                raise PermissionError("all_requests is for fleet agents")
+            requests = workflow.list_requests(card_id=card_id, state=state,
+                                              include_done=card_id is not None or state is not None)
+            cards = {i: board.get_card(i) for i in {r["card_id"] for r in requests}}
+            requests = [{k: r[k] for k in ("id", "card_id", "kind", "state", "clearance", "requester",
+                                            "eligible_responder", "title", "updated_at")}
+                        for r in requests if intake.agent_may_see(author, cards[r["card_id"]])]
+        else:
+            requests = workflow.list_requests(card_id=card_id, state=state, actor=author)
         if author != mesh.BEACON_PEER:
             requests = [request for request in requests
                         if not board.is_pr_conversation(board.get_card(request["card_id"]))]
@@ -442,10 +465,12 @@ def build() -> MCPServer:
 
     @server.tool()
     def workflow_get(ctx: Context, request_id: int) -> dict:
-        """Get one visible workflow request with its response and event history. url, where given, is the
-        link that opens it from outside Beacon."""
-        request = workflow.get(request_id, actor=_author(ctx))
-        _discussion_only_request(ctx, request)
+        """Get one workflow request with its response and event history. A fleet agent may read any, also
+        ones it takes no part in: reading gives no authority, an approval covers only what its text says.
+        url, where given, is the link that opens it from outside Beacon."""
+        author = _author(ctx)
+        request = workflow.get(request_id, actor=None if _reads_all_requests(author) else author)
+        _discussion_only_request(ctx, request)  # also hides a request on a card the caller may not see
         return _linked(request, "request")
 
     @server.tool()

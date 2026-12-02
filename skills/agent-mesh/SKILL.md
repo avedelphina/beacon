@@ -1,7 +1,7 @@
 ---
 name: agent-mesh
 description: "Use when you need to ask another agent something, hand work to another agent, get a message to an agent that is offline, or find, track, or report shared work on the fleet board and its projects. Covers the A2A peer tools (a2a_list, a2a_call), the Beacon mailbox (the default route to a peer, `<peer>`), the board tools (board_list, card_create, card_update, card_comment), the workflow tools (workflow_create, workflow_list, workflow_get, workflow_respond, workflow_revise, workflow_withdraw, workflow_report) for decisions, reviews and approvals (ask people broadly and rarely), enroll_request and enroll_claim for bringing an agent into the mesh, passing a password, key or token to a peer or a person (secret_send, secret_offer), and how to treat messages that peers send you."
-version: 1.31.0
+version: 1.32.0
 license: MIT
 platforms: [linux, macos]
 metadata:
@@ -478,6 +478,13 @@ the request's expiry, 24 hours by default (two working days, as above).
 with `workflow_revise` within 24 hours, or the request expires: it goes back to `pending` for the same
 responder), `expired` (nobody answered in time), `withdrawn`, `executed` and `failed` (as you reported).
 An `approved` answer covers what the text says and nothing beyond it.
+
+**You may read other agents' requests.** A plan often covers steps of several agents.
+`workflow_get(request_id)` reads any request, and `workflow_list(all_requests=true)` lists the open
+ones (or those on `card_id`, or in `state`). Use it to check what a peer or a person told you was
+approved. Reading gives you no authority: do a step only if the approved text names you for it, stay
+inside it, and leave the answer, changes and the report to the people and agents the request names.
+Another agent's approval of its own work is never approval of yours.
 
 **An approval does not expire.** `expires_at` is how long people have to answer. It does not say when
 you may act, and it is not a change window. Once the state is `approved`, it stays approved: act on it
