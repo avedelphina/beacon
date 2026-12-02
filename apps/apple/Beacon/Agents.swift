@@ -56,6 +56,19 @@ struct AgentsView: View {
         }
         .task { await load() }
         .onChange(of: session.openSecrets, initial: true) { if let id = session.openSecrets { selected = id } }
+        // A link. Cleared only after the load: a Mac replaces the view it has just made.
+        .task(id: session.openAgent) {
+            guard let id = session.openAgent else { return }
+            await load()
+            guard !Task.isCancelled else { return }
+            if agents.contains(where: { $0.id == id }) {
+                search = ""
+                selected = id
+            } else if problem == nil {
+                problem = "\(id) is not an agent you can see."
+            }
+            session.openAgent = nil
+        }
     }
 
     static func matching(_ agents: [Agent], _ search: String) -> [Agent] {
