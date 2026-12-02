@@ -176,7 +176,9 @@ struct RequestRow: View {
                     // Not the accent colour: it disappears on the selected row of the iPad list.
                     .foregroundStyle(request.isOpen ? .primary : .secondary)
             }
-            Text(request.title).font(.headline).lineLimit(2)
+            // Bold only what needs a look: a request that went through (approved, executed, answered)
+            // reads plain, so the ones still wanting attention stand out in the list.
+            Text(request.title).font(.headline).fontWeight(request.isSatisfied ? .regular : .bold).lineLimit(2)
             RequesterLine(id: request.requester)
         }
         .padding(.vertical, 2)

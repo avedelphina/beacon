@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Apple app, Requests list:** a request that went through (approved, executed, answered) shows its title in regular weight; open ones and those that failed, were sent back or withdrawn stay bold.
+
 ## [0.64.0] — 2026-12-02
 
 Beacon's web page can hand what it shows to the Apple app.

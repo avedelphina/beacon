@@ -96,6 +96,8 @@ nonisolated struct WorkflowRequest: Decodable, Identifiable, Sendable, Hashable 
     }
 
     var isOpen: Bool { state == "pending" }
+    /// Went through (or is approved and waiting to run): shown plain in lists, not bold.
+    var isSatisfied: Bool { ["approved", "claimed", "executed", "verified", "answered"].contains(state) }
     var needsFaceID: Bool { clearance >= 4 }
 }
 
