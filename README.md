@@ -1698,7 +1698,7 @@ does not support there, and changes nothing.
 ### Fleet inventory
 
 Each host's sync reports what its agent runs, so the fleet can be seen without SSH. The **Fleet** tab
-(operators only) shows it, with a "needs attention" filter.
+(operators only) shows it, with a "needs attention" filter. The native app shows it too, in the Agents tab.
 
 | Reported | From |
 |---|---|
@@ -2041,7 +2041,8 @@ The app for iOS, iPadOS and macOS lives in [`apps/apple/`](apps/apple)
 and Reject up to CL3), chat with your agents, agents with their state, logs,
 restart and secrets, the board, and projects (read, pause, resume, status). On a
 Mac it also sits in the menu bar, where held commands and questions can be
-answered.
+answered. For an operator, the Agents tab also has the fleet inventory (a switch above the list): the same
+rows and details as the web page's Fleet tab, read only.
 Setup, running it on a device and TestFlight are in
 [`apps/apple/TESTFLIGHT.md`](apps/apple/TESTFLIGHT.md). It does not keep a
 browser session. It logs in once and Beacon gives the device a token of its own.

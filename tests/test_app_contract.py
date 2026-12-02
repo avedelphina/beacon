@@ -13,13 +13,14 @@ and run the app's tests (apps/apple) against the new files. A change that breaks
 import base64
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from itsdangerous import TimestampSigner
 
-from backend import auth, availability, board, chat, mesh, opstore, secret_pipe, store, workflow
+from backend import auth, availability, board, chat, inventory, mesh, opstore, secret_pipe, store, workflow
 from backend.app import app
 from backend.schemas import Agent
 from backend.ssh import SSHResult
@@ -162,6 +163,18 @@ def answers(fleet, fake_ssh, monkeypatch):
         "data": {"platform": "beacon", "asked_by": "", "chat": f"t{thread['id']}", "choices": ["Yes", "No"],
                  "multi": False, "seconds": 3600}})
     answers["hermes-questions.json"] = member.get("/api/hermes-questions")
+    # The fleet's inventory, with a record that differs from the host, so that the populated shapes are pinned.
+    # Last, so that the record's `desired` does not change what the answers above hold.
+    store.upsert_agent(Agent.model_validate({**store.get_agent("alpha").model_dump(), "desired": {"hermes": "bbbbbbb", "env_keys": ["KEY"]}}))
+    wanted = mesh.settings_wanted(store.get_agent("alpha"))
+    inventory.record(store.get_agent("alpha"), inventory.Report(hermes="0.23.4"))  # so that there is a change to show
+    inventory.record(store.get_agent("alpha"), inventory.Report(
+        hermes="0.23.5", commit="a428f5344f77", runtime="systemd", active_state="active", sub_state="running",
+        plugins=[inventory.Plugin(name="chat", version="1.2", status="enabled", source="git")],
+        disk_free_mb=150000, disk_total_mb=200000, mem_free_mb=3000, mem_total_mb=8000,
+        settings={"env:KEY": "missing"}, compared=wanted["digest"], backup_local_at=time.time() - 3600))
+    answers["inventory.json"] = client.get("/api/inventory")
+    answers["inventory-changes.json"] = client.get("/api/agents/alpha/inventory/changes")
     assert all(r.status_code == 200 for r in answers.values()), {k: r.text for k, r in answers.items()}
     return {k: r.json() for k, r in answers.items()}
 
@@ -197,7 +210,7 @@ def test_the_notification_payloads_match_what_beacon_sends():
     "availability-member.json", "status-member.json", "chat-agents.json", "chat-threads.json", "chat-thread.json",
     "chat-sent.json", "chat-sessions.json", "chat-history.json", "chat-continued.json", "badge.json", "chat-settings.json",
     "profiles.json", "hermes-approvals.json",
-    "hermes-questions.json"])
+    "hermes-questions.json", "inventory.json", "inventory-changes.json"])
 def test_the_apps_contract_files_match_the_api(answers, name):
     path = CONTRACT / name
     if os.environ.get("BEACON_UPDATE_CONTRACT"):
