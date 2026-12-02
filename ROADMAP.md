@@ -115,6 +115,11 @@ shows as stale.
 
 ### Actions
 
+The numbers below name the steps of this plan, in order. They are not promised release numbers:
+0.61.0 was released for app and chat work while the gate runs, and fixes and app work may take
+other versions between these steps. Each step is released under the next free version, and the
+changelog says which step it is.
+
 **0.61 — jobs and agent backups**
 
 - A long operation is a job on the host. It survives a closed page and a Beacon restart, and Beacon

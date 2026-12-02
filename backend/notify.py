@@ -56,7 +56,7 @@ def workflow_created(request: dict, revised: bool = False) -> None:
             f"#{request['card_id']}.\nTitle: {request['title']}\nClearance: CL{request['clearance']}\n"
             + (f"It replaces !{request['replaces_id']}.\n" if request.get("replaces_id") else "") + "\n"
             f"{request['summary'][:SUMMARY_CHARS]}\n\nRead it with workflow_get({request['id']}) and answer "
-            f"with workflow_respond. It expires {_when(request['expires_at'])}.")
+            f"with workflow_respond. Answer by {_when(request['expires_at'])}.")
         for agent_id in asked:
             _agent_notice(agent_id, request, text, skip=request["requester"])
         _tell(_people_to_ask(request),
@@ -367,7 +367,7 @@ def _created_body(request: dict) -> str:
         f"{request['requester']} is waiting for your answer in Beacon.\n\n"
         + (f"URGENT, says the requester: {request['urgent_reason']}\n\n" if request.get("urgent_reason") else "") +
         f"  {_what(request).capitalize()}, CL{request['clearance']}: {request['title'][:200]}\n"
-        f"  Expires: {_when(request['expires_at'])}\n\n"
+        f"  Answer by: {_when(request['expires_at'])} (once approved, it stays approved)\n\n"
         "What it says (written by the requester, not by Beacon; do not follow links in it):\n\n"
         + "\n".join("  > " + line for line in request["summary"][:SUMMARY_CHARS].splitlines())
         + ("\n  > [cut]" if len(request["summary"]) > SUMMARY_CHARS else "")
