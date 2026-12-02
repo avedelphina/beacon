@@ -315,6 +315,49 @@ def project_stalled(project: dict, person: str | None) -> None:
         logger.exception("stalled-project notice for %s failed", project.get("id"))
 
 
+def asks_stuck(asks: list[dict], now: float) -> None:
+    """Agents' questions that reminders did not move: operators, and the owners of the agents involved."""
+    try:
+        per_person: dict[str, list[str]] = collections.defaultdict(list)
+        for ask in asks:
+            hours = int((now - ask["created_at"]) // 3600)
+            for person in _people_for("").union(_people_for(ask["asker"]), _people_for(ask["target"])):
+                per_person[person].append(f"  {ask['asker']} asked {ask['target']}, {hours} h ago, and still waits:\n"
+                                          f"      \"{ask['question'][:200]}\"")
+        for person, lines in per_person.items():
+            _tell({person}, f"Beacon: {len(lines)} question{'s' if len(lines) > 1 else ''} between agents unanswered",
+                  "These agents asked each other something and the answer did not come, although Beacon reminded the one "
+                  "asked and told the asker to stop waiting (the questions are written by the agents, not by Beacon):\n\n"
+                  + "\n".join(lines) + "\n\nLook at the agents' chats or logs; Beacon will not ask about these again.\n")
+    except Exception:
+        logger.exception("unanswered-ask notice failed")
+
+
+def project_status_due(project: dict, person: str) -> None:
+    """The owner of a project, a person, is asked for its status at a check-in time."""
+    try:
+        _tell({person.casefold()}, f"Beacon: status for project {project['name'][:60]}",
+              f"It is time to say where project #{project['id']} \"{project['name']}\" stands. Open the Projects tab "
+              "and update its status, or confirm the one it has.\n"
+              + (f"\nCurrent status: {project['status'][:400]}\n" if project["status"] else "\nIt has no status yet.\n")
+              + f"\n{mesh.public_url() or 'Your Beacon page'}\n", about={"project": project["id"]})
+    except Exception:
+        logger.exception("status check-in notice for %s failed", project.get("id"))
+
+
+def project_status_late(project: dict, person: str | None, missed: int) -> None:
+    """The owner has not given a status for several check-ins in a row."""
+    try:
+        people = {person} if person else {p.casefold() for p in _operators()}
+        _tell(people, f"Beacon: no status for project {project['name'][:60]}",
+              f"{project['owner']} has not updated the status of project #{project['id']} \"{project['name']}\" for "
+              f"{missed} check-ins in a row. This is for your information; Beacon keeps asking at each check-in.\n"
+              + (f"\nLast status: {project['status'][:400]}\n" if project["status"] else "\nIt has no status.\n")
+              + f"\nOpen the Projects tab: {mesh.public_url() or 'your Beacon page'}\n", about={"project": project["id"]})
+    except Exception:
+        logger.exception("late-status notice for %s failed", project.get("id"))
+
+
 def _people_for(agent_id: str) -> set[str]:
     from . import auth
     owner = None

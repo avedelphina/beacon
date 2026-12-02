@@ -16,7 +16,7 @@ from pydantic import AliasChoices, BaseModel, Field, field_validator, Validation
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import app_devices, audit, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, hermes_approvals, intake, inventory, mailbox, members, mesh, notify, onboarding, opstore, policy, profiles, projects, push, scheduler, secret_pipe, store, templates, terminal, workflow, workhours, yolo
+from . import app_devices, asks, audit, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, hermes_approvals, intake, inventory, mailbox, members, mesh, notify, onboarding, opstore, policy, profiles, projects, push, scheduler, secret_pipe, store, templates, terminal, workflow, workhours, yolo
 from .board_mcp import board_app
 from .drivers import NoSSH, for_agent
 from .schemas import Agent, AgentClient, CronJob, Host, SecretError
@@ -1296,8 +1296,10 @@ def mesh_config(id_: str, background: BackgroundTasks, authorization: str | None
     try:
         # Before the inbox is claimed, so a reminder rides this very pull.
         board.remind(id_)
+        asks.remind(id_)
+        projects.check_status()
     except Exception:  # a reminder problem must never cost an agent its config
-        logger.exception("board reminders on %s's pull failed", id_)
+        logger.exception("reminders on %s's pull failed", id_)
     config = mesh.config(id_)
     # 2 and later deliver held messages themselves (3 adds the direct fallback, 4 restarts through systemd).
     if (x_beacon_sync_version or "").isdigit() and int(x_beacon_sync_version) >= 2:

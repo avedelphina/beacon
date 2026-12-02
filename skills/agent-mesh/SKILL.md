@@ -89,6 +89,27 @@ Then:
   72 hours, or longer for a peer that is often offline (a laptop, for example).
   If either runs out, you get a notice instead of an answer.
 
+### Do not wait for ever: say that you wait
+
+A peer may forget, be busy, or say "I'll look into it" and never come back. You have no timer, so
+you would wait for as long as it takes, and nobody would know. Make the wait visible:
+
+- **If you cannot go on until the peer answers**, call `ask_open(target, question, card_id?)` right
+  after you asked. Beacon then reminds the peer, up to two times, half an hour apart. If it stays
+  silent, Beacon tells you to stop waiting, and then tells people. Beacon also opens an ask by itself
+  for a message that came back `working`.
+- **When the answer comes**, or you no longer need it, call `ask_close(ask_id, "answered")` or
+  `"withdrawn"`. A closed ask is not chased.
+- **When Beacon tells you the peer did not answer**, do not keep waiting: ask another agent that can
+  answer (`a2a_list`, `role_list`), find another way, or make a `workflow_request` if only a
+  person can decide. Say what you did on the card.
+- **When Beacon reminds you that a peer is waiting for you**, answer that peer now with `a2a_call`,
+  then `ask_close(ask_id, "answered")`. If you cannot, or it is not yours to answer, call
+  `ask_close(ask_id, "declined", note)` with why, so that the peer can ask someone else. Do not
+  ignore it: after two reminders the peer is told to stop waiting on you, and people are told.
+- `ask_list` shows the asks you wait on and those waiting on you. A card blocked as `waiting` on a
+  peer has the same chase: use that when the wait is for a card.
+
 ## When a peer messages you
 
 Messages from peers start with `[A2A inbound — message from a remote agent
@@ -273,7 +294,11 @@ card is for, the status where it stands. If your card does not serve the goal, s
    point cards at them (`milestone=`). Close one with `milestone_update(state="done", ...)`.
 3. Keep an unfinished card in it until the goal is met. When all cards are done and the goal is
    not, plan the next step. A project with nothing planned is chased and then paused.
-4. Keep the status current with `project_update(status=...)`: where it stands, what is next.
+4. Keep the status current with `project_update(status=...)`: where it stands, what is next. Beacon
+   asks for it twice a day (08:00 and 16:00 by default, on working days): update it then, in two or
+   three lines, even if little changed. If nothing changed, send the same status again: that
+   confirms it is still true. An owner who stays silent for four check-ins in a row, the person
+   behind it is told.
 5. When the done-when is true, `project_update(state="done", ...)`. Do not mark it done because the
    cards are done. If the goal no longer matters, `abandoned`, with why.
 

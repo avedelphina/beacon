@@ -133,6 +133,7 @@ def send(caller: str, target_id: str, text: str, context_id: str | None) -> dict
             _forget(message_id)
             raise
         if _move(message_id, "relaying", "working", str(exc)):
+            _track(message_id, caller, target_id, text)
             return _ticket(message_id, target_id, context_id, "TASK_STATE_WORKING",
                            f"{target_id} has the message and is still working on it. Beacon will pass the answer "
                            f"back to you as a new message when it is ready (task mbx-{message_id}).")
@@ -413,7 +414,14 @@ def _handed_off(row, pushed: bool, error: str) -> None:
         state = "working"
     else:
         state = "uncertain" if row["kind"] == "message" else "delivered"
-    _move(row["id"], "delivering", state, error)
+    if _move(row["id"], "delivering", state, error) and row["kind"] == "message" and state in ("working", "uncertain"):
+        _track(row["id"], row["sender"], row["recipient"], row["body"])
+
+
+def _track(message_id: int, sender: str, recipient: str, text: str) -> None:
+    """The recipient has the message and the answer is not back: Beacon keeps asking for it (asks.py)."""
+    from . import asks  # asks imports this module
+    asks.track_message(message_id, sender, recipient, text)
 
 
 def _move(message_id: int, from_state: str, to_state: str, error: str | None = None) -> bool:

@@ -1589,7 +1589,7 @@ async function openProject(id) {
     <dl class="card-plan">
       <dt>Goal</dt><dd class="project-text">${p.goal ? esc(p.goal) : '<span class="hint">not set</span>'}${p.goal_by ? ` <span class="hint">(set by ${esc(p.goal_by)})</span>` : ""}</dd>
       <dt>Done when</dt><dd class="project-text">${p.done_when ? esc(p.done_when) : '<span class="hint">not set</span>'}</dd>
-      <dt>Status</dt><dd class="project-text">${p.status ? `${esc(p.status)} <span class="hint">(${when(p.status_at)})</span>` : '<span class="hint">none yet</span>'}</dd>
+      <dt>Status</dt><dd class="project-text">${p.status ? `${esc(p.status)} <span class="hint">(${when(p.status_at)})</span>${p.can.steer && p.state === "active" ? ' <button type="button" class="link-btn" id="project-confirm-status" title="Say it again: it is still true">Still true</button>' : ""}` : '<span class="hint">none yet</span>'}</dd>
       ${links ? `<dt>Links</dt><dd><ul class="card-list">${links}</ul></dd>` : ""}
       <dt>Milestones</dt><dd>${milestoneList(p, when)}</dd>
       <dt>Cards</dt><dd>${cards ? `<ul class="card-list">${cards}</ul>` : '<span class="hint">none</span>'}</dd>
@@ -1599,6 +1599,15 @@ async function openProject(id) {
     <ol class="card-history">${p.events.map((e) => cardEvent(e, when)).join("")}</ol>`;
   linkNumbersIn(document.getElementById("project-detail"));
   // The same draft the app writes (ChatCards.draft(project:)).
+  // The same text again is an update: Beacon asks owners for one at each check-in.
+  document.getElementById("project-confirm-status")?.addEventListener("click", async () => {
+    try {
+      await json(`/api/projects/${p.id}`, "PATCH", { status: p.status });
+      await openProject(p.id);
+    } catch (err) {
+      alert(err.message);
+    }
+  });
   document.getElementById("project-discuss")?.addEventListener("click", () =>
     window.beaconDiscuss(p.owner, `About project #${p.id}: `));
   document.querySelectorAll("#project-detail [data-open-card]").forEach((a) => a.addEventListener("click", (e) => {

@@ -129,5 +129,7 @@
   "state": "active",
   "status": "Waiting for the approval",
   "status_at": 1795000000.0,
+  "status_missed": 0,
+  "status_nag_at": null,
   "updated_at": 1795000000.0
 }

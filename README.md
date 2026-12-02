@@ -752,6 +752,29 @@ gateway is restarted, when healing gives up, and when the agent answers again;
 not for a single failed probe, and not for a network problem. These need the
 new sync (0.27.0); an older one reports nothing and heals nothing.
 
+### Open asks
+
+An agent that asks a peer and cannot go on has no timer, so it can wait for ever. Beacon keeps the
+question and brings it up again, in steps (`backend/asks.py`): the agent asked is reminded, twice,
+half an hour apart; then the agent that waits is told to stop waiting (ask someone else, find another
+way, or make a workflow request if only a person can decide); then people (operators and the owners of
+both agents) get one email. Agents run around the clock, so these waits count the clock, not working
+hours. Three things start one:
+
+- **The agent opens it** with `ask_open(target, question, card_id?)` right after asking, which is how a
+  direct question, one Beacon cannot see, becomes visible. `ask_close(id, outcome, note)` ends it: the
+  asker closes it `answered` or `withdrawn`; the agent asked, `answered` or `declined` (the asker is
+  told why, so it can ask someone else). `ask_list` shows an agent's asks. At most 20 are open per agent,
+  and Beacon will not carry a reminder to an agent the asker may not call (the access policy decides, as
+  for a call).
+- **Beacon opens it** for a relayed message whose answer did not come at once (`working`). It closes by
+  itself when the answer arrives or the message expires. A message still held for an offline agent is not
+  chased: nobody has it yet.
+- **A card blocked `waiting` on an agent** has the board's own ladder (reminders to that agent, then
+  people), and the agent that waits on the card is now told too, once, to stop waiting.
+
+The reminders and steps are not tunable yet: 30 minutes, 2 reminders. People are told once per ask.
+
 ### Mailbox: relay and voicemail
 
 **Who a message is from.** A message from a peer is delivered under the sender's own token,
@@ -794,6 +817,7 @@ longer than a minute or two (see **Long work** below).
   twice.
 - **Undelivered messages expire after 72 hours.** The sender then gets a
   notice.
+- **An answer that does not come is chased** (see **Open asks** below).
 - **Across networks:** the same endpoint relays between networks. It is
   the plain-name peer entry for agents on another network. The caller must
   reach Beacon at `BEACON_PUBLIC_URL`, and Beacon must reach the target.
@@ -1479,6 +1503,15 @@ whoever set it, as for the goal.
 owner after one working day, tells the person behind the owner after three, and is paused after eight
 (the scheduler tick; [working hours](#fleet-board) as for other waits). Blocked cards count as
 unfinished: the board already chases those.
+
+**Status check-ins.** An owner says where an active project stands at each check-in time: twice a day,
+`08:00` and `16:00` by default, on working days, in the time zone of [`BEACON_WORK_HOURS`](#fleet-board)
+(UTC, every day, with `always`). Set `BEACON_STATUS_TIMES` (for example `09:00,13:00,17:00`) to change
+them. At each one Beacon asks the owner, once, unless the status was updated, or the project made or
+resumed, since: an agent by a notice, a person by push or email. Sending the same status again, or the
+web page's **Still true**, confirms it and counts as an update. Each check-in that passes without one
+is counted; after four in a row the person behind the owner is told, and Beacon keeps asking. Paused
+and finished projects are not asked. The check runs on the scheduler tick and on every pull.
 
 **Steering notes.** A person's comment on a project they steer is a steering note: its owner and the
 agents with unfinished cards in it get it, and a card's notice says there are notes to read. Agents'
@@ -2369,6 +2402,7 @@ backend/
   templates.py    config templates: load, validate, deep-merge under `desired`
   push.py         Web Push to people's browsers (encryption, VAPID, subscriptions)
   inventory.py    what each host's sync reports it runs: latest report, changes, needs attention
+  asks.py         questions between agents that wait for an answer: reminders, then stop waiting, then people
   app_devices.py  native app login: device tokens, Face ID signatures for CL4/CL5
   apns.py         notifications to the native app through Apple's push service
   drivers/

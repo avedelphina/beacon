@@ -347,3 +347,109 @@ def test_a_migrated_project_is_not_stalled_the_moment_it_gets_a_goal(world):
                    " VALUES ('Old', 'active', 'beacon', 0, 0)")
     projects.update(TOM, "Old", goal="Finish it", done_when="finished", owner="a1")
     assert projects.check_stalled() == 0
+
+
+# --- status check-ins ------------------------------------------------------------------------------
+
+def _at(hour, day=1, minute=0):
+    import datetime
+    return datetime.datetime(2026, 12, day, hour, minute, tzinfo=datetime.timezone.utc).timestamp()
+
+
+def _made_at_midnight(owner="a1", name="Backups"):
+    made = projects.create(owner, name, **GOAL)
+    with opstore.connect() as db:
+        db.execute("UPDATE projects SET created_at = ?, active_at = ?, updated_at = ? WHERE id = ?",
+                   (_at(0), _at(0), _at(0), made["id"]))
+    return made["id"]
+
+
+def test_the_owner_is_asked_for_a_status_at_each_check_in_and_only_once(world):
+    project = _made_at_midnight()
+    assert projects.check_status(_at(7, minute=59)) == 0          # made after the last check-in (yesterday 16:00)
+    assert projects.check_status(_at(8)) == 1
+    asked = _mail("a1")[-1]
+    assert "Status check-in" in asked and "project_update" in asked and "It has no status yet" in asked
+    assert projects.check_status(_at(8, minute=1)) == 0 and projects.check_status(_at(15)) == 0
+    assert projects.check_status(_at(16)) == 1 and len(_mail("a1")) >= 2
+    assert projects.find(project)["status_missed"] == 2            # 08:00 and 16:00, neither answered
+
+
+def test_a_status_since_the_check_in_is_enough_and_the_same_text_again_confirms_it(world, monkeypatch):
+    project = _made_at_midnight()
+    monkeypatch.setattr(projects.time, "time", lambda: _at(8, minute=5))
+    projects.update("a1", project, status="Restores tested on two of five hosts")
+    assert projects.check_status(_at(8, minute=10)) == 0            # said after 08:00
+    assert projects.check_status(_at(16)) == 1                      # but 16:00 asks again, with what it said
+    assert "Restores tested on two of five hosts" in _mail("a1")[-1]
+
+    monkeypatch.setattr(projects.time, "time", lambda: _at(16, minute=20))
+    confirmed = projects.update("a1", project, status="Restores tested on two of five hosts")
+    assert confirmed["status_at"] == _at(16, minute=20)
+    events = [e["body"] for e in projects.get("a1", project)["events"]]
+    assert any("status confirmed" in e for e in events)
+    assert projects.check_status(_at(16, minute=30)) == 0
+    assert projects.find(project)["status_missed"] == 1             # asked once, and answered since
+
+
+def test_confirming_is_for_those_who_steer_the_project(world):
+    project = _made_at_midnight()
+    projects.update("a1", project, status="Going well")
+    with pytest.raises(projects.NotAllowed):
+        projects.update("a2", project, status="Going well")
+    assert projects.update(TOM, project, status="Going well")["status"] == "Going well"
+
+
+def test_four_check_ins_in_a_row_without_a_status_tell_the_person_behind_the_owner(world):
+    _made_at_midnight()
+    slots = [_at(8, 1), _at(16, 1), _at(8, 2), _at(16, 2)]
+    for n, slot in enumerate(slots, start=1):
+        assert projects.check_status(slot) == 1
+        assert ("no status" in str(world["told"])) == (n == 4)
+    assert world["told"] == [([ANN], "Beacon: no status for project Backups")]
+    assert projects.check_status(_at(8, 3)) == 1 and len(world["told"]) == 1   # asked again, not told again
+
+
+def test_a_person_owner_is_told_by_notice_and_a_paused_project_is_not_asked(world):
+    projects.create(ANN, "Photos", owner=ANN, **GOAL)
+    with opstore.connect() as db:
+        db.execute("UPDATE projects SET created_at = ?, active_at = ?", (_at(0), _at(0)))
+    assert projects.check_status(_at(8)) == 1
+    assert world["told"] == [([ANN], "Beacon: status for project Photos")]
+    projects.update(ANN, "Photos", state="paused")
+    assert projects.check_status(_at(16)) == 0
+
+
+def test_the_check_in_times_come_from_the_environment(monkeypatch):
+    from backend import workhours
+    assert [t.strftime("%H:%M") for t in workhours.check_in_times()] == ["08:00", "16:00"]
+    monkeypatch.setenv("BEACON_STATUS_TIMES", "09:30, 12:00,17:00")
+    assert workhours.last_check_in(_at(13)) == _at(12)
+    assert workhours.last_check_in(_at(9, minute=29)) == _at(17) - 24 * 3600   # yesterday's last one
+    monkeypatch.setenv("BEACON_STATUS_TIMES", "tea time")
+    with pytest.raises(ValueError, match="BEACON_STATUS_TIMES"):
+        workhours.check_in_times()
+
+
+def test_check_ins_skip_the_days_nobody_works(monkeypatch):
+    from backend import workhours
+    monkeypatch.setenv("BEACON_WORK_HOURS", "Mon-Fri 08:00-17:00 UTC")
+    # 2026-12-05 is a Saturday: the last check-in was Friday's 16:00
+    assert workhours.last_check_in(_at(10, day=5)) == _at(16, day=4)
+    assert workhours.last_check_in(_at(8, day=7)) == _at(8, day=7)    # Monday morning
+
+
+def test_the_scheduler_tick_asks_for_statuses(world, monkeypatch):
+    calls = []
+    monkeypatch.setattr(projects, "check_status", lambda: calls.append(1))
+    scheduler.housekeeping()
+    assert calls == [1]
+
+
+def test_a_database_from_before_the_check_ins_gets_their_columns(fleet):
+    with opstore.connect() as db:
+        db.execute("ALTER TABLE projects DROP COLUMN status_nag_at")
+        db.execute("ALTER TABLE projects DROP COLUMN status_missed")
+    with opstore.connect() as db:
+        names = {r[1] for r in db.execute("PRAGMA table_info(projects)")}
+    assert {"status_nag_at", "status_missed"} <= names
