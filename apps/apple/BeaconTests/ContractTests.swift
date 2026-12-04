@@ -117,6 +117,12 @@ struct DecodingTests {
         #expect(GuestBar.label("tom@example.com", me: "ann@example.com") == "tom as guest")
     }
 
+    @Test func aChatSearchKeepsAPlusAndItsResultDecodes() throws {
+        #expect(Chat.searchPath("c++ & čaj") == "/api/chat/search?guests=true&q=c%2B%2B%20%26%20%C4%8Daj")
+        let hit = Data(#"{"id":7,"agent":"alpha","title":"t","origin":"app","updated_at":1.0,"unread":0,"last":"x","pinned":false,"guest":null,"message_id":3,"match":"…the hit"}"#.utf8)
+        #expect(try Client.decoder.decode(ChatThread.self, from: hit).match == "…the hit")
+    }
+
     @Test func anAnswerThatIsNotAnObjectStillDecodes() throws {
         let json = String(decoding: try contract("workflow.json"), as: UTF8.self)
             .replacingOccurrences(of: "\"response\": null", with: "\"response\": \"just text\"")

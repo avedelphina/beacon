@@ -27,6 +27,7 @@ nonisolated struct ChatThread: Decodable, Identifiable, Sendable, Hashable {
     let pinned: Bool?          // an older Beacon: nil
     var guest: String? = nil   // a guest conversation: the operator's email (an older Beacon: nil)
     var helpUntil: Double? = nil  // while its owner lets the operator help: when that ends
+    var match: String? = nil   // a search result: the words around the hit
 }
 
 nonisolated struct HelpHours: Encodable, Sendable { let hours: Int }
@@ -71,6 +72,13 @@ nonisolated struct ChatSend: Encodable, Sendable {
 nonisolated enum Chat {
     /// A long poll waits up to 25 s on Beacon; give it room.
     static let pollTimeout: TimeInterval = 40
+
+    /// The search request. Encoded by hand: a "+" left in a query would arrive as a space.
+    static func searchPath(_ words: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return "/api/chat/search?guests=true&q=" + (words.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")
+    }
 
     /// The agents to offer while an "@name" is being typed at the end of `text`: by id, or by the
     /// name they go by. What gets written is the id.
@@ -184,6 +192,9 @@ struct ChatsView: View {
     @State private var path = NavigationPath()
     @State private var locked = false
     @State private var problem: String?
+    @State private var search = ""
+    @State private var found: [ChatThread] = []
+    @State private var answered = ""   // the words `found` answers
     #if os(macOS)
     @State private var selected: ChatTarget?
     @State private var shown = 0                    // bumped to start a conversation view afresh
@@ -256,7 +267,7 @@ struct ChatsView: View {
             if locked {
                 Button("Unlock with \(Biometry.name)", systemImage: "lock") { Task { await unlock() } }
             }
-            ForEach(threads) { thread in
+            ForEach(searching ? found : threads) { thread in
                 let target = ChatTarget(agent: thread.agent, thread: thread.id)
                 #if os(macOS)
                 ThreadRow(thread: thread).tag(target)
@@ -304,8 +315,18 @@ struct ChatsView: View {
             #endif
         }
             .sizesRows(onceFilled: !threads.isEmpty)
+            .searchable(text: $search, prompt: "Search conversations")
+            // Waits for a pause in the typing: a new letter cancels the search before it.
+            .task(id: search) {
+                guard searching else { found = []; answered = ""; return }
+                try? await Task.sleep(for: .milliseconds(300))
+                if !Task.isCancelled { await find() }
+            }
             .overlay {
-                if threads.isEmpty && !locked && problem == nil {
+                if searching && answered == search && found.isEmpty && !locked && problem == nil {
+                    ContentUnavailableView("Nothing found", systemImage: "magnifyingglass",
+                                           description: Text("Beacon keeps the last 30 days of chat."))
+                } else if !searching && threads.isEmpty && !locked && problem == nil {
                     ContentUnavailableView("No conversations", systemImage: "bubble.left.and.bubble.right",
                                            description: Text(agents.isEmpty
                                                ? "An agent you own appears here once chat is turned on for it."
@@ -365,8 +386,26 @@ struct ChatsView: View {
             }
     }
 
+    private var searching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private func find() async {
+        guard let client = session.client else { return }
+        let asked = search
+        do {
+            let answer: [ChatThread] = try await inChat(client, asking: !locked) { try await client.get(Chat.searchPath(asked)) }
+            if asked == search { found = answer; answered = asked }
+        } catch APIError.loggedOut {
+            session.forget()
+        } catch APIError.refused(404, _) {
+            problem = "This Beacon cannot search chats yet: update it."
+        } catch {
+            if !Task.isCancelled { problem = error.localizedDescription }
+        }
+    }
+
     private func load() async {
         guard let client = session.client else { return }
+        if searching { await find() }
         do {
             // Guest conversations too (docs/guest-help.md); an older Beacon ignores the question.
             agents = try await client.get("/api/chat/agents?guests=true")
@@ -451,8 +490,8 @@ struct ThreadRow: View {
                         .accessibilityLabel("\(thread.unread) unread")
                 }
             }
-            Text(AgentText.render(thread.last)).font(.footnote)
-                .foregroundStyle(thread.unread > 0 ? .primary : .secondary).lineLimit(1)
+            Text(AgentText.render(thread.match ?? thread.last)).font(.footnote)
+                .foregroundStyle(thread.unread > 0 ? .primary : .secondary).lineLimit(thread.match == nil ? 1 : 3)
         }
         }
     }

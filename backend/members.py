@@ -114,6 +114,7 @@ _ROUTES = [(method, re.compile(pattern), subject) for method, pattern, subject i
     ("PUT", r"/api/agents/[^/]+/yolo", None),
     ("GET", r"/api/yolo", None),
     ("GET", r"/api/chat/threads", None),
+    ("GET", r"/api/chat/search", None),            # only in what that list shows
     ("POST", r"/api/chat/threads", None),
     ("GET", r"/api/chat/threads/\d+", None),
     ("POST", r"/api/chat/threads/\d+/messages", None),

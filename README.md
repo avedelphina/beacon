@@ -967,6 +967,8 @@ plugin, quoting the message.
   (`mailbox_ttl`, 72 h by default) and can be taken back until delivered.
 - Conversations are kept **30 days** in `state/beacon.db`, so your backups hold
   them too.
+- Search (web and app) looks in conversation names and in what was said, ignoring
+  case and diacritics, only in conversations you can open. Tool activity is not searched.
 - The only slash commands accepted are `/stop`, `/new`, `/approve` and `/deny`.
 - The app asks for no Face ID or Touch ID to read or write chat: the device's own lock screen guards it,
   and a key in its Secure Enclave opens chat silently, so a copied login token alone cannot. The device
@@ -980,6 +982,7 @@ plugin, quoting the message.
 
 | Route | Who | |
 |---|---|---|
+| `GET /api/chat/search?q=` | a person | their conversations that match, with `match` (words around the newest hit) and `message_id` |
 | `PATCH /api/chat/threads/{id}` | whose conversation it is | `title`: your name for it; `pinned`: keep it on top |
 | `POST /api/chat/unlock` | owner | the app's signed request that opens chat: silently (`X-Beacon-Presence-Signature`) or after Face ID |
 | `PUT /api/app/devices/self/presence-key` | a device, after Face ID | the key that opens chat silently |

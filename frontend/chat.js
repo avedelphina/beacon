@@ -77,6 +77,18 @@
     const unread = threads.filter((t) => t.unread > 0 && !t.guest).length;
     $("chat-badge").textContent = unread;
     $("chat-badge").hidden = unread === 0;
+    if (searched()) await search();
+    else drawList();
+  }
+
+  // ---- search ----
+  let found = [];
+  const searched = () => $("chat-search").value.trim();
+  async function search() {
+    const asked = searched();
+    const answer = asked ? await json(`/api/chat/search?q=${encodeURIComponent(asked)}`) : [];
+    if (asked !== searched()) return;  // typed on meanwhile: that search answers
+    found = answer;
     drawList();
   }
 
@@ -88,7 +100,8 @@
     select.replaceChildren(...own.map(option),
       ...(others.length ? [el("optgroup", { label: "As a guest (someone else's agent)" }, ...others.map(option))] : []));
     if (agents.some((a) => a.id === chosen)) select.value = chosen;
-    $("chat-threads").replaceChildren(...threads.map((t) => {
+    const listed = searched() ? found : threads;
+    $("chat-threads").replaceChildren(...listed.map((t) => {
       const unread = !t.guest && t.unread > 0;
       const button = el("button", { type: "button",
         className: "chat-thread" + (open?.thread === t.id ? " current" : "") + (unread ? " unread" : "") },
@@ -100,11 +113,12 @@
             unread ? el("span", { className: "tab-badge", textContent: t.unread, ariaLabel: `${t.unread} unread` }) : ""),
           t.guest ? el("span", { className: "chat-note", textContent: t.guest === me ? "you, as a guest" : `with ${t.guest}` }) : null,
           el("span", { className: "chat-thread-title", textContent: t.title }),
-          el("span", { className: "hint", textContent: t.last })));
+          el("span", { className: "hint", textContent: t.match ?? t.last })));
       button.addEventListener("click", () => show(t.agent, t.id));
       return el("li", {}, button);
     }));
-    if (!threads.length) $("chat-threads").replaceChildren(el("li", { className: "hint", textContent: "No conversations yet." }));
+    if (!listed.length) $("chat-threads").replaceChildren(
+      el("li", { className: "hint", textContent: searched() ? "Nothing found in the last 30 days." : "No conversations yet." }));
   }
 
   // ---- one conversation ----
@@ -381,6 +395,11 @@
     if (!carriesFiles(e)) return;
     e.preventDefault();
     attach(e.dataTransfer.files[0]);
+  });
+  let typing;
+  $("chat-search").addEventListener("input", () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => run(search), 250);
   });
   $("chat-new").addEventListener("submit", (e) => {
     e.preventDefault();

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Search in chats**, on the web page and in the Apple app: it looks in conversation names and in what was
+  said, ignoring case and diacritics, only in conversations you can open, and shows the words around the hit.
+  Tool activity is not searched, and Beacon keeps 30 days of chat. `GET /api/chat/search?q=` serves it.
+
 ## [0.65.0] — 2026-12-02
 
 An agent can check another agent's approval in Beacon itself, and the Apple app's request list marks only what
