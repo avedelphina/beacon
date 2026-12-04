@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 from pydantic import AliasChoices, BaseModel, Field, field_validator, ValidationError
 from starlette.concurrency import run_in_threadpool
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import app_devices, asks, audit, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, hermes_approvals, intake, inventory, links, mailbox, members, mesh, notify, onboarding, opstore, policy, profiles, projects, push, scheduler, secret_pipe, store, templates, terminal, workflow, workhours, yolo
@@ -185,6 +186,19 @@ app.include_router(chat.router)
 app.include_router(profiles.router)
 app.include_router(hermes_approvals.router)
 app.include_router(yolo.router)
+class _GetGZip(GZipMiddleware):
+    """Compresses what is fetched: the long lists a phone reads again and again. GET only, because the
+    streamed operations (deploy, update, restart, decommission) are POSTs, and the compressor in the
+    Starlette that Beacon ships holds their lines back until much has gathered."""
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] == "GET":
+            await super().__call__(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
+
+
+app.add_middleware(_GetGZip, minimum_size=1000, compresslevel=5)  # added first: innermost, so it sees whole answers
 app.add_middleware(auth.CSRFMiddleware)
 app.add_middleware(auth.AuthMiddleware)
 # Outermost — added last, so it runs first, request.session exists by

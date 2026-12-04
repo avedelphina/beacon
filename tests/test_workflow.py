@@ -853,3 +853,25 @@ def test_an_enrollment_request_is_not_rewritten():
     request = _new_request(_card(), capability="enroll")
     with pytest.raises(workflow.WorkflowError, match="enroll_request"):
         workflow.revise(request["id"], actor="agent-a", **workflow.plan_binding({"v": 2}))
+
+
+def test_a_list_looks_up_its_caller_once_however_long_it_is(monkeypatch):
+    for _ in range(3):
+        workflow.create(card_id=_card()["id"], kind="approval", requester="agent-a", eligible_responder="human",
+                        capability="push_config", clearance=4, title="Push", summary="Exact plan", options=[],
+                        target={}, **_binding())
+    asked = []
+    real = workflow._delegate
+    monkeypatch.setattr(workflow, "_delegate", lambda actor: asked.append(actor) or real(actor))
+    assert len(workflow.list_requests(actor="reviewer@example.com", human=True)) == 3
+    assert len(asked) == 2  # once to choose the rows, once to annotate them
+
+
+def test_what_is_fetched_is_compressed_and_what_is_posted_is_not(client):
+    fetched = client.get("/app.js", headers={"Accept-Encoding": "gzip"})
+    assert fetched.headers["content-encoding"] == "gzip" and "function" in fetched.text
+    assert "content-encoding" not in client.get("/app.js", headers={"Accept-Encoding": "identity"}).headers
+    posted = client.post("/api/board/cards", json={"title": "Long", "body": "line\n" * 1000},
+                         headers={"Accept-Encoding": "gzip"})
+    assert posted.status_code == 200, posted.text
+    assert len(posted.content) > 1000 and "content-encoding" not in posted.headers
