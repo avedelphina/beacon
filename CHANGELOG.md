@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **The list of workflow requests is fast again:** Beacon looked up who was asking once for every request in
+  the list, which was nearly all of its time and grew with each new one. The Requests list in the app and the
+  Workflows page load much sooner.
+- **Fetched answers are compressed** (gzip), so long lists are a fraction of the size on a phone. Streamed
+  operations such as deploy and restart are not touched.
+
 ### Added
 
 - **Search in chats**, on the web page and in the Apple app: it looks in conversation names and in what was

@@ -146,11 +146,14 @@ def _delegate_note(request: dict, actor: str, delegate: tuple[str, int]) -> dict
     return {"acting_for": email, "ceiling": ceiling, "can_answer": why is None, "why_not": why}
 
 
-def _annotate(request: dict, actor: str | None) -> dict:
+def _annotate(requests: list[dict], actor: str | None) -> list[dict]:
+    """Adds to each request what a client agent may do with it. Who the caller is gets looked up once
+    for the whole list: looked up per request, it was nearly all the time a long list took."""
     delegate = _delegate(actor) if actor else None
     if delegate is not None:
-        request["delegate"] = _delegate_note(request, actor, delegate)
-    return request
+        for request in requests:
+            request["delegate"] = _delegate_note(request, actor, delegate)
+    return requests
 
 
 def _visible(request: dict, actor: str, human: bool = False) -> bool:
@@ -591,7 +594,7 @@ def list_requests(*, card_id: int | None = None, state: str | None = None,
     found = [_decode(row) for row in rows]
     if actor is not None:
         found = [r for r in found if _role(r["eligible_responder"]) is None or _visible(r, actor, human)]
-    return [_annotate(r, actor) for r in found]
+    return _annotate(found, actor)
 
 
 def get(request_id: int, actor: str | None = None, human: bool = False) -> dict:
@@ -609,7 +612,7 @@ def get(request_id: int, actor: str | None = None, human: bool = False) -> dict:
         item = dict(event)
         item["payload"] = json.loads(item.pop("payload_json"))
         result["events"].append(item)
-    return _annotate(result, actor)
+    return _annotate([result], actor)[0]
 
 
 def respond(request_id: int, *, actor: str, human: bool, action: str,
