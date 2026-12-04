@@ -17,11 +17,12 @@ import logging
 import mimetypes
 import re
 import time
+import unicodedata
 import uuid
 from typing import Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from . import app_devices, audit, auth, members, mesh, notify, opstore, profiles, store
@@ -455,6 +456,55 @@ def threads(email: str, agent_id: str | None = None, guests: bool = False) -> li
         rows = db.execute("SELECT * FROM chat_threads WHERE owner = ? OR guest = ? ORDER BY pinned DESC, updated_at DESC",
                           (email, email))
         return [_thread_view(db, r) for r in rows.fetchall() if shown(r)]
+
+
+_MARKS = re.compile(r"[\u0300-\u036f]")
+
+
+def _fold(text: str) -> str:
+    """For search: no case and no diacritics, so "cert" finds "Čert"."""
+    return _MARKS.sub("", unicodedata.normalize("NFKD", text).casefold())
+
+
+def _snippet(text: str, wanted: str) -> str:
+    """The words around the first hit. Folding changes lengths, so the place is counted in the original."""
+    at, folded = _fold(text).find(wanted), 0
+    for index, char in enumerate(text):
+        folded += len(_fold(char))
+        if folded > at:
+            break
+    start = max(0, index - 50)
+    return ("…" if start else "") + text[start:start + 160] + ("…" if start + 160 < len(text) else "")
+
+
+def search(email: str, query: str, guests: bool = False) -> list[dict]:
+    """The person's conversations, as `threads` lists them, whose name or something said in them
+    contains `query`; each with `match` (the words around the newest hit) and `message_id` (None:
+    only the name matched). A scan: Beacon keeps KEEP_SECONDS of chat, little enough to read."""
+    wanted = _fold(" ".join(query.split()))
+    if not wanted:
+        return []
+    visible = threads(email, guests=guests)  # the one rule of who sees what
+    hits: dict[int, tuple[int, str]] = {}
+    with opstore.connect() as db:
+        marks = ",".join("?" * len(visible))
+        rows = db.execute(f"SELECT id, thread_id, body, file FROM chat_messages WHERE thread_id IN ({marks})"
+                          " AND kind != 'activity' AND state != 'cancelled' ORDER BY id DESC",
+                          [t["id"] for t in visible])
+        for row in rows:
+            if row["thread_id"] in hits:
+                continue
+            name = json.loads(row["file"])["name"] if row["file"] else ""
+            text = " ".join(f"{name} {row['body']}".split())
+            if wanted in _fold(text):
+                hits[row["thread_id"]] = (row["id"], _snippet(text, wanted))
+    found = []
+    for thread in visible:
+        if hit := hits.get(thread["id"]):
+            found.append({**thread, "message_id": hit[0], "match": hit[1]})
+        elif wanted in _fold(thread["title"]):
+            found.append({**thread, "message_id": None, "match": thread["last"]})
+    return found
 
 
 def agents(email: str, guests: bool = False) -> list[dict]:
@@ -905,6 +955,11 @@ def chat_agents(request: Request, guests: bool = False) -> list[dict]:
 @router.get("/api/chat/threads")
 def chat_threads(request: Request, agent: str | None = None, guests: bool = False) -> list[dict]:
     return _answer(lambda: threads(_person(request), agent, guests=_guests(request, guests)))
+
+
+@router.get("/api/chat/search")
+def chat_search(request: Request, q: str = Query("", max_length=200), guests: bool = False) -> list[dict]:
+    return _answer(lambda: search(_person(request), q, guests=_guests(request, guests)))
 
 
 @router.post("/api/chat/threads")

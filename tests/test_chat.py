@@ -425,3 +425,26 @@ def test_activity_is_stored_but_neither_unread_nor_announced(chatting):
     assert listed["unread"] == 0 and listed["last"] == "hello" and chatting.told == []
     entry = messages(chatting, thread["id"])["messages"][-1]
     assert (entry["kind"], entry["text"], entry["final"]) == ("activity", "terminal · ls\nread_file", True)
+
+
+def test_search_finds_words_without_case_or_diacritics_in_ones_own_conversations_only(chatting):
+    def find(words, email=TOM):
+        return chatting.get("/api/chat/search", params={"q": words}, headers=browser(chatting, email)).json()
+
+    mine = start(chatting, "Please check the   ČERTIFICATE on the proxy").json()
+    other = start(chatting, "nothing here").json()
+    start(chatting, "certificate for Ann", agent="annsbot", email=ANN)
+    pull(chatting)
+    post(chatting, type="message", chat=f"t{other['id']}", text="x " * 200 + "Straße 100% done_", remote_id="r1")
+    post(chatting, type="message", chat=f"t{other['id']}", text="terminal: secretword", remote_id="r2", kind="activity")
+
+    [hit] = find("certificate on")
+    assert hit["id"] == mine["id"] and hit["message_id"] and "ČERTIFICATE on the proxy" in hit["match"]
+    [deep] = find("strasse 100%")
+    assert deep["id"] == other["id"] and deep["match"].startswith("…") and "Straße 100% done_" in deep["match"]
+    assert [t["id"] for t in find("certificate", ANN)] != [mine["id"]] and len(find("certificate", ANN)) == 1
+    assert find("secretword") == [] and find("   ") == [] and find("_x%") == []
+    chatting.patch(f"/api/chat/threads/{other['id']}", json={"title": "Quarterly plan"}, headers=browser(chatting, TOM))
+    [named] = find("quarterly")
+    assert named["id"] == other["id"] and named["message_id"] is None
+    assert chatting.get("/api/chat/search?q=certificate", headers=MCP).status_code == 403
