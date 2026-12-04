@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.66.0] — 2026-12-04
+
+The list of workflow requests loads much sooner, and chats can be searched.
+
+### Upgrading
+
+1. `git fetch --tags && git checkout v0.66.0 && docker compose up -d --build`
+2. **Reload open web pages** for the search box over the conversations.
+3. **Update the Apple app** to search chats. An older app keeps working, and gains the speed without an update.
+
+No database change (to go back to 0.65.0, check it out and rebuild), no host change and no gateway restart.
+
 ### Fixed
 
 - **The list of workflow requests is fast again:** Beacon looked up who was asking once for every request in
