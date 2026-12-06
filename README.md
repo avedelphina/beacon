@@ -1099,7 +1099,7 @@ is queued: if a host is unreachable the transfer fails and you try again.
 |---|---|
 | person → agent | Agents, Inspect, Secrets: paste. It lands in `beacon-secrets/inbox/<name>` |
 | agent → person | the agent writes `outbox/<name>` and calls `secret_offer`; you reveal it once, which removes the file |
-| agent → agent | the agent writes `outbox/<name>` and calls `secret_send`; it lands in the peer's `inbox/from-<sender>.<name>` |
+| agent → agent | the agent writes `outbox/<name>` and calls `secret_send`; it lands in the peer's `inbox/from-<sender>.<name>`. If either agent's host has no SSH, the file rides the two syncs instead (see the vault, below) |
 
 `beacon-secrets/` sits in the agent's Hermes home (its profile's, and inside its container if it
 has one), directories 0700, files 0600, at most 64 KiB each.
@@ -1113,6 +1113,40 @@ has one), directories 0700, files 0600, at most 64 KiB each.
   Agents that share an OS user can read each other's files. Nothing expires an inbox file. The
   skill tells agents to move files with redirection only; Beacon cannot enforce that, and an agent
   that prints a value sends it to its model provider.
+
+### Secret vault
+
+For the keys an agent needs in its environment (a provider key, a token), Beacon keeps a small store
+(`backend/vault.py`) and delivers it through the host sync, so it reaches agents Beacon has **no SSH** to
+(a host without SSH settings), which secret transfer cannot.
+
+1. A person stores a secret: Agents, Inspect, **Vault** (a name and the value). It is encrypted
+   (AES-256-GCM) with a key from `BEACON_SECRETS_KEY`; with no key the vault is off.
+2. They give it to an agent as an environment variable (`LLM_API_KEY`). One secret may go to many agents.
+3. The agent's sync pulls it with its own token, writes it into the agent's `.env` (Beacon's names only,
+   single-quoted) and restarts the gateway when a value changes; hosts restart when idle, as for any restart.
+   Taking the grant away removes the variable on the next pull.
+
+`GET /api/vault[?agent=]`, `PUT`/`DELETE /api/vault/{name}`, `PUT`/`DELETE /api/vault/{name}/grants/{agent}`.
+All of it is CL4: a person's browser session or the app with Face ID; the MCP token gets 403, and a member
+reaches none of it. The list shows names, notes and grants, never a value, and whether each host reported
+the current value (`delivered`).
+
+- **Needs.** The agent is in the mesh (has a `reach` block) and its host runs sync version 8 or later
+  (older syncs are sent nothing; with `update_sync` they update themselves).
+- **Agent to agent without SSH.** `secret_send` works when either agent has no SSH (sync version 9 on both
+  hosts, and the vault key set). Beacon tells the sender's sync to upload `outbox/<name>`, holds it encrypted
+  for at most a day, and the recipient's sync writes `inbox/from-<sender>.<name>` and reports it, after which
+  Beacon forgets it and the recipient gets a notice naming the file. The sender is told if the file is missing
+  or the day passes. The same checks as over SSH apply (access policy, no chat open to anyone), and the audit
+  row is finished when the file arrives, or fails.
+- **Refused.** Variables Beacon or the system uses (`A2A_*`, `BEACON_*`, `HERMES_*`, `PATH`, ...), values over
+  one line or containing `${`, and agents whose chat is open to anyone (they get nothing, and lose what they had).
+- **Limits.** Beacon holds the values, so someone with its database and `BEACON_SECRETS_KEY` has them all,
+  and the key is not rotatable yet. The pull carries the value, so run Beacon behind TLS or on an overlay
+  network. In `.env` the value is as readable as any other key there, and an agent that prints its environment
+  sends it to its model provider. Nothing but a person's action and the host's report is recorded: reads are
+  not audited. It is meant to be replaced by a real secret manager (OpenBao) behind the same grants.
 
 ### Client agents: an operator's own AI client
 

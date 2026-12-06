@@ -39,6 +39,7 @@ Usage: python3 sync.py <state-dir>   (holds sync.json, token, logs)
 
 from __future__ import annotations
 
+import base64
 import datetime
 import fcntl
 import hashlib
@@ -63,6 +64,13 @@ from pathlib import Path
 INBOUND_KEYS = ("A2A_PORT", "A2A_HOST", "A2A_AGENT_NAME", "A2A_PEER_TOKENS", "A2A_TRUSTED_PEERS",
                 "A2A_REPLY_TIMEOUT")
 BOARD_TOKEN_KEY = "BEACON_BOARD_TOKEN"
+# Secrets from Beacon's vault (backend/vault.py) become variables in .env. Beacon refuses these names
+# too; here again, because this file is the one that writes a file the gateway reads.
+SECRET_ENV = re.compile(r"[A-Z_][A-Z0-9_]{0,63}")
+SECRET_RESERVED = re.compile(r"(A2A_|BEACON_|HERMES_|LD_|DYLD_|PYTHON).*|PATH|HOME|SHELL|IFS|ENV|BASH_ENV")
+# Files agents send each other when one of them has no SSH (backend/vault.py).
+SECRET_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,159}")
+MAX_SECRET_FILE = 64 * 1024
 BOARD_SERVER = "beacon-board"
 CHAT_PLUGIN = "beacon-chat"
 CHAT_KEYS = ("BEACON_CHAT_URL", "BEACON_CHAT_TOKEN", "BEACON_CHAT_ALLOWED_USERS", "BEACON_CHAT_HOME_CHANNEL",
@@ -71,7 +79,7 @@ MAX_LOG_BYTES = 1_000_000
 MAX_SYNC_BYTES = 1_000_000
 UPDATE_RETRY_SECONDS = 3600
 # Announces that this sync delivers held messages itself (pull delivery).
-SYNC_VERSION = "7"
+SYNC_VERSION = "9"
 # How long to wait for the agent's answer before leaving it to the agent's
 # push to Beacon (backend/mailbox.py), so one long task never holds the sync.
 LOCAL_REPLY_TIMEOUT = 60
@@ -102,6 +110,22 @@ def entry_name(entry: str) -> str:
     return entry.split(":", 1)[0]
 
 
+def secrets_of(mesh: dict) -> dict:
+    """The vault secrets this pull carries that may be written: variable -> value."""
+    return {k: v for k, v in (mesh.get("secrets") or {}).items()
+            if SECRET_ENV.fullmatch(k) and not SECRET_RESERVED.fullmatch(k)
+            and isinstance(v, str) and v and not any(c in v for c in "\r\n\0")}
+
+
+def dotenv_quote(value: str) -> str:
+    """Single quotes, so a `#` or a space stays in the value; Hermes's loader reads `\\` and `\'` inside them."""
+    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def secret_digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()[:8]  # the same short hash Beacon keeps (vault.digest)
+
+
 def new_token_envs(mesh: dict) -> list:
     return [token_env(peer["name"]) for peer in mesh["outbound"]]
 
@@ -111,7 +135,9 @@ def owned_keys(mesh: dict, managed: dict) -> set:
     token variables it created before or creates now, the board token, and the
     chat settings while Beacon's chat plugin is, or is being, installed."""
     chat = set(CHAT_KEYS) if mesh.get("chat") or managed.get("chat") else set()
-    return set(INBOUND_KEYS) | set(managed["token_envs"]) | set(new_token_envs(mesh)) | {BOARD_TOKEN_KEY} | chat
+    # A vault variable of the same name as one the owner wrote is Beacon's from its grant on, and goes with the grant.
+    vault = set(managed["secret_envs"]) | set(secrets_of(mesh))
+    return set(INBOUND_KEYS) | set(managed["token_envs"]) | set(new_token_envs(mesh)) | {BOARD_TOKEN_KEY} | chat | vault
 
 
 def env_settings(mesh: dict, pull_token: str, managed: dict, current: dict) -> dict:
@@ -137,6 +163,10 @@ def env_settings(mesh: dict, pull_token: str, managed: dict, current: dict) -> d
         settings[token_env(peer["name"])] = peer["token"]
     if mesh.get("board") and pull_token:
         settings[BOARD_TOKEN_KEY] = pull_token
+    if mesh.get("secrets") is None:
+        # Beacon's vault is off (no key set): say nothing, and take nothing away from what it delivered before.
+        settings.update({k: current[k] for k in managed["secret_envs"] if k in current})
+    settings.update({k: dotenv_quote(v) for k, v in secrets_of(mesh).items()})
     if mesh.get("chat") and pull_token:
         settings.update({"BEACON_CHAT_URL": mesh["chat"]["url"], "BEACON_CHAT_TOKEN": pull_token,
                          "BEACON_CHAT_ALLOWED_USERS": "owner", "BEACON_CHAT_HOME_CHANNEL": "owner"})
@@ -185,7 +215,7 @@ def digest(entry: dict) -> str:
 
 def load_managed(state: Path) -> dict:
     path = state / "managed.json"
-    base = {"peers": {}, "inbound": [], "token_envs": []}
+    base = {"peers": {}, "inbound": [], "token_envs": [], "secret_envs": [], "secret_digests": {}}
     return {**base, **json.loads(path.read_text())} if path.exists() else base
 
 
@@ -676,6 +706,79 @@ def check_health(cfg: dict, state: Path, mesh: dict) -> None:
     (state / "health.json").write_text(json.dumps(health))
 
 
+def secrets_box(cfg: dict) -> Path:
+    """beacon-secrets beside .env, as secret transfer over SSH makes it: 0700 directories, 0600 files."""
+    root = Path(cfg["env_file"]).parent / "beacon-secrets"
+    for folder in (root, root / "inbox", root / "outbox"):
+        if not folder.exists():
+            folder.mkdir()
+            match_owner(folder, folder.parent)
+        os.chmod(folder, 0o700)
+    return root
+
+
+def upload_outbox(cfg: dict, pull_token: str, mesh: dict) -> None:
+    """Beacon was asked to move these files to another agent: send each, and remove it once Beacon has it.
+    A file that is not there is reported too, so the sender is told instead of waiting."""
+    orders = mesh.get("secret_outbox") or []
+    if not orders:
+        return
+    outbox = secrets_box(cfg) / "outbox"
+    for order in orders:
+        name, path, data = str(order["name"]), outbox / str(order["name"]), None
+        if SECRET_FILE.fullmatch(name) and path.is_file() and not path.is_symlink() \
+                and 0 < path.stat().st_size <= MAX_SECRET_FILE:
+            data = path.read_bytes()
+        request = urllib.request.Request(
+            f"{cfg['beacon']}/mesh/{cfg['agent']}/secrets/{order['id']}", method="POST",
+            data=json.dumps({"data": base64.b64encode(data).decode() if data else None}).encode(),
+            headers={"Authorization": f"Bearer {pull_token}", "Content-Type": "application/json"})
+        try:
+            urllib.request.urlopen(request, timeout=20).close()
+        except Exception as exc:  # the order stands, and the next run tries again
+            log(f"could not upload secret {name!r} to Beacon: {exc}")
+            continue
+        if data:
+            path.unlink(missing_ok=True)
+        log(f"secret {name!r} {'sent to Beacon' if data else 'not in the outbox'} (transfer {order['id']})")
+
+
+def write_inbox(cfg: dict, state: Path, mesh: dict) -> None:
+    """Files other agents sent: written whole or not at all, mode 0600. The ids go to Beacon with the next
+    pull, which then forgets them."""
+    items = mesh.get("secret_inbox") or []
+    if not items:
+        return
+    inbox, written = secrets_box(cfg) / "inbox", []
+    for item in items:
+        file = str(item.get("file", ""))
+        target, tmp = inbox / file, inbox / f".tmp.{os.getpid()}"
+        try:
+            if not SECRET_FILE.fullmatch(file) or target.is_symlink() or target.is_dir():
+                raise ValueError("not a file name it may write")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as out:
+                out.write(base64.b64decode(item["data"], validate=True))
+            match_owner(tmp, inbox)
+            os.replace(tmp, target)
+            written.append(str(int(item["id"])))
+            log(f"secret file {file!r} written to the inbox")
+        except (OSError, ValueError, KeyError) as exc:
+            tmp.unlink(missing_ok=True)
+            log(f"secret file {file!r} not written: {exc}")
+    if written:
+        (state / "secrets.received").write_text(",".join(written))
+
+
+def secrets_header(state: Path) -> dict:
+    """`VARIABLE:digest` for each vault secret this sync wrote, so Beacon can show that the host has the
+    current value. What was written, not a fresh look at .env: someone editing the file is not noticed."""
+    held = load_managed(state)["secret_digests"]
+    received = state / "secrets.received"
+    return {**({"X-Beacon-Secrets": ",".join(f"{k}:{d}" for k, d in sorted(held.items()))} if held else {}),
+            **({"X-Beacon-Secret-Received": received.read_text().strip()} if received.exists() else {})}
+
+
 def health_headers(state: Path) -> dict:
     """The last probe's result, for Beacon. Header-safe: one line of ASCII."""
     health = load_health(state)
@@ -937,6 +1040,7 @@ def sync(state: Path) -> int:
                                                   # Whether an earlier run's gateway restart is still owed.
                                                   "X-Beacon-Restart": "pending" if (state / "restart.pending").exists() else "none",
                                                   "X-Beacon-Sync-Hash": own_hash(),
+                                                  **secrets_header(state),
                                                   **health_headers(state)})
         try:
             with urllib.request.urlopen(request, timeout=20) as response:
@@ -945,6 +1049,7 @@ def sync(state: Path) -> int:
             log(f"Beacon unreachable, keeping the last applied config: {exc}")
             fall_back_to_direct(cfg, state)
             return 0
+        (state / "secrets.received").unlink(missing_ok=True)  # Beacon has what this pull reported
 
         # Beacon announces where it lives; follow it, so moving Beacon needs
         # no visit to each host. The old Beacon points here until all moved.
@@ -954,12 +1059,16 @@ def sync(state: Path) -> int:
             (state / "sync.json").write_text(json.dumps(cfg, indent=2))
 
         managed = load_managed(state)
+        secret_keys = set(managed["secret_envs"]) | set(secrets_of(mesh))
         env_path = Path(cfg["env_file"])
         kept, current = read_env(env_path, owned_keys(mesh, managed))
         settings = env_settings(mesh, pull_token, managed, current)
         if settings != current:
             write_env(env_path, kept, settings)
             log(f"wrote {len(settings)} A2A settings to {env_path}")
+        if mesh.get("secrets") is not None:
+            held = secrets_of(mesh)
+            managed["secret_envs"], managed["secret_digests"] = sorted(held), {k: secret_digest(v) for k, v in held.items()}
 
         before = dict(managed["peers"])
         apply_peers(cfg, state, mesh, managed)
@@ -988,12 +1097,18 @@ def sync(state: Path) -> int:
         for name in install_skills(mesh.get("skills") or [], Path(cfg["env_file"]).parent / "skills"):
             log(f"skill installed or updated: {name}")
 
+        try:  # like the chat plugin below, files between agents must never stop the rest of the sync
+            upload_outbox(cfg, pull_token, mesh)
+            write_inbox(cfg, state, mesh)
+        except Exception as exc:
+            log(f"secret files: {exc}")
+
         try:
             chat_changed = install_chat(cfg, state, mesh, managed)
         except (OSError, subprocess.CalledProcessError) as exc:  # chat must never stop the rest of the sync
             log(f"chat plugin: {exc}")
             chat_changed = False
-        restarting = (any(settings.get(k) != current.get(k) for k in (*INBOUND_KEYS, *CHAT_KEYS))
+        restarting = (any(settings.get(k) != current.get(k) for k in (*INBOUND_KEYS, *CHAT_KEYS, *secret_keys))
                       or (board_changed and (board or previous)) or chat_changed)
         if restarting:
             restart(cfg, state)

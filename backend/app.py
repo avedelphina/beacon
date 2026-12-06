@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import contextlib
 import datetime
 import hashlib
@@ -17,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import app_devices, asks, audit, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, hermes_approvals, intake, inventory, links, mailbox, members, mesh, notify, onboarding, opstore, policy, profiles, projects, push, scheduler, secret_pipe, store, templates, terminal, workflow, workhours, yolo
+from . import app_devices, asks, audit, auth, availability, board, bus, chat, clients, cron_store, fleet, gitea_intake, hermes_approvals, intake, inventory, links, mailbox, members, mesh, notify, onboarding, opstore, policy, profiles, projects, push, scheduler, secret_pipe, store, templates, terminal, vault, workflow, workhours, yolo
 from .board_mcp import board_app
 from .drivers import NoSSH, for_agent
 from .schemas import Agent, AgentClient, CronJob, Host, SecretError
@@ -1274,13 +1275,15 @@ class InboxReport(BaseModel):
 
 
 @app.get("/mesh/{id_}")
-def mesh_config(id_: str, background: BackgroundTasks, authorization: str | None = Header(None),
+def mesh_config(id_: str, background: BackgroundTasks, response: Response, authorization: str | None = Header(None),
                 x_beacon_sync_version: str | None = Header(None),
                 x_beacon_open_chat: str | None = Header(None, max_length=2048),
                 x_beacon_restart: str | None = Header(None, max_length=16),
                 x_beacon_health: str | None = Header(None, max_length=16),
                 x_beacon_health_detail: str | None = Header(None, max_length=512),
-                x_beacon_sync_hash: str | None = Header(None, max_length=64)) -> dict:
+                x_beacon_sync_hash: str | None = Header(None, max_length=64),
+                x_beacon_secrets: str | None = Header(None, max_length=4096),
+                x_beacon_secret_received: str | None = Header(None, max_length=1024)) -> dict:
     """An agent's own A2A mesh config, pulled by its host's sync job. Outside
     /api/ on purpose: the only credential is that agent's derived pull token —
     not a session, not the MCP bearer — because the body holds tokens no one
@@ -1315,6 +1318,17 @@ def mesh_config(id_: str, background: BackgroundTasks, authorization: str | None
     except Exception:  # a reminder problem must never cost an agent its config
         logger.exception("reminders on %s's pull failed", id_)
     config = mesh.config(id_)
+    if (x_beacon_sync_version or "").isdigit() and int(x_beacon_sync_version) >= 8:
+        # Only a sync that knows `secrets` is sent any, and it reports what it holds (backend/vault.py).
+        vault.record_seen(id_, x_beacon_secrets)
+        config["secrets"] = vault.for_agent(id_) if vault.enabled() else None  # None: off, the host keeps what it has
+        response.headers["Cache-Control"] = "no-store"
+    if (x_beacon_sync_version or "").isdigit() and int(x_beacon_sync_version) >= 9:
+        # Files agents sent each other when one has no SSH: what to upload, and what to write down.
+        vault.transfer_received(id_, x_beacon_secret_received)
+        config["secret_outbox"] = vault.transfer_orders(id_)
+        config["secret_inbox"] = vault.transfer_inbox(id_)
+    background.add_task(vault.expire_transfers)
     # 2 and later deliver held messages themselves (3 adds the direct fallback, 4 restarts through systemd).
     if (x_beacon_sync_version or "").isdigit() and int(x_beacon_sync_version) >= 2:
         # The sync delivers held messages to the agent on its own host and
@@ -1325,6 +1339,27 @@ def mesh_config(id_: str, background: BackgroundTasks, authorization: str | None
         # by calling the agent, after this response.
         background.add_task(mailbox.deliver_pending, id_)
     return config
+
+
+class TransferUpload(BaseModel):
+    data: str | None = None  # the file, base64; null when the outbox has none of that name
+
+
+@app.post("/mesh/{id_}/secrets/{transfer_id}")
+async def mesh_secret_upload(id_: str, transfer_id: int, request: Request, authorization: str | None = Header(None)) -> dict:
+    """The sender's sync answers the upload it was told to make (backend/vault.py). Only that agent's pull token."""
+    if not mesh.may_pull(id_, authorization):
+        raise HTTPException(401, "not authorized for this agent's mesh config")
+    length = request.headers.get("content-length", "")
+    if not length.isdigit() or int(length) > vault.MAX_FILE * 2:
+        raise HTTPException(413, "a secret file is at most 64 KiB")
+    try:
+        body = TransferUpload.model_validate_json(await request.body())
+        data = base64.b64decode(body.data, validate=True) if body.data else None
+    except (ValidationError, ValueError):
+        raise HTTPException(422, "not a secret file")
+    vault.transfer_upload(id_, transfer_id, data)
+    return {"ok": True}
 
 
 @app.post("/mesh/{id_}/inventory")
@@ -1809,6 +1844,65 @@ def reveal_secret(id_: str, name: str, request: Request, response: Response, con
     audit.finish(action, "succeeded")
     response.headers["Cache-Control"] = "no-store"
     return {"name": name, "value": value}
+
+
+class VaultPutRequest(BaseModel):
+    value: str = Field(max_length=vault.MAX_CHARS)
+    note: str = Field("", max_length=200)
+    confirm: bool = False
+
+
+class VaultGrantRequest(BaseModel):
+    env: str = Field(max_length=64)
+    confirm: bool = False
+
+
+def _vault_change(request: Request, description: str, target: str | None, confirm: bool, change) -> dict:
+    """One vault change: a person only (CL4), described before it runs, recorded with names and never a value."""
+    _require_human_session(request, "vault_write")
+    if (gate := _confirm_gate("vault_write", confirm, description, target=target)) is not None:
+        return gate
+    action = audit.CURRENT.get()
+    try:
+        change(store.ACTOR.get())
+    except Exception:
+        audit.finish(action, "failed")
+        raise
+    audit.finish(action, "succeeded")
+    return {"ok": True}
+
+
+@app.get("/api/vault")
+def list_vault(request: Request, response: Response, agent: str | None = None) -> dict:
+    """Secret names, notes and grants (never values), and whether each host reported the current value."""
+    _refuse_mcp_secrets(request)
+    response.headers["Cache-Control"] = "no-store"
+    return {"enabled": vault.enabled(), "secrets": vault.listing(agent)}
+
+
+@app.put("/api/vault/{name}")
+def put_vault_secret(name: str, body: VaultPutRequest, request: Request) -> dict:
+    """Store or replace a secret in Beacon's vault (backend/vault.py). Hosts that hold it get the new value on their next pull."""
+    return _vault_change(request, f"store or replace secret {name!r} in the vault", None, body.confirm,
+                         lambda actor: vault.put(name, body.value, actor, body.note))
+
+
+@app.delete("/api/vault/{name}")
+def delete_vault_secret(name: str, request: Request, confirm: bool = False) -> dict:
+    return _vault_change(request, f"delete secret {name!r} from the vault and every grant of it", None, confirm,
+                         lambda actor: vault.delete(name))
+
+
+@app.put("/api/vault/{name}/grants/{agent_id}")
+def grant_vault_secret(name: str, agent_id: str, body: VaultGrantRequest, request: Request) -> dict:
+    return _vault_change(request, f"give secret {name!r} to {agent_id!r} as {body.env}", agent_id, body.confirm,
+                         lambda actor: vault.grant(name, agent_id, body.env, actor))
+
+
+@app.delete("/api/vault/{name}/grants/{agent_id}")
+def revoke_vault_secret(name: str, agent_id: str, request: Request, confirm: bool = False) -> dict:
+    return _vault_change(request, f"take secret {name!r} away from {agent_id!r}", agent_id, confirm,
+                         lambda actor: vault.revoke(name, agent_id))
 
 
 @app.post("/api/agents/{id_}/restart-agent")

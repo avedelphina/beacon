@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Secret vault.** Beacon keeps secrets (AES-256-GCM, key `BEACON_SECRETS_KEY`) and a person gives them to
+  agents as environment variables; the agent's host sync writes them into `.env` and restarts the gateway
+  when one changes. Unlike secret transfer it needs no SSH, so agents Beacon only talks to over A2A get
+  their keys too. People store and grant in Inspect, **Vault** (CL4, browser or Face ID); the list shows
+  names and whether the host has the current value, never a value. The host sync is version 8: older ones
+  are sent nothing until they update. New tables, so the database is schema 3 (an older Beacon refuses it).
+  See README, "Secret vault".
+- **`secret_send` between agents that have no SSH.** When either agent's host has no SSH settings, the file
+  travels on the two host syncs (sync version 9): the sender's sync uploads `outbox/<name>`, Beacon holds it
+  encrypted for at most a day, and the recipient's sync writes it into its inbox and reports it. The
+  recipient is told when it has arrived and the sender if it never does. Needs `BEACON_SECRETS_KEY`.
+
 ## [0.67.0] — 2026-12-06
 
 Claude Desktop connects with one file.

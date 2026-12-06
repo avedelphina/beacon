@@ -421,6 +421,21 @@
     </form>
 
     <div class="op-only">
+      <div class="inspect-logs-head">
+        <span class="hint">Vault</span>
+        <button type="button" class="link-btn" id="inspect-vault-list">What it gets</button>
+      </div>
+      <p class="hint">Kept encrypted in Beacon and written to the agent's .env by its sync, so it works without SSH. The gateway restarts when a value changes.</p>
+      <div id="inspect-vault-results" class="reconcile-results"></div>
+      <form id="inspect-vault-form" autocomplete="off">
+        <input name="name" placeholder="secret name, e.g. llm-key" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" aria-label="Vault secret name">
+        <input name="env" placeholder="variable, e.g. LLM_API_KEY" required maxlength="64" pattern="[A-Z_][A-Z0-9_]*" aria-label="Environment variable">
+        <textarea name="value" rows="2" placeholder="paste the secret (empty: give this agent one already stored)" aria-label="Vault secret value" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+        <button type="submit" class="btn">Store and give to agent</button>
+      </form>
+    </div>
+
+    <div class="op-only">
     <div class="inspect-logs-head">
       <span class="hint">Plugins</span>
       <button type="button" class="link-btn" id="inspect-plugins-list">List plugins</button>

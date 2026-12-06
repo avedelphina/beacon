@@ -96,6 +96,8 @@ backend/
                   MCP clients (bearer); a fresh server per app lifespan
   projects.py     projects: goal, done-when, owner, state; who may steer, move the goal,
                   and see (cards belong by name, cards.project)
+  vault.py        small secret store: encrypted values + grants to agents, delivered on the host
+                  sync's pull into the agent's .env (works without SSH); CL4, never returned by the API
   mesh.py         A2A mesh: same-network peers, derived tokens, /mesh pull config,
                   `install` CLI (host bootstrap)
   ssh.py          the one place that shells out to `ssh` (run + stream_script)
@@ -236,7 +238,8 @@ also raises `app_devices.API`.
   `fleet/hosts.yaml`, `fleet/agents/*.yaml`, `fleet/templates/*.yaml`,
   `fleet/cron_jobs/*.yaml`, `fleet/decommissioned/`, `tbot/data/`,
   `tbot/storage/`. Fleet records store `.env` key *names* only (`env_keys`) —
-  secret values never leave the host. A2A tokens are derived from one
+  secret values never leave the host, except the ones the vault (`backend/vault.py`) stores
+  encrypted and delivers on purpose. A2A tokens are derived from one
   Beacon env var, `BEACON_A2A_SECRET`, never stored in the fleet or returned by
   the API — except `GET /mesh/{agent}`, which returns only that agent's
   config and accepts only its own derived pull token (no session, no MCP

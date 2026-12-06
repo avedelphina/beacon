@@ -51,6 +51,9 @@ NOT_AGENTS = {
     "hermes_approvals": {"owner", "request_id", "command", "reason", "platform", "asked_by", "choice", "outcome", "kind",
                          "choices", "answer"},
     "agent_profiles": {"name", "avatar_type", "agent_name", "agent_avatar_type"},
+    "vault_secrets": {"name", "blob", "digest", "note", "updated_by"},
+    "vault_grants": {"secret", "env", "granted_by", "seen_digest"},
+    "vault_transfers": {"name", "blob"},
     "app_devices": {"id", "email", "name", "token_hash", "public_key", "presence_key", "apns_token", "apns_env", "sounds", "preview_key"},
 }
 
