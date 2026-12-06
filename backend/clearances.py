@@ -168,6 +168,12 @@ CAPABILITY_CLEARANCES: dict[str, tuple[Clearance, str]] = {
         "Shows a secret from an agent's host to a person, and removes the file. Browser session or "
         "Face ID only, so no token can read secrets.",
     ),
+    "vault_write": (
+        Clearance.CL4,
+        "A person stores, replaces or deletes a secret in Beacon's vault, or decides which agent gets it. "
+        "Browser session or Face ID only: the LLM-facing MCP token must neither plant nor hand out secrets. "
+        "Recorded with names only, never the value.",
+    ),
     "secret_send": (
         Clearance.CL2,
         "An agent moves a file of its own to an agent the access policy lets it call. Autonomous and "

@@ -14,7 +14,7 @@ from __future__ import annotations
 import base64
 import re
 
-from . import audit, mesh, notify, store
+from . import audit, mesh, notify, store, vault
 from .drivers import for_agent
 from .schemas import Agent, SecretError
 
@@ -71,10 +71,16 @@ def _fleet_agent(agent_id: str) -> Agent:
     return agent
 
 
+def direct(sender: str, recipient: str) -> bool:
+    """Both hosts take SSH, so the file can go straight across; otherwise it rides the syncs (backend/vault.py)."""
+    return all(store.get_host(store.get_agent(a).host).ssh is not None for a in (sender, recipient))
+
+
 def send(sender: str, recipient: str, name: str) -> str:
     """Agent to agent: sender's outbox/<name> becomes recipient's inbox/from-<sender>.<name>, so a
     peer can never overwrite what a person or another agent put there. The sender's file is removed
-    only once the recipient has it."""
+    only once the recipient has it. With an agent on a host Beacon has no SSH to, the file is held
+    encrypted until the recipient's sync has it (up to a day) and the path returned is where it will be."""
     _check_name(name)
     _fleet_agent(sender)
     target = _fleet_agent(recipient)
@@ -82,9 +88,14 @@ def send(sender: str, recipient: str, name: str) -> str:
         raise SecretError(f"you may not send a secret to {recipient!r}")
     if recipient in mesh.open_chats():
         raise SecretError(f"{recipient!r} has a chat open to anyone: it does not get secrets from agents")
+    relayed = not direct(sender, recipient)
+    if relayed and target.reach is None:
+        raise SecretError(f"{recipient!r} is not in the mesh, so no sync would bring it the secret")
     action = audit.record(sender, "agent", "secret_send", "CL2", recipient,
                           f"hand secret {name!r} from {sender} to {recipient}")
     try:
+        if relayed:
+            return _relay(sender, recipient, name, action)
         path = _write(recipient, f"from-{sender}.{name}", read(sender, name))
         remove(sender, name)
     except Exception:
@@ -92,6 +103,20 @@ def send(sender: str, recipient: str, name: str) -> str:
         raise
     audit.finish(action, "succeeded")
     return path
+
+
+def _relay(sender: str, recipient: str, name: str, action: int) -> str:
+    """Queue it. A sender Beacon can SSH into is read now; any other is told by its sync's next pull to
+    upload the file. The audit row is finished when the recipient's sync reports the file written."""
+    if store.get_host(store.get_agent(sender).host).ssh is not None:
+        data = read(sender, name)
+        vault.transfer_start(sender, recipient, name, action, data)
+        remove(sender, name)
+    else:
+        if store.get_agent(sender).reach is None:
+            raise SecretError(f"{sender!r} is not in the mesh, so no sync would fetch its file")
+        vault.transfer_start(sender, recipient, name, action, None)
+    return f"beacon-secrets/inbox/from-{sender}.{name}"
 
 
 def offer(agent_id: str, name: str) -> None:

@@ -74,4 +74,4 @@ def test_the_schema_version_moves_with_the_schema(fleet):
         shape = [(t, sorted(r[1] for r in conn.execute(f"PRAGMA table_info({t})"))) for t in tables]
         assert conn.execute("PRAGMA user_version").fetchone()[0] == opstore.SCHEMA_VERSION
     digest = hashlib.sha256(repr(shape).encode()).hexdigest()[:16]
-    assert (opstore.SCHEMA_VERSION, digest) == (2, "1ecd34fc51cd1ad5")
+    assert (opstore.SCHEMA_VERSION, digest) == (3, "b445e3f1e0dbb6e0")

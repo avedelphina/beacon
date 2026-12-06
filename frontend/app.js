@@ -65,6 +65,10 @@ const api = {
   listSecrets: (id) => json(`/api/agents/${id}/secrets`),
   putSecret: (id, name, value) => json(`/api/agents/${id}/secrets`, "POST", { name, value, confirm: true }),
   revealSecret: (id, name) => json(`/api/agents/${id}/secrets/${encodeURIComponent(name)}/reveal?confirm=true`, "POST"),
+  vaultList: (id) => json(`/api/vault?agent=${encodeURIComponent(id)}`),
+  vaultPut: (name, value) => json(`/api/vault/${encodeURIComponent(name)}`, "PUT", { value, confirm: true }),
+  vaultGrant: (name, agent, env) => json(`/api/vault/${encodeURIComponent(name)}/grants/${encodeURIComponent(agent)}`, "PUT", { env, confirm: true }),
+  vaultRevoke: (name, agent) => json(`/api/vault/${encodeURIComponent(name)}/grants/${encodeURIComponent(agent)}?confirm=true`, "DELETE"),
   restartAgent: (id) => json(`/api/agents/${id}/restart-agent?confirm=true`, "POST"),
   listPlugins: (id) => json(`/api/agents/${id}/plugins`),
   updatePlugin: (id, plugin) => json(`/api/agents/${id}/plugins/${plugin}/update?confirm=true`, "POST"),
@@ -521,6 +525,8 @@ function clearSecrets() {
   shown.hidden = true;
   document.getElementById("inspect-secrets-results").innerHTML = "";
   document.getElementById("inspect-secret-form").reset();
+  document.getElementById("inspect-vault-form").reset();
+  document.getElementById("inspect-vault-results").innerHTML = "";
 }
 document.querySelectorAll("#inspect-modal [data-close]").forEach((b) => b.addEventListener("click", clearSecrets));
 document.addEventListener("visibilitychange", () => { if (document.hidden) clearSecrets(); });
@@ -553,6 +559,43 @@ document.getElementById("inspect-secret-form").addEventListener("submit", async 
     const { path } = await api.putSecret(id, form.elements.name.value.trim(), form.elements.value.value);
     form.reset();
     document.getElementById("inspect-secrets-results").innerHTML = finding("ok", `saved as ${esc(path)}`);
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+// What the agent gets from Beacon's vault: names and whether its host reported the current value, never a value.
+async function showVault() {
+  const id = currentInspectId;
+  const el = document.getElementById("inspect-vault-results");
+  try {
+    const { enabled, secrets } = await api.vaultList(id);
+    if (id !== currentInspectId) return;
+    const rows = secrets.flatMap((s) => s.grants.map((g) => finding(g.delivered ? "ok" : "warn",
+      `${esc(s.name)} → ${esc(g.env)}`,
+      `<span class="hint">${g.delivered ? "on its host" : "not on its host yet"}</span> <button type="button" class="link-btn" data-revoke="${esc(s.name)}">Take away</button>`)));
+    el.innerHTML = (enabled ? "" : finding("warn", "the vault is off: set BEACON_SECRETS_KEY and restart Beacon")) +
+      (rows.join("") || finding("ok", "nothing from the vault"));
+    bindActions(el, { revoke: async (name) => {
+      if (!confirm(`Take ${name} away from ${id}? Its host removes it on the next sync.`)) return;
+      try { await api.vaultRevoke(name, id); showVault(); } catch (err) { alert(err.message); }
+    } });
+  } catch (err) {
+    el.innerHTML = finding("critical", esc(err.message));
+  }
+}
+document.getElementById("inspect-vault-list").addEventListener("click", showVault);
+
+document.getElementById("inspect-vault-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const id = currentInspectId;
+  const { name, env, value } = Object.fromEntries(new FormData(form));
+  try {
+    if (value) await api.vaultPut(name.trim(), value);
+    await api.vaultGrant(name.trim(), id, env.trim());
+    form.reset();
+    showVault();
   } catch (err) {
     alert(err.message);
   }

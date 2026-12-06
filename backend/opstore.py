@@ -21,7 +21,7 @@ STATE_DIR = Path(os.environ.get("BEACON_STATE_DIR", Path(__file__).resolve().par
 # Written into the database (PRAGMA user_version). Raise it with every change to the
 # tables or columns (tests/test_db.py holds you to it): a Beacon refuses a database
 # with a higher number than its own, instead of writing into one it does not know.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 class SchemaTooNew(RuntimeError):
@@ -527,6 +527,39 @@ CREATE TABLE IF NOT EXISTS app_devices (
     preview_key     TEXT                -- base64 AES-256 key for message previews; null: no previews
 );
 CREATE INDEX IF NOT EXISTS app_devices_by_email ON app_devices (email);
+
+-- The secret store (backend/vault.py): the value is AES-GCM ciphertext, never plaintext. A grant gives one
+-- agent one secret as one environment variable; seen_digest is what its host last reported holding.
+CREATE TABLE IF NOT EXISTS vault_secrets (
+    name       TEXT PRIMARY KEY,
+    blob       TEXT NOT NULL,       -- base64 nonce + ciphertext, the name bound in as associated data
+    digest     TEXT NOT NULL,       -- short hash of the value, to compare with what a host reports
+    note       TEXT NOT NULL DEFAULT '',
+    updated_by TEXT NOT NULL,
+    updated_at REAL NOT NULL
+);
+-- Secrets one agent sent another while one of them has no SSH (backend/vault.py): held encrypted until the
+-- recipient's host reports it has the file, and for a day at most. blob is NULL while the sender's host has
+-- yet to upload the file it was told to.
+CREATE TABLE IF NOT EXISTS vault_transfers (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    sender     TEXT NOT NULL,
+    recipient  TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    blob       TEXT,
+    action     INTEGER,             -- the audit row, finished when it arrives or lapses
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS vault_grants (
+    secret      TEXT NOT NULL,
+    agent       TEXT NOT NULL,
+    env         TEXT NOT NULL,
+    granted_by  TEXT NOT NULL,
+    granted_at  REAL NOT NULL,
+    seen_digest TEXT,
+    seen_at     REAL,
+    PRIMARY KEY (secret, agent)
+);
 """
 
 

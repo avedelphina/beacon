@@ -43,6 +43,8 @@ COLUMNS = {
     "yolo": ("agent",),
     "hermes_approvals": ("agent",),
     "agent_profiles": ("agent",),
+    "vault_grants": ("agent",),
+    "vault_transfers": ("sender", "recipient"),
 }
 # Several ids in one value: "a,b" (who an owner's message is for) and ",a,b," (who still has to take it).
 LISTS = {"chat_messages": ("agent", "pending")}

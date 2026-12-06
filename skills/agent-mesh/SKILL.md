@@ -160,6 +160,9 @@ A name is letters, digits, `.`, `-` and `_`, at most 64.
 - **To an agent:** write `outbox/<name>`, then `secret_send(to, name)`. It
   arrives as `inbox/from-<you>.<name>` and your copy is removed. Tell the peer
   the returned path.
+  If the answer says `queued`, one of you has no SSH: the file travels on
+  your syncs' next runs, and the peer is told when it has arrived. Do not
+  wait for it in the same turn.
 - **To a person:** write `outbox/<name>`, then `secret_offer(name)`. They are
   told, and reveal it in Beacon. Revealing removes your file.
 - **From a person:** ask them to paste it under Agents, Inspect, Secrets, with
@@ -169,7 +172,8 @@ A name is letters, digits, `.`, `-` and `_`, at most 64.
 
 These tools come with the board tools. If a transfer fails because a host is
 unreachable, Beacon has kept nothing: your outbox file is still there, so try
-again later.
+again later. A `queued` one is the exception: Beacon holds it, encrypted, for a
+day at most, and tells you if it never arrives.
 
 ## The board: work that lasts longer than a conversation
 

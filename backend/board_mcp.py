@@ -333,10 +333,13 @@ def build() -> MCPServer:
         """Move a secret to another agent without it passing through any conversation. First write it
         to `beacon-secrets/outbox/<name>` under your Hermes home with shell redirection (never print
         it). Beacon moves the file to the other agent's inbox as `from-<you>.<name>` and removes
-        yours. Tell the other agent only the returned path. Allowed for agents you may call."""
+        yours. Tell the other agent only the returned path. Allowed for agents you may call. If
+        either of you has no SSH, `queued` is true: the file travels on your syncs' next runs, and
+        the other agent is told when it has arrived."""
         author = _author(ctx)
         path = await run_in_threadpool(secret_pipe.send, author, to, name)
-        return {"to": to, "path": path}
+        queued = not await run_in_threadpool(secret_pipe.direct, author, to)
+        return {"to": to, "path": path, "queued": queued}
 
     @server.tool()
     async def secret_offer(ctx: Context, name: str) -> dict:
