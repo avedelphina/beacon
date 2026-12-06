@@ -1,7 +1,9 @@
 """Clients get random, revocable tokens, made from the page by the operator they act for."""
 
 import base64
+import io
 import json
+import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -145,3 +147,18 @@ def test_the_acts_for_field_must_be_an_email_and_the_ceiling_is_three():
         Agent.model_validate({"id": "x", "type": "client", "host": "clients", "client": {"max_clearance": 4}})
     assert Agent.model_validate({"id": "x", "type": "client", "host": "clients",
                                  "client": {"acts_for": " Tom@Example.COM "}}).client.acts_for == "tom@example.com"
+
+
+def test_the_desktop_extension_points_at_this_beacon_and_holds_no_token(ops, monkeypatch):
+    monkeypatch.setenv(mesh.PUBLIC_URL_ENV, "https://beacon.example.test")
+    token = _make(ops.tom, kind="claude")["token"]
+    got = ops.tom.get("/api/clients/desktop.mcpb")
+    assert got.status_code == 200 and "beacon.mcpb" in got.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(got.content)) as bundle:
+        manifest = json.loads(bundle.read("manifest.json"))
+        proxy = bundle.read(manifest["server"]["entry_point"])
+    assert manifest["user_config"]["url"]["default"] == "https://beacon.example.test/board/mcp"
+    assert manifest["user_config"]["token"]["sensitive"] is True
+    # Desktop refuses an option without both ("Invalid manifest: user_config: Required").
+    assert all(o["title"] and o["description"] for o in manifest["user_config"].values())
+    assert b"process.env.BEACON_TOKEN" in proxy and token.encode() not in got.content

@@ -22,12 +22,14 @@ CLI (runs where Beacon's env is; the output contains a token):
 import argparse
 import hashlib
 import hmac
+import io
 import json
 import logging
 import os
 import re
 import sys
 import time
+import zipfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -408,10 +410,45 @@ def client_settings(agent_id: str, secret: str) -> str:
         f"Bearer token: {secret}\n\n"
         "Claude Code:\n"
         f"  claude mcp add --transport http beacon-board {url} --header \"Authorization: Bearer {secret}\"\n\n"
+        "Claude Desktop: download the extension on the Agents tab, AI clients (or "
+        f"{url.removesuffix('/board/mcp')}/api/clients/desktop.mcpb),\n  open it, and paste the token when it asks.\n\n"
         "Any MCP client with streamable-HTTP servers (Codex and others): add a server named beacon-board with\n"
         f"  url {url} and the header  Authorization: Bearer {secret}\n\n"
         "Treat the token like a password: it acts as this agent on the board. It is shown only now; revoke\n"
         "it from the Agents tab if it leaks.\n")
+
+
+def desktop_extension(url: str, version: str) -> bytes:
+    """beacon.mcpb, a Claude Desktop extension: opened, it asks for the token and is connected. It holds
+    no secret (a downloaded file stays in Downloads); Desktop keeps what is typed in the OS keychain."""
+    manifest = {
+        "manifest_version": "0.3",
+        "name": "beacon-board",
+        "display_name": "Beacon board",
+        "version": version,
+        "description": "Your Beacon board and workflow requests, as your own client agent.",
+        "author": {"name": "Beacon"},
+        "server": {
+            "type": "node",
+            "entry_point": "server/index.js",
+            "mcp_config": {
+                "command": "node",
+                "args": ["${__dirname}/server/index.js"],
+                "env": {"BEACON_URL": "${user_config.url}", "BEACON_TOKEN": "${user_config.token}"},
+            },
+        },
+        "user_config": {
+            "url": {"type": "string", "title": "Board MCP address", "default": url, "required": True,
+                    "description": "Where this Beacon serves its board over MCP. Filled in for you; change it only if Beacon moves."},
+            "token": {"type": "string", "title": "Client token", "sensitive": True, "required": True,
+                      "description": "Starts with bcl_. Beacon shows it once: Agents tab, AI clients."},
+        },
+    }
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as bundle:
+        bundle.writestr("manifest.json", json.dumps(manifest, indent=2))
+        bundle.write(Path(__file__).with_name("desktop_proxy.js"), "server/index.js")
+    return out.getvalue()
 
 
 def main(argv: list[str] | None = None) -> int:
