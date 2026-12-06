@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [0.68.0] — 2026-12-06
+
+A secret vault, and secrets between agents that have no SSH.
+
+### Upgrading
+
+1. `python -m backend.db backup` (the database gets new tables, so an older Beacon will refuse it afterwards).
+2. `git fetch --tags && git checkout v0.68.0 && docker compose up -d --build`
+3. **Reload open web pages** for the Vault panel in Inspect.
+4. To use the vault, set `BEACON_SECRETS_KEY` in `.env` (see `.env.example`) and restart Beacon. Keep the key
+   with your other secrets, apart from the database and its backups: without it the stored secrets are lost.
+5. **Hosts:** the host sync is now version 9. Agents the policy lets `update_sync` fetch it on their own;
+   enrol the others again. Vault secrets need version 8, files between agents version 9. The upgrade itself
+   restarts no gateway; one restarts only when a vault value for it changes.
+
+The database gets schema version 3 on the first start. **To go back to 0.67.0,** stop Beacon, restore the
+backup from step 1 (`python -m backend.db restore <file>`), check out v0.67.0 and rebuild.
+
 ### Added
 
 - **Secret vault.** Beacon keeps secrets (AES-256-GCM, key `BEACON_SECRETS_KEY`) and a person gives them to
