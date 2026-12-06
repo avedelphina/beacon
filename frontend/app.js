@@ -2162,9 +2162,24 @@ async function renderDevices() {
   }));
 }
 
-function showClientToken(title, settings) {
+function copyButton(id, label, text) {
+  const button = document.getElementById(id);
+  button.textContent = label;
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = "Copied";
+    } catch (err) {
+      button.textContent = "Select and copy by hand";
+    }
+  };
+}
+
+function showClientToken(title, { token, settings }) {
   document.getElementById("client-token-title").textContent = title;
   document.getElementById("client-token-settings").textContent = settings;
+  copyButton("client-token-only", "Copy token only", token);
+  copyButton("client-token-copy", "Copy all", settings);
   openModal("client-token-modal");
 }
 
@@ -2172,7 +2187,7 @@ async function mintClientToken(id, rotate) {
   if (!confirm(rotate ? `Make a new token for ${id} and revoke all its other tokens?` : `Make a new token for ${id}?`)) return;
   try {
     const r = await json(`/api/clients/${encodeURIComponent(id)}/tokens`, "POST", { revoke_others: rotate, confirm: true });
-    showClientToken(`New token for ${id}`, r.settings);
+    showClientToken(`New token for ${id}`, r);
     renderClients();
   } catch (err) {
     alert(err.message);
@@ -2211,21 +2226,13 @@ document.getElementById("client-form").addEventListener("submit", async (e) => {
   try {
     const r = await json("/api/clients", "POST", { kind: f.kind.value, max_clearance: Number(f.max_clearance.value), label: f.label.value.trim(), confirm: true });
     closeModal("client-modal");
-    showClientToken(`${r.agent.id}: its first token`, r.settings);
+    showClientToken(`${r.agent.id}: its first token`, r);
     renderClients();
   } catch (err) {
     alert(err.message);
   }
 });
 
-document.getElementById("client-token-copy").addEventListener("click", async (e) => {
-  try {
-    await navigator.clipboard.writeText(document.getElementById("client-token-settings").textContent);
-    e.target.textContent = "Copied";
-  } catch (err) {
-    e.target.textContent = "Select and copy by hand";
-  }
-});
 document.querySelector('[data-tab="agents"]').addEventListener("click", renderClients);
 
 // ---- policy ----

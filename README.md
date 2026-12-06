@@ -1130,6 +1130,14 @@ cannot. The same page makes more tokens (**New token**), rotates them (**Rotate*
 others), revokes one, and turns the client off. On Beacon's host,
 `python -m backend.mesh client-token <id>` mints one without the page.
 
+**Claude Desktop.** Its connector screen has no field for a bearer header, so it gets an extension
+instead. In the dialog that shows the token, **download the extension** (`beacon.mcpb`, also at
+`/api/clients/desktop.mcpb` when signed in), open the file with Claude Desktop, and paste the token when
+it asks. Nothing else to install and no config file to edit: it runs on Desktop's own Node, forwards to
+`/board/mcp`, and holds no secret itself (Desktop keeps the token in the OS keychain). It also trusts the
+operating system's certificates where Desktop's Node can read them (22.15 or newer), for a Beacon behind
+a private CA.
+
 **Its token.** A client's token is random and shown once. Beacon keeps only a hash of it, so a lost
 token is replaced, not recovered, and the API never returns one. Each token is revoked on its own,
 with who made it and when it was last used on the page. It is not the derived pull token a fleet agent

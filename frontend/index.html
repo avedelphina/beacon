@@ -715,10 +715,12 @@
   <div class="modal">
     <h2 id="client-token-title">Token</h2>
     <p class="wf-flag">Shown only now. Beacon keeps a hash, so if you lose it you make another. Treat it like a password.</p>
-    <p class="hint">Paste this into the client (Claude Code: run the command; another client: add the server and the header):</p>
+    <p class="hint"><b>Claude Desktop:</b> <a href="/api/clients/desktop.mcpb" download>download the extension</a>, open it, and paste the token when it asks.</p>
+    <p class="hint">Any other client: paste this into it (Claude Code: run the command; another client: add the server and the header):</p>
     <pre id="client-token-settings" class="inspect-status"></pre>
     <div class="modal-actions">
-      <button type="button" class="btn" id="client-token-copy">Copy</button>
+      <button type="button" class="btn" id="client-token-only">Copy token only</button>
+      <button type="button" class="btn" id="client-token-copy">Copy all</button>
       <button type="button" class="btn primary" data-close>Done</button>
     </div>
   </div>

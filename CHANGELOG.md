@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## [0.67.0] — 2026-12-06
+
+Claude Desktop connects with one file.
+
+### Upgrading
+
+1. `git fetch --tags && git checkout v0.67.0 && docker compose up -d --build`
+2. **Reload open web pages** for the new download link and the **Copy token only** button.
+
+No database change (to go back to 0.66.0, check it out and rebuild), no host change and no gateway restart.
+
+### Added
+
+- **Claude Desktop connects with one file:** the dialog that shows a client's token offers a Beacon
+  extension (`beacon.mcpb`, also at `/api/clients/desktop.mcpb`). Open it in Claude Desktop and paste the
+  token; no Node install and no config file to edit. Desktop's connector screen has no field for the
+  bearer header Beacon uses, which is why it did not work before.
+- **Copy token only** button in the token dialog, next to **Copy all**.
+
 ## [0.66.0] — 2026-12-04
 
 The list of workflow requests loads much sooner, and chats can be searched.

@@ -102,7 +102,7 @@ async def _heartbeat() -> None:
             logger.exception("heartbeat failed")
 
 
-VERSION = "0.66.0"
+VERSION = "0.67.0"
 
 
 async def _record_actor(request: Request) -> None:
@@ -1532,6 +1532,13 @@ def clients_list() -> list[dict]:
     """The client agents, with what is known of each token (never the token): who made it, when it was
     last used, whether it is revoked."""
     return [_client_view(a) for a in store.list_agents() if a.client is not None]
+
+
+@app.get("/api/clients/desktop.mcpb")
+def client_desktop_extension(request: Request) -> Response:
+    url = f"{mesh.public_url() or str(request.base_url).rstrip('/')}/board/mcp"
+    return Response(mesh.desktop_extension(url, VERSION), media_type="application/zip",
+                    headers={"content-disposition": 'attachment; filename="beacon.mcpb"'})
 
 
 @app.post("/api/clients")
