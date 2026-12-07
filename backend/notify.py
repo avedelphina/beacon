@@ -290,8 +290,8 @@ def project_changed(project: dict, actor: str, person: str | None, note: str | N
     operators) is told. Informed, not asked."""
     try:
         people = ({person} if person else {p.casefold() for p in _operators()}) - {actor.casefold()}
-        _tell(people, f"Beacon: project {project['name'][:60]} is {project['state']}",
-              f"{actor} marked Beacon project %{project['id']} \"{project['name']}\" {project['state']}. This is for your "
+        _tell(people, f"Beacon: {project['kind']} {project['name'][:60]} is {project['state']}",
+              f"{actor} marked Beacon {project['kind']} %{project['id']} \"{project['name']}\" {project['state']}. This is for your "
               "information; nothing waits for you.\n"
               + (f"\nGoal (written by whoever set it): {project['goal'][:400]}\n" if project["goal"] else "")
               + (f"\nNote: {note[:400]}\n" if note else "")
@@ -336,8 +336,10 @@ def asks_stuck(asks: list[dict], now: float) -> None:
 def project_status_due(project: dict, person: str) -> None:
     """The owner of a project, a person, is asked for its status at a check-in time."""
     try:
-        _tell({person.casefold()}, f"Beacon: status for project {project['name'][:60]}",
-              f"It is time to say where Beacon project %{project['id']} \"{project['name']}\" stands. Open the Projects tab "
+        review = project["kind"] == "activity"
+        _tell({person.casefold()}, f"Beacon: {'weekly review of' if review else 'status for'} {project['kind']} {project['name'][:60]}",
+              f"It is time to say where Beacon {project['kind']} %{project['id']} \"{project['name']}\" stands"
+              + (" (its weekly review)" if review else "") + ". Open the Projects tab "
               "and update its status, or confirm the one it has.\n"
               + (f"\nCurrent status: {project['status'][:400]}\n" if project["status"] else "\nIt has no status yet.\n")
               + f"\n{_open('project', project['id'])}\n", about={"project": project["id"]})
@@ -349,9 +351,11 @@ def project_status_late(project: dict, person: str | None, missed: int) -> None:
     """The owner has not given a status for several check-ins in a row."""
     try:
         people = {person} if person else {p.casefold() for p in _operators()}
-        _tell(people, f"Beacon: no status for project {project['name'][:60]}",
-              f"{project['owner']} has not updated the status of Beacon project %{project['id']} \"{project['name']}\" for "
-              f"{missed} check-ins in a row. This is for your information; Beacon keeps asking at each check-in.\n"
+        review = project["kind"] == "activity"
+        _tell(people, f"Beacon: no {'review' if review else 'status'} for {project['kind']} {project['name'][:60]}",
+              f"{project['owner']} has not updated the status of Beacon {project['kind']} %{project['id']} \"{project['name']}\" for "
+              f"{missed} {'weekly reviews' if review else 'check-ins'} in a row. This is for your information; Beacon keeps asking "
+              f"at each {'review' if review else 'check-in'}.\n"
               + (f"\nLast status: {project['status'][:400]}\n" if project["status"] else "\nIt has no status.\n")
               + f"\nOpen the project: {_open('project', project['id'])}\n", about={"project": project["id"]})
     except Exception:

@@ -315,6 +315,7 @@ a.btn { text-decoration: none; text-align: center; }
 .modal-section { margin: 0.5rem 0 -0.45rem; font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--slate-2); }
 
 .modal label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.85rem; font-weight: 500; color: var(--slate); }
+.modal label[hidden] { display: none; }  /* the line above would beat a bare hidden */
 .hint { color: var(--slate-2); font-weight: 400; }
 /* A field's note reads under the field, not between its name and the box. */
 .modal label:not(.check) > .hint { order: 1; margin-top: -0.1rem; font-size: 0.78rem; }

@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Activities:** ongoing work that never finishes (housekeeping, watching something, a standing duty) is a
+  kind of project. It has a purpose and objectives (milestones) but no done-when, it is never done (paused or
+  retired instead), it is never chased as stalled, and its owner is asked for a **weekly review** on Monday
+  instead of a status twice a day. Same list, number (`%12`), owner, cards, steering notes and pause as a
+  project. `project_create(kind="activity")`, `project_update(kind=...)` to change between the two; the web
+  Projects tab has a filter, **+ New activity** and the matching labels. Agent skill 1.33.0. The database
+  gets schema version 4 (a new column on `projects`; an older Beacon refuses it).
+
 ## [0.68.0] — 2026-12-06
 
 A secret vault, and secrets between agents that have no SSH.

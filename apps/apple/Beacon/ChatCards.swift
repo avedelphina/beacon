@@ -74,7 +74,7 @@ nonisolated enum ChatCards {
     /// rest itself, as information. Quoting it here would pass on whatever someone wrote in it as if
     /// you had said it.
     static func draft(card: Int) -> String { "About Beacon card #\(card): " }
-    static func draft(project: Int) -> String { "About Beacon project %\(project): " }
+    static func draft(project: Int, activity: Bool = false) -> String { "About Beacon \(activity ? "activity" : "project") %\(project): " }
     static func draft(request: Int, card: Int) -> String { "About your Beacon request !\(request) on card #\(card): " }
 }
 

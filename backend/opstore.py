@@ -21,7 +21,7 @@ STATE_DIR = Path(os.environ.get("BEACON_STATE_DIR", Path(__file__).resolve().par
 # Written into the database (PRAGMA user_version). Raise it with every change to the
 # tables or columns (tests/test_db.py holds you to it): a Beacon refuses a database
 # with a higher number than its own, instead of writing into one it does not know.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 class SchemaTooNew(RuntimeError):
@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS projects (
     owner       TEXT,                        -- agent id or email; NULL = the operators
     goal_by     TEXT,                        -- who set goal and done_when: only they change them (projects.may_set_goal)
     state       TEXT NOT NULL,               -- active | paused | done | abandoned
+    kind        TEXT NOT NULL DEFAULT 'project',  -- project | activity: ongoing work that is never done (projects.py)
     paused_by   TEXT,
     status      TEXT,                        -- the owner's current summary
     status_at   REAL,
@@ -651,7 +652,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
     project_columns = {row[1] for row in conn.execute("PRAGMA table_info(projects)")}
     if project_columns and "merged_into" not in project_columns:
         conn.execute("ALTER TABLE projects ADD COLUMN merged_into INTEGER")
-    for column, decl in (("status_nag_at", "REAL"), ("status_missed", "INTEGER NOT NULL DEFAULT 0")):
+    for column, decl in (("status_nag_at", "REAL"), ("status_missed", "INTEGER NOT NULL DEFAULT 0"),
+                         ("kind", "TEXT NOT NULL DEFAULT 'project'")):
         if project_columns and column not in project_columns:
             conn.execute(f"ALTER TABLE projects ADD COLUMN {column} {decl}")
     thread_columns = {row[1] for row in conn.execute("PRAGMA table_info(chat_threads)")}

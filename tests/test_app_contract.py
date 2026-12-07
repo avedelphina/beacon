@@ -101,9 +101,14 @@ def answers(fleet, fake_ssh, monkeypatch):
                                                                "due": "2026-12-01"})
     client.patch(f"/api/projects/{project_id}", json={"status": "Waiting for the approval",
                                                      "links": [{"url": "https://git.example.com/infra", "label": "repo"}]})
+    # The other kind of project, made last: the list (clocks are frozen) keeps "infra" first.
+    activity = client.post("/api/projects", json={"name": "housekeeping", "kind": "activity",
+                                                  "goal": "Hosts stay patched and tidy"}).json()
+    client.post(f"/api/projects/{activity['id']}/milestones", json={"title": "Disks under 80%", "done_when": "no host over 80%"})
     answers |= {
         "projects.json": client.get("/api/projects"),
         "project.json": client.get(f"/api/projects/{project_id}"),
+        "project-activity.json": client.get(f"/api/projects/{activity['id']}"),
     }
     # A member gets trimmed views (backend/members.py); the app must decode those too.
     member = TestClient(app)
@@ -206,7 +211,8 @@ def test_the_notification_payloads_match_what_beacon_sends():
 @pytest.mark.parametrize("name", [
     "workflow.json", "workflows.json", "card.json", "version.json", "board.json", "agents.json", "availability.json",
     "health-events.json", "status.json", "logs.json", "terminal.json", "restart-gate.json", "restart.json", "agents-member.json",
-    "secrets.json", "secret-put.json", "secret-reveal.json", "projects.json", "project.json", "card-member.json",
+    "secrets.json", "secret-put.json", "secret-reveal.json", "projects.json", "project.json", "project-activity.json",
+    "card-member.json",
     "availability-member.json", "status-member.json", "chat-agents.json", "chat-threads.json", "chat-thread.json",
     "chat-sent.json", "chat-sessions.json", "chat-history.json", "chat-continued.json", "badge.json", "chat-settings.json",
     "profiles.json", "hermes-approvals.json",

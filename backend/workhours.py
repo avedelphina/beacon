@@ -76,6 +76,22 @@ def check_in_times() -> list[datetime.time]:
     return times
 
 
+def last_review(now: float) -> float:
+    """The latest weekly review time at or before `now`: the first check-in time on the first working day of
+    the week (Monday, with the default hours; Monday UTC when the clock counts). Ongoing work is reviewed once
+    a week, not asked for twice a day."""
+    hours = window()
+    days, zone = (hours[0], hours[3]) if hours else (set(range(7)), datetime.timezone.utc)
+    local = datetime.datetime.fromtimestamp(now, zone)
+    monday = local.date() - datetime.timedelta(days=local.weekday())
+    for back in (0, 7):
+        moment = datetime.datetime.combine(monday - datetime.timedelta(days=back) + datetime.timedelta(days=min(days)),
+                                           check_in_times()[0], zone).timestamp()
+        if moment <= now:
+            return moment
+    raise AssertionError("a week has a first working day")
+
+
 def last_check_in(now: float) -> float | None:
     """The latest check-in time at or before `now`, on a working day (any day, in UTC, when the clock
     counts): the moment owners were last due to say where their project stands."""

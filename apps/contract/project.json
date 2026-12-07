@@ -98,6 +98,7 @@
   "goal": "Keys stay fresh",
   "goal_by": "tom@example.com",
   "id": 1,
+  "kind": "project",
   "links": [
     {
       "label": "repo",

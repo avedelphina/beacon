@@ -1569,6 +1569,17 @@ or the reason there is none.
 Closing one needs its cards done and evidence. Changing what one requires, or removing it, is for
 whoever set it, as for the goal.
 
+**Activities.** Ongoing work that never finishes (housekeeping, watching something, a standing duty) is an
+**activity**: a project with `kind: activity`, in the same list, with the same owner, cards, steering notes,
+pause and history. It has a **purpose** (the `goal` field) and **objectives** (milestones, met and reopened as
+things change), and no done-when. It is never `done`: it is paused, or retired (`abandoned`, with why). It is
+never chased as stalled, since having nothing planned is its normal state, and its owner is asked for a
+**weekly review** instead of the twice-daily status: Monday at the first check-in time, on the first working
+day of the week. The same text again confirms it; two reviews in a row without one tell the person behind the
+owner. `project_update(kind=...)` (and the project's edit form) changes a project into an activity, which drops
+its done-when, and back, which needs one. Two of different kinds cannot be merged. An activity is numbered
+`%12` like any project.
+
 **Stalled projects.** An active project with a goal and an owner but no unfinished card reminds its
 owner after one working day, tells the person behind the owner after three, and is paused after eight
 (the scheduler tick; [working hours](#fleet-board) as for other waits). Blocked cards count as
@@ -1577,7 +1588,7 @@ unfinished: the board already chases those.
 **Status check-ins.** An owner says where an active project stands at each check-in time: twice a day,
 `08:00` and `16:00` by default, on working days, in the time zone of [`BEACON_WORK_HOURS`](#fleet-board)
 (UTC, every day, with `always`). Set `BEACON_STATUS_TIMES` (for example `09:00,13:00,17:00`) to change
-them. At each one Beacon asks the owner, once, unless the status was updated, or the project made or
+them (an activity has its weekly review instead). At each one Beacon asks the owner, once, unless the status was updated, or the project made or
 resumed, since: an agent by a notice, a person by push or email. Sending the same status again, or the
 web page's **Still true**, confirms it and counts as an update. Each check-in that passes without one
 is counted; after four in a row the person behind the owner is told, and Beacon keeps asking. Paused
@@ -2258,8 +2269,8 @@ this one credential.
 | `DELETE` | `/api/app/devices/{id}` | Log a device out: your own (the app's logout), or anyone's for an operator |
 | `GET` | `/api/clearances` | Clearance registry — every gated capability, its clearance, and why |
 | `GET` | `/api/roles` | The declared [agent classes](#projects), what each is for and whom of it you may ask |
-| `GET`/`POST` | `/api/projects` | List (`include_closed=true` for done and abandoned) or start a [project](#projects): `{name, goal, done_when, owner?, links?, confirm_new?}` |
-| `GET`/`PATCH` | `/api/projects/{id}` | One project with its history and cards; change `name`, `goal`, `done_when`, `owner`, `state`, `status`, `links`, with a `note` |
+| `GET`/`POST` | `/api/projects` | List (`include_closed=true` for done and abandoned) or start a [project](#projects): `{name, goal, done_when, owner?, links?, confirm_new?}`, or an activity: `{name, goal, kind: "activity", owner?, ...}` without `done_when` |
+| `GET`/`PATCH` | `/api/projects/{id}` | One project with its history and cards; change `name`, `goal`, `done_when`, `owner`, `state`, `status`, `links`, `kind`, with a `note` |
 | `POST` | `/api/projects/{id}/comments` | Comment (`{"text": "..."}`); from a person who steers it, a steering note |
 | `POST` | `/api/projects/{id}/merge` | Fold it into another (`{"into": id}`): a person who steers both |
 | `POST`/`PATCH` | `/api/projects/{id}/milestones[/{mid}]` | Add a milestone (`{title, done_when, due?}`); change, close (`state: done` with `evidence_links` or `no_evidence_because`), reopen or `remove` it |

@@ -14,7 +14,7 @@ NOT_AGENTS = {
     "mailbox": {"kind", "body", "context_id", "state", "last_error"},
     "cards": {"title", "body", "project", "state", "next_action", "done_when", "links", "blocked_reason", "help_roles"},
     "card_events": {"kind", "body", "context_id"},
-    "projects": {"name", "goal", "done_when", "state", "status", "links", "evidence"},
+    "projects": {"name", "goal", "done_when", "state", "kind", "status", "links", "evidence"},
     "project_events": {"kind", "body"},
     "project_milestones": {"title", "done_when", "due", "state", "evidence"},
     "card_dependencies": set(),
