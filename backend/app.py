@@ -103,7 +103,7 @@ async def _heartbeat() -> None:
             logger.exception("heartbeat failed")
 
 
-VERSION = "0.68.0"
+VERSION = "0.69.0"
 
 
 async def _record_actor(request: Request) -> None:
