@@ -28,6 +28,11 @@ Who may do what, and why:
   behind it after four check-ins in a row.
 - A person's comment on a project they steer is a steering note: it reaches the owner and the
   agents with unfinished cards in it, and a card's notice says there are notes to read.
+- An activity is a project that does not end: housekeeping, a standing duty. It has a purpose (the goal
+  field) and objectives (milestones, met and reopened) but no done-when, and it is never done: it is paused,
+  or retired (abandoned). Having nothing planned is its normal state, so it is never chased as stalled; its
+  owner reviews it once a week instead of twice a day (check_status). One table, because everything else is
+  the same: owner, cards, steering notes, pause, history.
 - Two projects that are one are merged by a person who steers both. The folded one stays,
   closed, and its name leads to the other, so whoever still uses it is not refused.
 - Everyone who has no part reads: agents see all projects, as they see the board. A member
@@ -43,6 +48,7 @@ import time
 from . import mailbox, mesh, opstore, store, workhours
 
 STATES = ("active", "paused", "done", "abandoned")
+KINDS = ("project", "activity")
 CLOSED = ("done", "abandoned")
 MAX_NAME = 80
 MAX_TEXT = 4000
@@ -263,7 +269,7 @@ def resolve(actor: str, name: str) -> str:
     similar = _similar(name, rows)
     raise ValueError(f"there is no project {name.strip()!r}."
                      + (f" Similar: {', '.join(p['name'] for p in similar)}." if similar else "")
-                     + " Create it first (project_create), with its goal and done-when.")
+                     + " Create it first (project_create), with its goal and done-when, or as an activity if it does not end.")
 
 
 def _similar(name: str, projects: list[dict]) -> list[dict]:
@@ -290,13 +296,27 @@ def _event(db, project_id: int, author: str, kind: str, body: str) -> None:
                (project_id, author, kind, body, time.time()))
 
 
-def create(actor: str, name: str, goal: str, done_when: str, owner=DEFAULT, links: list | None = None,
-           confirm_new: bool = False) -> dict:
+def _kind(kind: str | None) -> str:
+    if kind not in KINDS:
+        raise ValueError(f"kind must be one of {', '.join(KINDS)}")
+    return kind
+
+
+def create(actor: str, name: str, goal: str, done_when: str | None = None, owner=DEFAULT, links: list | None = None,
+           confirm_new: bool = False, kind: str = "project") -> dict:
     from . import board
     name = _text(name, "name", MAX_NAME)
     if name.isdigit():
         raise ValueError("name must not be only digits")
-    goal, done_when = _text(goal, "goal"), _text(done_when, "done_when")
+    kind = _kind(kind)
+    goal = _text(goal, "purpose" if kind == "activity" else "goal")
+    if kind == "activity":
+        if (done_when or "").strip():
+            raise ValueError("an activity has no done-when: it does not end. Say what good looks like in the purpose, "
+                             "and add objectives")
+        done_when = None
+    else:
+        done_when = _text(done_when, "done_when")
     links = board._links(links or [])
     if owner is DEFAULT:
         client = _agent(actor)
@@ -320,10 +340,12 @@ def create(actor: str, name: str, goal: str, done_when: str, owner=DEFAULT, link
                              + ". Add your cards to one of them, or pass confirm_new=true if yours is different.")
         now = time.time()
         project_id = db.execute(
-            "INSERT INTO projects (name, goal, done_when, owner, goal_by, state, links, active_at, created_by,"
-            " created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)",
-            (name, goal, done_when, owner, actor, json.dumps(links), now, actor, now, now)).lastrowid
-        _event(db, project_id, actor, "created", f"goal: {goal}\ndone when: {done_when}\nowner: {owner or 'operators'}")
+            "INSERT INTO projects (name, kind, goal, done_when, owner, goal_by, state, links, active_at, created_by,"
+            " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)",
+            (name, kind, goal, done_when, owner, actor, json.dumps(links), now, actor, now, now)).lastrowid
+        _event(db, project_id, actor, "created", (f"kind: activity\npurpose: {goal}" if kind == "activity"
+                                                  else f"goal: {goal}\ndone when: {done_when}")
+               + f"\nowner: {owner or 'operators'}")
     project = find(project_id)
     if owner and not _same(owner, actor):
         _tell_agent(project, owner, actor, "You are now the owner of this project.")
@@ -333,13 +355,22 @@ def create(actor: str, name: str, goal: str, done_when: str, owner=DEFAULT, link
 def update(actor: str, ref, *, name: str | None = None, goal: str | None = None, done_when: str | None = None,
            owner=DEFAULT, state: str | None = None, status: str | None = None, links: list | None = None,
            note: str | None = None, evidence_links: list | None = None,
-           no_evidence_because: str | None = None) -> dict:
+           no_evidence_because: str | None = None, kind: str | None = None) -> dict:
     """Change what is given. Every check happens before the first write."""
     from . import board
     project = find(ref)
     if not _may_see(actor, project["name"], _seen_by(actor)):
         raise store.NotFound(f"project {ref} not found")
     changes: list[tuple[str, object, str, str]] = []  # column, value, event kind, event text
+    new_kind = _kind(kind) if kind is not None and kind != project["kind"] else None
+    if new_kind and project["state"] in CLOSED:
+        raise ValueError(f"the project is {project['state']}: reopen it before changing its kind")
+    now_kind = new_kind or project["kind"]
+    if now_kind == "activity" and (done_when or "").strip():
+        raise ValueError("an activity has no done-when: it does not end. Say what good looks like in the purpose, "
+                         "and add objectives")
+    if new_kind == "project" and not (done_when or "").strip():
+        raise ValueError("a project needs a done-when: say what has to be true to call it finished")
     for column, value in (("goal", goal), ("done_when", done_when)):
         if value is None or value.strip() == (project[column] or ""):
             continue
@@ -353,6 +384,10 @@ def update(actor: str, ref, *, name: str | None = None, goal: str | None = None,
         changes.append((column, value, "goal", f"{column.replace('_', ' ')}: {value}"))
     goal_changed = bool(changes)
     steered = []
+    if new_kind:
+        steered.append(("kind", new_kind, "edit", f"kind: {project['kind']} -> {new_kind}"))
+        if new_kind == "activity":  # nothing is left to be done: what it said is kept in the history
+            steered.append(("done_when", None, "edit", f"done when dropped (was: {project['done_when'] or '-'})"))
     if name is not None and name.strip() != project["name"]:
         steered.append(("name", _text(name, "name", MAX_NAME), "edit", f"renamed from {project['name']}"))
     if owner is not DEFAULT and not _same(owner or None, project["owner"]) and (owner or None) != project["owner"]:
@@ -371,6 +406,9 @@ def update(actor: str, ref, *, name: str | None = None, goal: str | None = None,
     if new_state:
         if new_state not in STATES:
             raise ValueError(f"state must be one of {', '.join(STATES)}")
+        if new_state == "done" and now_kind == "activity":
+            raise ValueError("an activity does not end, so it is never done: pause it, or retire it "
+                             "(state abandoned) when it is no longer needed, with why")
         if project["state"] == "paused" and _is_person(project["paused_by"]) and not _is_person(actor):
             raise NotAllowed(f"{project['paused_by']} paused this project: only a person can restart or close it")
         steered.append(("state", new_state, "state", f"{project['state']} -> {new_state}"))
@@ -413,7 +451,7 @@ def update(actor: str, ref, *, name: str | None = None, goal: str | None = None,
             db.execute("UPDATE projects SET goal_by = ? WHERE id = ?", (actor, project["id"]))
         # The stall clock starts over when work could not have been expected before: resumed, reopened,
         # or only now given a goal or an owner (a migrated project has neither).
-        if new_state == "active" or goal_changed or any(c == "owner" for c, *_ in changes):
+        if new_state == "active" or goal_changed or new_kind or any(c == "owner" for c, *_ in changes):
             db.execute("UPDATE projects SET active_at = ? WHERE id = ?", (now, project["id"]))
         if renamed:
             db.execute("UPDATE cards SET project = ? WHERE project = ? COLLATE NOCASE", (renamed, project["name"]))
@@ -424,6 +462,10 @@ def update(actor: str, ref, *, name: str | None = None, goal: str | None = None,
         _announce(changed, actor, note)
     elif any(c == "owner" for c, *_ in changes) and changed["owner"]:
         _tell_agent(changed, changed["owner"], actor, "You are now the owner of this project.")
+    elif new_kind and changed["owner"]:
+        _tell_agent(changed, changed["owner"], actor, f"It is now {'an activity' if new_kind == 'activity' else 'a project'}: "
+                    + ("it does not end and is reviewed weekly, not twice a day." if new_kind == "activity"
+                       else "it has a done-when and a status twice a day."))
     elif goal_changed and changed["owner"]:
         _tell_agent(changed, changed["owner"], actor, "Its goal or done-when changed.")
     return get(actor, project["id"])
@@ -477,6 +519,9 @@ def merge(actor: str, ref, into) -> dict:
         raise ValueError("a project cannot be merged into itself")
     if source["merged_into"]:
         raise ValueError(f"{source['name']!r} is already merged")
+    if source["kind"] != target["kind"]:
+        raise ValueError(f"{source['name']!r} is a {source['kind']} and {target['name']!r} a {target['kind']}: "
+                         "change one's kind first, so that nothing is lost in the merge")
     if target["state"] in CLOSED:
         raise ValueError(f"{target['name']!r} is {target['state']}: reopen it first")
     now = time.time()
@@ -641,14 +686,14 @@ def check_stalled(now: float | None = None) -> int:
     """For the scheduler. A project with a goal and an owner and no unfinished card is waiting for
     nobody: after one working day the owner is reminded to plan the next step, after three the person
     behind it is told, after eight it is paused. Anything that happens to its cards or plan starts
-    over. Blocked cards count as unfinished: the board chases those itself. Returns how many steps
-    were taken."""
+    over. Blocked cards count as unfinished: the board chases those itself. An activity is never stalled:
+    waiting for the next round is what it does. Returns how many steps were taken."""
     now = time.time() if now is None else now
     day = workhours.day_seconds()
     with opstore.connect() as db:
         rows = db.execute(
             "SELECT p.*, (SELECT max(c.updated_at) FROM cards c WHERE c.project = p.name) AS card_at FROM projects p"
-            " WHERE p.state = 'active' AND p.goal != '' AND p.owner IS NOT NULL AND NOT EXISTS"
+            " WHERE p.state = 'active' AND p.kind = 'project' AND p.goal != '' AND p.owner IS NOT NULL AND NOT EXISTS"
             " (SELECT 1 FROM cards c WHERE c.project = p.name AND c.state != 'done')").fetchall()
     taken = 0
     for row in rows:
@@ -687,25 +732,25 @@ def _stalled(project: dict, step: int) -> None:
 # --- status check-ins -----------------------------------------------------------
 
 STATUS_MISSED_TELL = 4  # check-ins in a row without an update, then the person behind the owner is told
+REVIEW_MISSED_TELL = 2  # the same for an activity's weekly review: two weeks
 
 
 def check_status(now: float | None = None) -> int:
-    """For the scheduler and every pull. At each check-in time (workhours.last_check_in) the owner of an
-    active project is asked for its status, once, unless the status was updated, or the project made or
-    resumed, since. Each such time that passes without an update counts; after STATUS_MISSED_TELL in a row
-    the person behind the owner is told. Paused and finished projects are not asked. Returns how many
-    owners were asked."""
+    """For the scheduler and every pull. At each check-in time (workhours.last_check_in; for an activity the
+    weekly workhours.last_review) the owner of an active project is asked for its status, once, unless the
+    status was updated, or the project made or resumed, since. Each such time that passes without an update
+    counts; after STATUS_MISSED_TELL (REVIEW_MISSED_TELL) in a row the person behind the owner is told.
+    Paused and finished projects are not asked. Returns how many owners were asked."""
     from . import notify
     now = time.time() if now is None else now
-    slot = workhours.last_check_in(now)
-    if slot is None:
-        return 0
+    slots = {"project": workhours.last_check_in(now), "activity": workhours.last_review(now)}
     with opstore.connect() as db:
-        rows = db.execute("SELECT * FROM projects WHERE state = 'active' AND owner IS NOT NULL"
-                          " AND COALESCE(status_nag_at, 0) < ?", (slot,)).fetchall()
+        rows = db.execute("SELECT * FROM projects WHERE state = 'active' AND owner IS NOT NULL").fetchall()
     asked = 0
     for row in rows:
-        project = _decode(row)
+        project, slot = _decode(row), slots[row["kind"]]
+        if slot is None or (row["status_nag_at"] or 0) >= slot:
+            continue  # no working day yet, or this one was asked
         if max(row["status_at"] or 0, row["created_at"], row["active_at"]) >= slot:
             continue  # said, made or resumed since the check-in: nothing is due
         missed = row["status_missed"] + 1 if row["status_nag_at"] and (row["status_at"] or 0) < row["status_nag_at"] else 1
@@ -713,13 +758,15 @@ def check_status(now: float | None = None) -> int:
             if db.execute("UPDATE projects SET status_nag_at = ?, status_missed = ? WHERE id = ? AND state = 'active'"
                           " AND status_nag_at IS ?", (slot, missed, project["id"], row["status_nag_at"])).rowcount != 1:
                 continue  # another tick has it
-            if missed == STATUS_MISSED_TELL:
+            tell = REVIEW_MISSED_TELL if row["kind"] == "activity" else STATUS_MISSED_TELL
+            if missed == tell:
                 _event(db, project["id"], mesh.BEACON_PEER, "edit",
-                       f"no status for {missed} check-ins: told the person behind {project['owner']}")
+                       f"no {'review' if row['kind'] == 'activity' else 'status'} for {missed} "
+                       f"{'reviews' if row['kind'] == 'activity' else 'check-ins'}: told the person behind {project['owner']}")
         asked += 1
         _status_due(project, missed)
         person = person_behind(project["owner"])
-        if missed == STATUS_MISSED_TELL and not _same(project["owner"], person):
+        if missed == tell and not _same(project["owner"], person):
             notify.project_status_late(project, person, missed)
     return asked
 
@@ -730,6 +777,16 @@ def _status_due(project: dict, missed: int) -> None:
     when = f"{time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(project['status_at']))}" if project["status_at"] else None
     if _is_person(owner):
         notify.project_status_due(project, owner)
+        return
+    if project["kind"] == "activity":
+        _tell_agent(project, owner, mesh.BEACON_PEER, (
+            "Weekly review: look at this activity and say how it stands. Call project_update with status: what you "
+            "did or checked this week, what is next, and how each objective stands (project_get lists them). If "
+            "there was nothing to do, say so: send the same status again, which confirms it is still true. "
+            "Two or three lines are enough."
+            + (f"\nYour last review, {when}: {current[:400]}" if current and when else "\nIt has no review yet.")
+            + (f"\nThis is review {missed} in a row without one; after {REVIEW_MISSED_TELL} the person behind "
+               "you is told." if missed > 1 else "")))
         return
     _tell_agent(project, owner, mesh.BEACON_PEER, (
         "Status check-in: say where the project stands now. Call project_update with status: what is done since "
@@ -768,6 +825,6 @@ def _tell_agent(project: dict, agent_id: str, actor: str, text: str) -> None:
     if agent is None or agent.reach is None or _same(agent_id, actor):
         return
     mailbox.enqueue(mesh.BEACON_PEER, agent_id, "notice",
-                    f"Beacon project %{project['id']} {project['name']!r} (by {actor}).\n{text}\n"
-                    f"Goal: {project['goal'][:600] or 'none set'}")
+                    f"Beacon {project['kind']} %{project['id']} {project['name']!r} (by {actor}).\n{text}\n"
+                    f"{'Purpose' if project['kind'] == 'activity' else 'Goal'}: {project['goal'][:600] or 'none set'}")
     threading.Thread(target=mailbox.deliver_pending, args=(agent_id,), daemon=True).start()

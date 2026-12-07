@@ -460,3 +460,135 @@ def test_a_projects_number_has_its_own_sign(world):
     assert projects.find(f"%{made['id']}")["name"] == "Numbers"          # as agents are told to write it
     projects.update("a1", made["id"], owner="a2")
     assert f"Beacon project %{made['id']} 'Numbers'" in _mail("a2")[-1]
+
+
+# --- activities: ongoing work that is never done ----------------------------------------------------
+
+PURPOSE = {"goal": "The hosts stay tidy: updates applied, disks not full"}
+
+
+def test_an_activity_has_a_purpose_and_no_done_when_and_is_never_done(world):
+    made = projects.create("a1", "Housekeeping", kind="activity", **PURPOSE)
+    assert made["kind"] == "activity" and made["done_when"] is None and made["state"] == "active"
+    assert "kind: activity\npurpose:" in made["events"][0]["body"]
+    with pytest.raises(ValueError, match="no done-when"):
+        projects.create("a1", "Tidy", kind="activity", done_when="never", **PURPOSE)
+    with pytest.raises(ValueError, match="kind must be"):
+        projects.create("a1", "Odd", kind="chore", **PURPOSE)
+    with pytest.raises(ValueError, match="needs a done-when|must not be empty"):
+        projects.create("a1", "Plain", **PURPOSE)                      # a project still needs one
+    with pytest.raises(ValueError, match="never done"):
+        projects.update("a1", "Housekeeping", state="done", no_evidence_because="x")
+    with pytest.raises(ValueError, match="no done-when"):
+        projects.update("a1", "Housekeeping", done_when="when tidy")
+    assert projects.update("a1", "Housekeeping", state="paused")["state"] == "paused"
+    assert projects.update("a1", "Housekeeping", state="abandoned", note="the fleet is gone")["state"] == "abandoned"
+    assert [p["kind"] for p in projects.list_projects("a1", include_closed=True)] == ["activity"]
+
+
+def test_an_activity_with_nothing_planned_is_not_stalled(world):
+    made = projects.create("a1", "Housekeeping", kind="activity", **PURPOSE)
+    start = projects.find(made["id"])["active_at"]
+    assert projects.check_stalled(start + 30 * DAY) == 0
+    assert projects.find(made["id"])["state"] == "active"
+
+
+def test_an_activity_is_reviewed_each_week_not_twice_a_day(world):
+    made = projects.create("a1", "Housekeeping", kind="activity", **PURPOSE)
+    with opstore.connect() as db:
+        db.execute("UPDATE projects SET created_at = ?, active_at = ?, updated_at = ? WHERE id = ?",
+                   (_at(0), _at(0), _at(0), made["id"]))          # Tuesday 1 December, midnight
+    assert projects.check_status(_at(8)) == 0 and projects.check_status(_at(16)) == 0   # no daily asking
+    assert projects.check_status(_at(7, day=7)) == 0
+    assert projects.check_status(_at(8, day=7)) == 1               # Monday 7 December, 08:00
+    asked = _mail("a1")[-1]
+    assert "Weekly review" in asked and "objective" in asked and "activity %" in asked and "Purpose:" in asked
+    assert projects.check_status(_at(16, day=7)) == 0 and projects.check_status(_at(8, day=10)) == 0
+    assert world["told"] == []
+    assert projects.check_status(_at(8, day=14)) == 1              # a second week without a review
+    assert world["told"] == [([ANN], "Beacon: no review for activity Housekeeping")]
+    assert projects.check_status(_at(8, day=21)) == 1 and len(world["told"]) == 1
+
+
+def test_the_same_text_again_confirms_a_review_and_a_person_owner_is_told_by_notice(world, monkeypatch):
+    made = projects.create("a1", "Housekeeping", kind="activity", **PURPOSE)
+    with opstore.connect() as db:
+        db.execute("UPDATE projects SET created_at = ?, active_at = ?", (_at(0), _at(0)))
+    monkeypatch.setattr(projects.time, "time", lambda: _at(9, day=7))
+    projects.update("a1", made["id"], status="Nothing to do this week")
+    assert projects.check_status(_at(10, day=7)) == 0              # reviewed since Monday 08:00
+    assert projects.check_status(_at(8, day=14)) == 1 and "Nothing to do this week" in _mail("a1")[-1]
+    projects.create(ANN, "Photos", owner=ANN, kind="activity", **PURPOSE)
+    with opstore.connect() as db:
+        db.execute("UPDATE projects SET created_at = ?, active_at = ? WHERE name = 'Photos'", (_at(0), _at(0)))
+    world["told"].clear()
+    assert projects.check_status(_at(8, day=7)) == 1
+    assert world["told"] == [([ANN], "Beacon: weekly review of activity Photos")]
+
+
+def test_an_activitys_objectives_are_milestones_that_are_met_and_reopened(world):
+    made = projects.create("a1", "Housekeeping", kind="activity", **PURPOSE)
+    with_objective = projects.add_milestone("a1", made["id"], "Backups restore", "A restore was tested this quarter")
+    objective = with_objective["milestones"][0]["id"]
+    card = board.create_card("a1", "Test a restore", project="Housekeeping", milestone=objective)
+    assert card["milestone_id"] == objective
+    with pytest.raises(ValueError, match="not done"):
+        projects.change_milestone("a1", made["id"], objective, state="done", no_evidence_because="drill")
+    board.update_card("a1", card["id"], state="done")
+    met = projects.change_milestone("a1", made["id"], objective, state="done", no_evidence_because="drill on 1 Dec")
+    assert met["milestones"][0]["state"] == "done" and met["state"] == "active"
+    assert projects.change_milestone("a1", made["id"], objective, state="open")["milestones"][0]["state"] == "open"
+
+
+def test_a_project_and_an_activity_change_into_each_other(world):
+    made = projects.create("a1", "Housekeeping", **GOAL)
+    activity = projects.update("a1", made["id"], kind="activity", note="it never ends")
+    assert activity["kind"] == "activity" and activity["done_when"] is None
+    texts = [e["body"] for e in activity["events"]]
+    assert any("kind: project -> activity" in t for t in texts) and any("done when dropped (was: A restore" in t for t in texts)
+    with pytest.raises(ValueError, match="needs a done-when"):
+        projects.update("a1", made["id"], kind="project")
+    back = projects.update("a1", made["id"], kind="project", done_when="Everything is migrated")
+    assert back["kind"] == "project" and back["done_when"] == "Everything is migrated"
+    with pytest.raises(projects.NotAllowed):
+        projects.update("a2", made["id"], kind="activity")           # the owner side steers, as for any change
+    projects.update("a1", made["id"], state="abandoned")
+    with pytest.raises(ValueError, match="reopen"):
+        projects.update("a1", made["id"], kind="activity")
+
+
+def test_only_two_of_a_kind_are_merged(world):
+    one = projects.create(TOM, "Gardening", kind="activity", owner=TOM, **PURPOSE)
+    two = projects.create(TOM, "Migration", owner=TOM, **GOAL)
+    with pytest.raises(ValueError, match="change one's kind first"):
+        projects.merge(TOM, one["id"], two["id"])
+    three = projects.create(TOM, "Cleaning rota", kind="activity", owner=TOM, **PURPOSE)
+    assert projects.merge(TOM, one["id"], three["id"])["kind"] == "activity"
+
+
+def test_the_weekly_review_is_on_the_first_working_day(monkeypatch):
+    from backend import workhours
+    assert workhours.last_review(_at(13, day=3)) == _at(8) - 24 * 3600   # Wednesday 3 Dec: Monday 30 Nov
+    monkeypatch.setenv("BEACON_WORK_HOURS", "Mon-Fri 08:00-17:00 UTC")
+    assert workhours.last_review(_at(7, day=7)) == _at(8, day=7) - 7 * 24 * 3600           # Monday before 08:00: last week's
+    assert workhours.last_review(_at(8, day=7)) == _at(8, day=7)
+    monkeypatch.setenv("BEACON_WORK_HOURS", "Tue-Sat 08:00-17:00 UTC")
+    assert workhours.last_review(_at(13, day=3)) == _at(8, day=1)                          # their first day is Tuesday
+
+
+def test_an_old_database_gets_the_kind_column(fleet):
+    with opstore.connect() as db:
+        db.execute("ALTER TABLE projects DROP COLUMN kind")
+    with opstore.connect() as db:
+        assert "kind" in {r[1] for r in db.execute("PRAGMA table_info(projects)")}
+
+
+def test_the_api_takes_the_kind(world):
+    client = world["tom"]
+    made = client.post("/api/projects", json={"name": "Housekeeping", "kind": "activity", **PURPOSE})
+    assert made.status_code == 200 and made.json()["kind"] == "activity" and made.json()["done_when"] is None
+    refused = client.post("/api/projects", json={"name": "Other", "goal": "x"})
+    assert refused.status_code in (400, 422) and "done_when" in refused.text
+    listed = client.get("/api/projects").json()
+    assert [p["kind"] for p in listed] == ["activity"]
+    assert client.patch(f"/api/projects/{made.json()['id']}", json={"state": "done"}).status_code in (400, 422)

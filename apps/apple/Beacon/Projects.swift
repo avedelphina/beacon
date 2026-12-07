@@ -15,8 +15,11 @@ nonisolated struct ProjectSummary: Decodable, Identifiable, Sendable {
     let name: String
     let owner: String?       // an agent, a person, or nil: the operators
     let state: String        // active, paused, done, abandoned
+    let kind: String?        // project, or activity: ongoing work that is never done (an older Beacon sends none)
     let status: String?
     let cards: [String: Int]  // how many cards in each board state
+
+    var isActivity: Bool { kind == "activity" }
 }
 
 nonisolated struct Milestone: Decodable, Identifiable, Sendable {
@@ -48,6 +51,7 @@ nonisolated struct Project: Decodable, Identifiable, Sendable {
     let doneWhen: String?
     let owner: String?
     let state: String
+    let kind: String?
     let status: String?
     let statusAt: Double?
     let pausedBy: String?
@@ -59,6 +63,8 @@ nonisolated struct Project: Decodable, Identifiable, Sendable {
     let mergedInto: Int?       // folded into that project
 
     var isClosed: Bool { state == "done" || state == "abandoned" }
+    /// An activity never ends: it has a purpose and objectives, a weekly review, and is retired, not abandoned.
+    var isActivity: Bool { kind == "activity" }
 }
 
 /// Only what is set is sent: an untouched goal would read as an attempt to set it.
@@ -89,6 +95,9 @@ nonisolated struct ProjectChange: Encodable, Sendable {
 }
 
 nonisolated enum Projects {
+    /// A state as people read it: an activity that is "abandoned" was retired.
+    static func stateName(_ state: String, activity: Bool) -> String { activity && state == "abandoned" ? "retired" : state }
+
     /// "2 open · 3 done", from the count of cards in each state.
     static func progress(_ cards: [String: Int]) -> String {
         let done = cards["done"] ?? 0
@@ -113,10 +122,10 @@ struct ProjectsView: View {
                         HStack {
                             Text(verbatim: project.name).font(.headline)
                             Spacer()
-                            Text(project.state).font(.caption)
+                            Text(Projects.stateName(project.state, activity: project.isActivity)).font(.caption)
                                 .foregroundStyle(project.state == "paused" ? .orange : .secondary)
                         }
-                        Text(verbatim: "\(project.owner ?? "operators") · \(Projects.progress(project.cards))")
+                        Text(verbatim: "\(project.isActivity ? "activity · " : "")\(project.owner ?? "operators") · \(Projects.progress(project.cards))")
                             .font(.subheadline).foregroundStyle(.secondary)
                         if let status = project.status { Text(verbatim: status).font(.caption).lineLimit(2) }
                     }
@@ -191,7 +200,8 @@ struct ProjectView: View {
                     Text(verbatim: project.name).font(.headline)
                     #endif
                     LabeledContent("Number") { Text(verbatim: "%\(project.id)").textSelection(.enabled) }
-                    LabeledContent("State", value: project.state)
+                    if project.isActivity { LabeledContent("Kind", value: "Activity: it never ends") }
+                    LabeledContent("State", value: Projects.stateName(project.state, activity: project.isActivity))
                     LabeledContent("Owner", value: project.owner ?? "operators")
                     if project.state == "paused", let by = project.pausedBy { LabeledContent("Paused by", value: by) }
                     if project.can.steer && project.state == "active" {
@@ -205,7 +215,7 @@ struct ProjectView: View {
                     if project.can.steer && project.state == "paused" {
                         Button("Resume project", systemImage: "play.circle") { change(ProjectChange(state: "active")) }.disabled(working)
                     }
-                    DiscussButton(agent: project.owner, draft: ChatCards.draft(project: project.id))
+                    DiscussButton(agent: project.owner, draft: ChatCards.draft(project: project.id, activity: project.isActivity))
                     Button(project.can.steer ? "Add steering note…" : "Comment…", systemImage: "text.bubble") { noting = true }
                     if project.can.steer || project.can.goal == true {
                         Button("Edit or rename…", systemImage: "pencil") { editing = true }
@@ -217,9 +227,9 @@ struct ProjectView: View {
                         Button("Merged into project %\(String(into)): open it", systemImage: "arrow.right.circle") { session.openProject = into }
                     }
                 }
-                Section("Goal") {
+                Section(project.isActivity ? "Purpose" : "Goal") {
                     Text(project.goal.isEmpty ? AttributedString("None set") : ChatCards.render(project.goal)).textSelection(.enabled)
-                    if let done = project.doneWhen, !done.isEmpty {
+                    if !project.isActivity, let done = project.doneWhen, !done.isEmpty {
                         Fact("Done when", done)
                     }
                 }
@@ -230,14 +240,14 @@ struct ProjectView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if project.can.steer && !project.isClosed {
-                        WritingField("New status", text: $status).lineLimit(1...5)
-                        Button("Post status") { change(ProjectChange(status: status.trimmingCharacters(in: .whitespacesAndNewlines))) }
+                        WritingField(project.isActivity ? "This week's review" : "New status", text: $status).lineLimit(1...5)
+                        Button(project.isActivity ? "Post review" : "Post status") { change(ProjectChange(status: status.trimmingCharacters(in: .whitespacesAndNewlines))) }
                             .disabled(working || status.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 } header: {
-                    Text("Status")
+                    Text(project.isActivity ? "Last review" : "Status")
                 }
-                if !project.milestones.isEmpty { milestones(project.milestones) }
+                if !project.milestones.isEmpty { milestones(project.milestones, activity: project.isActivity) }
                 let links = SafeLinks.from(project.links.map { ($0.label ?? $0.url, $0.url) })
                 if !links.isEmpty { Section("Links") { LinkList(links: links) } }
                 if !project.cardList.isEmpty {
@@ -292,15 +302,18 @@ struct ProjectView: View {
         }
         .phoneTitle("Project")
         .macHeader {
-            if let project { PaneHeader(title: project.name, subtitle: "\(project.state) · \(project.owner ?? "operators")") }
+            if let project {
+                PaneHeader(title: project.name,
+                           subtitle: "\(Projects.stateName(project.state, activity: project.isActivity)) · \(project.owner ?? "operators")")
+            }
         }
         .task { await load() }
         .keepsFresh(every: 30) { await load() }
         .refreshable { await load() }
     }
 
-    private func milestones(_ items: [Milestone]) -> some View {
-        Section("Milestones") {
+    private func milestones(_ items: [Milestone], activity: Bool) -> some View {
+        Section(activity ? "Objectives" : "Milestones") {
             ForEach(items) { milestone in
                 VStack(alignment: .leading, spacing: 2) {
                     Label {
@@ -309,7 +322,7 @@ struct ProjectView: View {
                         Image(systemName: milestone.state == "done" ? "checkmark.circle.fill" : "circle")
                             .accessibilityLabel(milestone.state)
                     }
-                    Text(verbatim: "Done when: \(milestone.doneWhen)").font(.caption)
+                    Text(verbatim: "\(activity ? "Met" : "Done") when: \(milestone.doneWhen)").font(.caption)
                     if let due = milestone.due { Text(verbatim: "Due \(due)").font(.caption).foregroundStyle(.secondary) }
                     if let evidence = milestone.evidence {
                         LinkList(links: SafeLinks.from((evidence.links ?? []).map { ($0.label ?? $0.url, $0.url) }))
@@ -409,8 +422,13 @@ struct ProjectEditSheet: View {
         NavigationStack {
             Form {
                 Section("Name") { TextField("Name", text: $name).labelsHidden().disabled(!project.can.steer) }
-                Section("Goal") { WritingField("Goal", text: $goal).lineLimit(2...8).disabled(project.can.goal != true) }
-                Section("Done when") { WritingField("Done when", text: $doneWhen).lineLimit(1...6).disabled(project.can.goal != true) }
+                Section(project.isActivity ? "Purpose" : "Goal") {
+                    WritingField(project.isActivity ? "Purpose" : "Goal", text: $goal).lineLimit(2...8).disabled(project.can.goal != true)
+                }
+                // An activity has none: it does not end.
+                if !project.isActivity {
+                    Section("Done when") { WritingField("Done when", text: $doneWhen).lineLimit(1...6).disabled(project.can.goal != true) }
+                }
                 Section {
                     TextField("Owner", text: $owner).labelsHidden().autocorrectionDisabled().disabled(!project.can.steer)
                 } header: {
@@ -418,9 +436,9 @@ struct ProjectEditSheet: View {
                 } footer: {
                     Text("An agent's id or a person's email. Empty: the operators.")
                 }
-                Section("Status") { WritingField("Status", text: $status).lineLimit(1...6).disabled(!project.can.steer) }
+                Section(project.isActivity ? "Review" : "Status") { WritingField("Status", text: $status).lineLimit(1...6).disabled(!project.can.steer) }
             }
-            .navigationTitle("Edit project")
+            .navigationTitle(project.isActivity ? "Edit activity" : "Edit project")
             .inlineTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

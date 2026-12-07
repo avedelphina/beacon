@@ -180,42 +180,47 @@ def build() -> MCPServer:
 
     @server.tool()
     def project_list(ctx: Context, include_closed: bool = False) -> list[dict]:
-        """Projects with their goal, owner, state, status and card counts. Look here before you
+        """Projects and activities (kind) with their goal, owner, state, status and card counts. Look here before you
         create one. Done and abandoned ones are left out unless include_closed."""
         return projects.list_projects(_author(ctx), include_closed)
 
     @server.tool()
     def project_get(ctx: Context, project: str) -> dict:
-        """One project (by name or number): goal, done-when, owner, status, history, its cards, and
+        """One project or activity (by name or number): goal, done-when, owner, status, history, its cards, and
         `can`, what you may change. url, where given, is the link that opens it from outside Beacon."""
         return _linked(_for_agent(ctx, projects.get(_author(ctx), project)), "project")
 
     @server.tool()
-    def project_create(ctx: Context, name: str, goal: str, done_when: str, owner: str | None = None,
-                       links: list[dict] | None = None, confirm_new: bool = False) -> dict:
+    def project_create(ctx: Context, name: str, goal: str, done_when: str | None = None, owner: str | None = None,
+                       links: list[dict] | None = None, confirm_new: bool = False, kind: str = "project") -> dict:
         """Start a project for work that needs more than one card or more than one agent. goal is
-        what it is for, done_when what has to be true to call it finished. You own it unless you
+        what it is for, done_when what has to be true to call it finished. For ongoing work that never
+        ends (housekeeping, a standing duty) pass kind="activity": goal is its purpose and what good
+        looks like, there is no done_when, and you add objectives with milestone_add. You own it unless you
         name another agent you may call, or the person you work for. links is a list of {url, label}
         to the ticket or repository. Then add cards with card_create(project=<name>). If similar
         projects are open you are told which: use one of them, or pass confirm_new."""
         return _for_agent(ctx, projects.create(_author(ctx), name, goal, done_when,
-                                               projects.DEFAULT if owner is None else owner, links, confirm_new))
+                                               projects.DEFAULT if owner is None else owner, links, confirm_new, kind))
 
     @server.tool()
     def project_update(ctx: Context, project: str, status: str | None = None, state: str | None = None,
                        goal: str | None = None, done_when: str | None = None, owner: str | None = None,
                        name: str | None = None, links: list[dict] | None = None, note: str | None = None,
-                       evidence_links: list[dict] | None = None, no_evidence_because: str | None = None) -> dict:
+                       evidence_links: list[dict] | None = None, no_evidence_because: str | None = None,
+                       kind: str | None = None) -> dict:
         """Change a project you steer. status is your current summary: where it stands and what is
         next, replaced each time. state: active, paused, done (every card and milestone must be done; give
         evidence_links [{url, label}] to the ticket, pull request or commit, or no_evidence_because) or
         abandoned. You can change goal and done_when only if you set them;
         otherwise propose the change to whoever did. note says why and is kept in the history.
-        Beacon asks the owner for a status twice a day: send the same text again to confirm it is still true."""
+        Beacon asks the owner of a project for a status twice a day, and of an activity (it is never done: pause
+        or abandon it) for a review once a week: send the same text again to confirm it is still true.
+        kind changes between project and activity (to a project, give done_when)."""
         return _for_agent(ctx, projects.update(_author(ctx), project, name=name, goal=goal, done_when=done_when,
                                                owner=projects.DEFAULT if owner is None else owner, state=state,
                                                status=status, links=links, note=note, evidence_links=evidence_links,
-                                               no_evidence_because=no_evidence_because))
+                                               no_evidence_because=no_evidence_because, kind=kind))
 
     @server.tool()
     def project_comment(ctx: Context, project: str, text: str) -> dict:
@@ -246,7 +251,8 @@ def build() -> MCPServer:
     @server.tool()
     def milestone_add(ctx: Context, project: str, title: str, done_when: str, due: str | None = None) -> dict:
         """Add a milestone to a project you steer: a step towards the goal, with what must be true to
-        call it met. due is YYYY-MM-DD, only for readers. Point cards at it with card_create or
+        call it met. On an activity it is an objective: a standing aim ("the backups restore", "the inbox is
+        under 20"), met and reopened as things change. due is YYYY-MM-DD, only for readers. Point cards at it with card_create or
         card_update (milestone=<id>)."""
         return _for_agent(ctx, projects.add_milestone(_author(ctx), project, title, done_when, due))
 

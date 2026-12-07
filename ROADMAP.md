@@ -534,6 +534,12 @@ else changes only with that person's answer, and nothing here opens fleet config
 needs its entry in `members.py` (default deny), and a card's visibility to a member then also follows
 from its project.
 
+**Activities.** Ongoing work that never finishes (housekeeping, a standing duty) is a project of kind
+`activity`, built 2026-12-07: a purpose and objectives instead of a goal and a done-when, never done (paused
+or retired), never chased as stalled, and a weekly review instead of a status twice a day. Same records,
+owner, cards, steering and pause. Recurring cards ("every Monday make this card") are not built: the owner
+makes each round's card, as in any project; Beacon would create work on a timer only if the month shows a need.
+
 **Steps**, each useful on its own:
 
 1. **Records** *(built)*. Projects in the operational store, cards linked to them, `project_*` board tools and

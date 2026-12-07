@@ -15,6 +15,7 @@
     "goal": "Keys stay fresh",
     "goal_by": "tom@example.com",
     "id": 1,
+    "kind": "project",
     "links": [
       {
         "label": "repo",
@@ -30,6 +31,35 @@
     "state": "active",
     "status": "Waiting for the approval",
     "status_at": 1795000000.0,
+    "status_missed": 0,
+    "status_nag_at": null,
+    "updated_at": 1795000000.0
+  },
+  {
+    "active_at": 1795000000.0,
+    "can": {
+      "goal": true,
+      "steer": true
+    },
+    "cards": {},
+    "created_at": 1795000000.0,
+    "created_by": "tom@example.com",
+    "done_when": null,
+    "evidence": null,
+    "goal": "Hosts stay patched and tidy",
+    "goal_by": "tom@example.com",
+    "id": 2,
+    "kind": "activity",
+    "links": [],
+    "merged_into": null,
+    "name": "housekeeping",
+    "owner": "tom@example.com",
+    "paused_by": null,
+    "stall_at": null,
+    "stall_step": 0,
+    "state": "active",
+    "status": null,
+    "status_at": null,
     "status_missed": 0,
     "status_nag_at": null,
     "updated_at": 1795000000.0

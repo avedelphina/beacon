@@ -397,11 +397,21 @@ struct SecretTests {
 struct ProjectTests {
     @Test func theListAndAProjectDecode() throws {
         let list = try Client.decoder.decode([ProjectSummary].self, from: contract("projects.json"))
-        #expect(list.first?.name == "infra" && list.first?.cards["todo"] == 1)
+        #expect(list.first?.name == "infra" && list.first?.cards["todo"] == 1 && list.first?.isActivity == false)
+        #expect(list.contains { $0.name == "housekeeping" && $0.isActivity })
         let project = try Client.decoder.decode(Project.self, from: contract("project.json"))
         #expect(project.can.steer && project.state == "active" && !project.isClosed)
         #expect(project.milestones.first?.due == "2026-12-01" && project.status == "Waiting for the approval")
         #expect(project.cardList.count == 1 && !project.events.isEmpty && project.links.first?.label == "repo")
+    }
+
+    @Test func anActivityHasAPurposeAndObjectivesAndIsRetiredNotAbandoned() throws {
+        let activity = try Client.decoder.decode(Project.self, from: contract("project-activity.json"))
+        #expect(activity.isActivity && activity.doneWhen == nil && !activity.isClosed)
+        #expect(activity.milestones.first?.title == "Disks under 80%")
+        #expect(Projects.stateName("abandoned", activity: true) == "retired" && Projects.stateName("abandoned", activity: false) == "abandoned")
+        #expect(Projects.stateName("paused", activity: true) == "paused")
+        #expect(ChatCards.draft(project: 3, activity: true) == "About Beacon activity %3: ")
     }
 
     @Test func progressCountsWhatIsLeft() {

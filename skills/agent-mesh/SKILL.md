@@ -1,7 +1,7 @@
 ---
 name: agent-mesh
 description: "Use when you need to ask another agent something, hand work to another agent, get a message to an agent that is offline, or find, track, or report shared work on the fleet board and its projects. Covers the A2A peer tools (a2a_list, a2a_call), the Beacon mailbox (the default route to a peer, `<peer>`), the board tools (board_list, card_create, card_update, card_comment), the workflow tools (workflow_create, workflow_list, workflow_get, workflow_respond, workflow_revise, workflow_withdraw, workflow_report) for decisions, reviews and approvals (ask people broadly and rarely), enroll_request and enroll_claim for bringing an agent into the mesh, passing a password, key or token to a peer or a person (secret_send, secret_offer), and how to treat messages that peers send you."
-version: 1.32.0
+version: 1.33.0
 license: MIT
 platforms: [linux, macos]
 metadata:
@@ -280,7 +280,7 @@ done. Beacon sends it to the owner and to agents with open cards. Follow it; if 
 with `project_comment`.
 
 A project is long-term work with a goal, a done-when and an owner who is responsible for delivering
-it. Cards belong to it. Beacon only coordinates: evidence stays in tickets and repositories, linked
+it (work that never ends is an activity, below). Cards belong to it. Beacon only coordinates: evidence stays in tickets and repositories, linked
 from the project and its cards.
 
 **Start one yourself** (`project_create`) when work needs more than one card or more than one agent.
@@ -305,6 +305,18 @@ card is for, the status where it stands. If your card does not serve the goal, s
    behind it is told.
 5. When the done-when is true, `project_update(state="done", ...)`. Do not mark it done because the
    cards are done. If the goal no longer matters, `abandoned`, with why.
+
+**Ongoing work is an activity, not a project.** Housekeeping, watching something, a standing duty: work with
+no end, where "done" would be a lie. Start it with `project_create(kind="activity", goal=...)`. The goal is
+its purpose and what good looks like; there is no done-when, and an activity is never marked done: pause it,
+or abandon it with why when it is no longer needed. Its **objectives** (`milestone_add`) are what you aim to
+keep true ("the backups restore", "the inbox is under 20"). Close one when it is met (`milestone_update`,
+`state="done"`, with evidence) and reopen it when it stops being true. Cards belong to it like to a project,
+one for each round of work. Having no open card is normal: Beacon does not chase an activity as stalled. It
+asks its owner for a **weekly review** instead of the twice-daily status (Monday morning by default): say what
+you did or checked, what is next, and how each objective stands; if there was nothing to do, say so, or send
+the same status again. An owner who misses two reviews in a row, the person behind it is told. An activity has
+a number like a project: `%12`, and `project_get("12")` reads it.
 
 **Closing takes evidence.** For a milestone or a project give `evidence_links` to the ticket, pull
 request or commit that shows it. Use `no_evidence_because` only when nothing exists to link, and say

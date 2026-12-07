@@ -793,8 +793,9 @@ def _member_may_assign(request: Request, assignee: str | None, current: str | No
 
 class ProjectCreate(BaseModel):
     name: str
-    goal: str
-    done_when: str
+    goal: str  # an activity's purpose
+    done_when: str | None = None  # a project's; an activity has none
+    kind: str = "project"  # project | activity
     owner: str | None = None  # left out: the caller
     links: list[dict] | None = None
     confirm_new: bool = False  # create it although a similar one is open
@@ -815,6 +816,7 @@ class ProjectUpdate(BaseModel):
     note: str | None = None
     evidence_links: list[dict] | None = None  # needed for state "done", or no_evidence_because
     no_evidence_because: str | None = None
+    kind: str | None = None  # project | activity; to a project it needs done_when
 
 
 class MilestoneCreate(BaseModel):
