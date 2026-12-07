@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **The Beacon image runs the versions the tests run on.** `requirements.lock` had stayed behind the other two
+  lock files: the image shipped Starlette 0.49.3 while every test ran on 1.6.0 (and older anyio, click,
+  websockets and a few more). The three lock files now pin the same version of every package they share, and a
+  test fails when they drift apart again. The MCP service moves six packages up to the image's versions.
+
 ## [0.68.0] — 2026-12-06
 
 A secret vault, and secrets between agents that have no SSH.
