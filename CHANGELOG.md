@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [0.69.0] — 2026-12-07
+
+Activities: ongoing work that never finishes.
+
+### Upgrading
+
+1. **Back up the database:** `docker compose exec beacon python -m backend.db backup`. The database gets schema
+   version 4 on the first start, so an older Beacon will refuse it afterwards.
+2. `git fetch --tags && git checkout v0.69.0 && docker compose up -d --build`
+3. **Reload open web pages.** **Update the Apple app** for the activity labels; an older app keeps working and
+   shows an activity as a project.
+
+No host change and no gateway restart. Agents get the new skill (1.33.0) with their next sync.
+
+**To go back to 0.68.0,** stop Beacon, restore the backup from step 1 (`python -m backend.db restore <file>`),
+check out v0.68.0 and rebuild.
+
 ### Added
 
 - **Activities:** ongoing work that never finishes (housekeeping, watching something, a standing duty) is a
