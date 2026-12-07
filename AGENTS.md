@@ -157,7 +157,10 @@ python3 scripts/dump_hermes_config_schema.py [path/to/hermes-agent]
   `pip-compile --generate-hashes` and must be installed with
   `pip install --require-hashes -r requirements.lock` (this is what the
   Dockerfile and CI do). Regenerate the matching lock file whenever a
-  requirements file changes.
+  requirements file changes. The three locks must pin the same version of every
+  package they share (`tests/test_locks.py`): CI tests with the dev and MCP locks,
+  the image installs `requirements.lock`. To bring one up to the others, run
+  `pip-compile` with `--constraint` on a file of the highest pins.
 
 ## Testing
 
