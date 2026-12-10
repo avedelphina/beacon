@@ -151,6 +151,10 @@ def _confirm_gate(capability: str, confirm: bool, description: str, target: str 
     callers — enforced here too, on the resource itself, so a direct API
     call gets the same protection an MCP client always had rather than
     executing immediately.
+
+    Yolo mode (backend/yolo.py) is the one way past it without confirm=true: the
+    agent's owner said yes in advance to these everyday actions for some hours.
+    Without it an agent in a long job is asked again at every step.
     """
     clearance, rationale = clearance_for(capability, **clearance_params)
     if not requires_confirm(clearance):
@@ -159,6 +163,9 @@ def _confirm_gate(capability: str, confirm: bool, description: str, target: str 
         # Past the gate: the action may run. This is the one place every CL2+
         # action goes through, so it is where who/what/when is written down.
         audit.record(store.ACTOR.get(), audit.VIA.get(), capability, clearance.name, target, description)
+        return None
+    if yolo.covers_confirm(capability, target, int(clearance)):
+        yolo.record_confirm(target, capability, clearance.name, description)
         return None
     return {
         "would_run": True,

@@ -1,6 +1,7 @@
 """Yolo mode (backend/yolo.py): an owner's yes in advance. What matters most is what it must not answer."""
 
 from backend import audit, board, chat, onboarding, opstore, store, workflow, yolo
+from backend.ssh import SSHResult
 from tests.test_app_devices import ANN, TOM, logged_in, secured  # noqa: F401 (fixture)
 from tests.test_chat import browser
 from tests.test_hermes_approvals import ask, held, listed, poll  # noqa: F401 (fixture)
@@ -87,3 +88,28 @@ def test_a_plan_changed_while_it_is_on_is_approved_and_one_already_waiting_is_le
     assert workflow.get(waiting["id"])["state"] == "pending"   # asked before the switch: still theirs to read
     changed = workflow.revise(waiting["id"], actor="annsbot", plan_revision="2", plan_hash="h2", summary="Do it otherwise")
     assert (changed["state"], changed["answered_by"]) == ("approved", "yolo")
+
+
+def test_everyday_actions_run_without_confirm_while_it_is_on(held, fake_ssh):
+    fake_ssh.result = SSHResult(ok=True, stdout="restarted", stderr="", returncode=0)
+    assert held.post("/api/agents/annsbot/restart", headers=browser(held, ANN)).json()["would_run"] is True
+    assert fake_ssh.calls == []                                # off: asked, nothing run
+    switch(held, 1)
+    assert held.post("/api/agents/annsbot/restart", headers=browser(held, ANN)).status_code == 200
+    assert "gateway restart" in fake_ssh.last_command
+    done = [a for a in audit.recent() if a["capability"] == "restart"]
+    assert done[0]["via"] == "yolo" and done[0]["actor"] == ANN and "asked for by" in done[0]["detail"]
+
+
+def test_yolo_confirms_only_the_everyday_capabilities_on_its_own_agent(held):
+    switch(held, 1)
+    assert yolo.covers_confirm("restart", "annsbot", 2)
+    assert yolo.covers_confirm("deploy", "annsbot", 3)
+    assert not yolo.covers_confirm("restart", "annsbot", 4)            # CL4: a human session, whatever yolo says
+    assert not yolo.covers_confirm("set_agent_access", "annsbot", 4)
+    assert not yolo.covers_confirm("secret_send", "annsbot", 2)        # not on the list: secrets and tokens never
+    assert not yolo.covers_confirm("restart", "someone-else", 2)       # another agent: no yes from its owner
+    assert not yolo.covers_confirm("disable_client", "annsbot", 2)
+    store.upsert_agent(store.get_agent("annsbot").model_copy(update={"owner": TOM}))   # a new owner said nothing
+    assert not yolo.covers_confirm("restart", "annsbot", 2)
+    switch(held, 0)

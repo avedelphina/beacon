@@ -1055,7 +1055,10 @@ Face ID or Touch ID). While it lasts Beacon answers for them:
 
 - commands the agent's Hermes holds, "once" each (only where the agent passes them to
   Beacon, `reach.chat_approvals`);
-- its approval and review requests up to CL4 that the owner could answer themselves.
+- its approval and review requests up to CL4 that the owner could answer themselves;
+- its everyday actions at CL2 and CL3 (`restart`, `apply_fix`, `restart_agent`, `deploy`,
+  `update_plugin`, `push_config`) run without `confirm=true`, from MCP as well as the web.
+  `push_config` still needs its approved workflow request; yolo only skips the bare confirm.
 
 It never answers CL5, a request to another agent or person, one sent to a person on
 purpose, a decision or a question, an enrollment (approving it hands out a token), a
@@ -1064,7 +1067,9 @@ may help, commands from Beacon conversations wait too. Hermes's outright blocks 
 deny rules still apply. What was already waiting when it was switched on stays waiting.
 
 **What it risks:** Beacon cannot tell who in a conversation set a command off. While it
-is on, anyone the agent takes instructions from can get a held command run.
+is on, anyone the agent takes instructions from can get a held command run. Likewise an AI
+client holding the MCP token can restart, deploy or update that agent without being asked
+again; the audit row says `yolo` and names who asked.
 
 Only the owner switches it on, never an AI client; the owner or an operator switches it
 off, and it ends by itself. A request it approves says "Approved by yolo mode … Nobody
@@ -1877,7 +1882,9 @@ much oversight it needs, from "always allowed" to "human only." `GET
 
 **What's enforced today:** every capability at CL2 or above requires an
 explicit `confirm=true` before it runs — call without it and the endpoint
-describes what it would do instead of doing it. This was previously only a
+describes what it would do instead of doing it. The one exception is yolo mode:
+an agent's owner may have said yes in advance to its everyday CL2/CL3 actions
+(see [Yolo mode](#yolo-mode)). This was previously only a
 courtesy the MCP server extended to its own callers; it's now a property of
 the API itself, so a direct HTTP call gets the same plan-before-apply step
 an MCP client always had. `decommission` additionally escalates from CL4 to
@@ -2220,11 +2227,13 @@ Two clearances, matching the API's own read/write split:
   broken" is exactly what Beacon is for.
 - **Mutating** (`deploy`, `apply_fix`, `push_config`, `apply_template`,
   `decommission`, `restart`, `update_plugin`, `update_agent`) — each takes a
-  `confirm: bool = False` parameter. Called without it, the tool describes
-  what it *would* do and does nothing; only `confirm=true` actually runs
-  it. This is on top of whatever confirmation UI the MCP client itself
-  provides (tools are also annotated `destructiveHint=true` for clients
-  that read that) — a misread instruction here is a much worse failure
+  `confirm: bool = False` parameter and passes it on to the API, whose
+  confirm gate decides. Called without it, the API describes what would run
+  and nothing runs — unless yolo mode covers the agent (its owner said yes in
+  advance; see Yolo mode), in which case the action runs anyway. Only
+  `confirm=true` runs anything else. This is on top of whatever confirmation UI
+  the MCP client itself provides (tools are also annotated `destructiveHint=true`
+  for clients that read that) — a misread instruction here is a much worse failure
   mode than a misclick, so it gets two independent gates, not one.
 
 Point any MCP client at `http://localhost:8643/mcp` (or `http://mcp:8643/mcp`
@@ -2308,7 +2317,7 @@ scheduled, so it needs `confirm=true` as its action does.
 Every action that passes the confirm gate (`confirm=true`, CL2 and up) writes
 a row to the `host_actions` table of the operational store: when, who (the
 person's email, or `beacon` for the MCP token, an agent's token, or open mode),
-how they were authenticated (`session`, `mcp`, `agent`, `open`), the capability
+how they were authenticated (`session`, `mcp`, `agent`, `open`, or `yolo` when yolo mode said yes), the capability
 and clearance, the target agent or template, what the gate said it would do, and the
 outcome. The row is written when the action is allowed to run, as `requested`;
 the streamed operations (deploy, update, config push, decommission) then record

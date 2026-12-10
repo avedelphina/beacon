@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Yolo mode now covers the confirm gate.** While an agent's owner has yolo mode on, its everyday actions at CL2
+  and CL3 run without `confirm=true`: `restart`, `apply_fix`, `restart_agent`, `deploy`, `update_plugin` and
+  `push_config`. Before, an agent in a long job was asked again at each step. CL4 and up, secrets, tokens,
+  clients and templates still wait, and `push_config` still needs its approved workflow request. The audit row
+  says `yolo` and names who asked. The MCP server's mutating tools now pass `confirm` through to the API instead
+  of answering "would run" themselves, so the API's gate is the one place that decides.
+
 ## [0.69.0] — 2026-12-07
 
 Activities: ongoing work that never finishes.

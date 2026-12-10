@@ -72,6 +72,11 @@ async def _post(path: str, json: dict | None = None, timeout: float = 120) -> ob
     return _unwrap(r)
 
 
+def _flag(confirm: bool) -> str:
+    """The query-string form of confirm the API's gate reads."""
+    return "true" if confirm else "false"
+
+
 def _unwrap(r: httpx.Response) -> object:
     if r.is_success:
         ctype = r.headers.get("content-type", "")
@@ -277,42 +282,37 @@ async def list_clearances() -> object:
 
 # ---------------------------------------------------------------------------
 # Mutating — confirm=True required, otherwise describes the action instead
-# of taking it.
+# of taking it. The API's confirm gate decides, not this file: it answers
+# "would run" without confirm, or runs anyway when the agent's owner has yolo
+# mode on for an everyday action (backend/yolo.py). So these tools forward
+# `confirm` as given and return the API's answer unchanged.
 # ---------------------------------------------------------------------------
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
-async def deploy(agent_id: str, confirm: bool = False) -> str:
+async def deploy(agent_id: str, confirm: bool = False) -> object:
     """Install/bring up an agent's gateway service on its host. Runs installer
     commands, may create profiles or OS users depending on desired.install_mode.
     Requires confirm=true; without it, returns what would run instead of running it."""
-    if not confirm:
-        agent = await _get(f"/api/agents/{_agent_path_id(agent_id)}")
-        mode = agent.get("desired", {}).get("install_mode", "simple") if isinstance(agent, dict) else "?"
-        return f"Would deploy {agent_id!r} (install_mode={mode}). Call again with confirm=true to actually run it."
-    return await _post(f"/api/agents/{_agent_path_id(agent_id)}/deploy?confirm=true")
+    return await _post(f"/api/agents/{_agent_path_id(agent_id)}/deploy?confirm={_flag(confirm)}")
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def apply_fix(agent_id: str, fix: str, confirm: bool = False) -> object:
     """Apply one fix named by reconcile_check's findings (e.g. "restart-failed",
     "uninstall-orphan"). Requires confirm=true."""
-    if not confirm:
-        return f"Would apply fix {fix!r} to {agent_id!r}. Call again with confirm=true to actually run it."
-    return await _post(f"/api/agents/{_agent_path_id(agent_id)}/reconcile", json={"fix": fix, "confirm": True})
+    return await _post(f"/api/agents/{_agent_path_id(agent_id)}/reconcile", json={"fix": fix, "confirm": confirm})
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def push_config(agent_id: str, confirm: bool = False,
                       workflow_request_id: int | None = None,
                       plan_revision: str | None = None,
-                      plan_hash: str | None = None) -> str:
+                      plan_hash: str | None = None) -> object:
     """Push the exact approved config plan to the host. Requires confirm=true
     plus the workflow request id and plan binding returned by config_diff."""
-    if not confirm:
-        return f"Would push desired.config to {agent_id!r} and restart its gateway if active. Call again with confirm=true and workflow_request_id/plan_revision/plan_hash to actually run it."
     params = {
-        "confirm": "true",
+        "confirm": _flag(confirm),
         "workflow_request_id": workflow_request_id,
         "plan_revision": plan_revision,
         "plan_hash": plan_hash,
@@ -341,26 +341,20 @@ async def list_plugins(agent_id: str) -> object:
 async def restart_agent(agent_id: str, confirm: bool = False) -> object:
     """Hard-restart a whole agent: its Docker container if it has one, else its systemd unit
     (no graceful drain). Drops live sessions; prefer `restart` first. Requires confirm=true."""
-    if not confirm:
-        return f"Would hard-restart {agent_id!r}. Call again with confirm=true to actually run it."
-    return await _post(f"/api/agents/{_agent_path_id(agent_id)}/restart-agent?confirm=true")
+    return await _post(f"/api/agents/{_agent_path_id(agent_id)}/restart-agent?confirm={_flag(confirm)}")
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def restart(agent_id: str, confirm: bool = False) -> object:
     """Restart an agent's gateway service. Requires confirm=true."""
-    if not confirm:
-        return f"Would restart {agent_id!r}. Call again with confirm=true to actually run it."
-    return await _post(f"/api/agents/{_agent_path_id(agent_id)}/restart?confirm=true")
+    return await _post(f"/api/agents/{_agent_path_id(agent_id)}/restart?confirm={_flag(confirm)}")
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def update_plugin(agent_id: str, plugin: str, confirm: bool = False) -> object:
     """Update one installed plugin (git pull) by name — see list_plugins for names.
     Requires confirm=true."""
-    if not confirm:
-        return f"Would update plugin {plugin!r} on {agent_id!r}. Call again with confirm=true to actually run it."
-    return await _post(f"/api/agents/{_agent_path_id(agent_id)}/plugins/{_plugin_path_name(plugin)}/update?confirm=true")
+    return await _post(f"/api/agents/{_agent_path_id(agent_id)}/plugins/{_plugin_path_name(plugin)}/update?confirm={_flag(confirm)}")
 
 
 class BearerAuthMiddleware(BaseHTTPMiddleware):
