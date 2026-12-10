@@ -4,7 +4,9 @@ An owner with a long job full of gates switches it on for one agent. While it la
 for them:
 
 - the commands that agent's Hermes holds, "once" each (backend/hermes_approvals.py);
-- its approval and review requests up to CL4 that the owner could answer themselves.
+- its approval and review requests up to CL4 that the owner could answer themselves;
+- the everyday actions on that agent at CL2 and CL3 (CONFIRM_CAPABILITIES): they run without
+  `confirm=true`, which otherwise makes the agent ask again (app._confirm_gate).
 
 It is that person's authority and no more. It never answers CL5, what an agent or another person was
 asked, what was sent to a person on purpose, a decision or a question (those need a choice), or a
@@ -109,6 +111,34 @@ def answer(request: dict) -> dict | None:
 def record(agent, capability: str, detail: str) -> None:
     clearance, _ = clearance_for(capability)
     audit.record(agent.owner.casefold(), VIA, capability, clearance.name, agent.id, detail)
+
+
+# The confirm gate's yes in advance. An allowlist, so a new capability is not covered by accident. Left out on
+# purpose: secrets and vault, tokens and clients, decommission and anything CL4+ (a human session is required
+# for those whatever yolo says), templates (no single agent to say yes for), and workflow approvals (their own
+# path, above). push_config still needs its approved workflow request; yolo only skips the bare confirm.
+CONFIRM_CAPABILITIES = frozenset({"restart", "apply_fix", "restart_agent", "deploy", "update_plugin", "push_config"})
+CONFIRM_CEILING = 3  # CL2 and CL3
+
+
+def covers_confirm(capability: str, target: str | None, clearance: int) -> bool:
+    """True when the owner of `target` has yolo mode on and this action is one it covers: it runs without confirm=true."""
+    if capability not in CONFIRM_CAPABILITIES or clearance > CONFIRM_CEILING or not target:
+        return False
+    try:
+        agent = store.get_agent(target)
+    except (store.NotFound, store.InvalidId):
+        return False
+    with opstore.connect() as db:
+        return until(db, agent) is not None
+
+
+def record_confirm(target: str, capability: str, clearance_name: str, description: str) -> None:
+    """Audit an action yolo mode confirmed. Owner is the actor; the detail names who actually asked, since an
+    AI client's token (MCP) or the operator's session carries no yes of its own."""
+    agent = store.get_agent(target)
+    detail = f"{description} (asked for by {store.ACTOR.get()} via {audit.VIA.get()})"
+    audit.record(agent.owner.casefold(), VIA, capability, clearance_name, agent.id, detail)
 
 
 # --- routes -------------------------------------------------------------------

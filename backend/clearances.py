@@ -139,7 +139,8 @@ CAPABILITY_CLEARANCES: dict[str, tuple[Clearance, str]] = {
     "set_yolo": (
         Clearance.CL4,
         "An agent's owner switches yolo mode on or off (backend/yolo.py): for some hours Beacon answers, with their "
-        "authority, the commands the agent's Hermes holds and its approval requests up to CL4. Only the owner "
+        "authority, the commands the agent's Hermes holds, its approval requests up to CL4 and its everyday "
+        "CL2/CL3 actions (restart, deploy, plugin update, config push: no confirm=true needed). Only the owner "
         "switches it on (an operator may switch it off), never an AI client, and the app only after Face ID.",
     ),
     "answer_workflow_by_yolo": (
