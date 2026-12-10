@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.70.0] — 2026-12-10
+
+Yolo mode covers the confirm gate.
+
+### Upgrading
+
+1. No database change: no backup step and no schema version. An older Beacon reads this database.
+2. `git fetch --tags && git checkout v0.70.0 && docker compose up -d --build`. The MCP service is rebuilt too, since
+   its mutating tools changed.
+
+No host change, no gateway restart, no agent skill change. Yolo mode switched on before the upgrade starts covering
+the everyday actions as soon as Beacon restarts. MCP callers that used to read "Would restart ..." now get the API's
+answer, a JSON object with `would_run: true` and a `detail` line, when confirm is not given.
+
+**To go back to 0.69.0,** check out v0.69.0 and rebuild. Nothing to restore.
+
 ### Changed
 
 - **Yolo mode now covers the confirm gate.** While an agent's owner has yolo mode on, its everyday actions at CL2
