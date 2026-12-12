@@ -2,7 +2,7 @@ FROM debian:bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && curl -fsSL https://goteleport.com/static/install.sh | bash -s 18.3.1
+    && curl -fsSL https://goteleport.com/static/install.sh | bash -s 18.11.16
 
 # Same account as the beacon image, so both can share ./tbot/data (compose runs
 # both as BEACON_RUN_AS, default 10001:10001; see the README).
