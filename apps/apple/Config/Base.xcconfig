@@ -19,8 +19,8 @@ ENABLE_USER_SCRIPT_SANDBOXING = YES
 GENERATE_INFOPLIST_FILE = YES
 // Beacon's orange, the one brand colour (Assets: AccentColor), as on the web page.
 ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor
-CURRENT_PROJECT_VERSION = 11
-MARKETING_VERSION = 0.8.0
+CURRENT_PROJECT_VERSION = 12
+MARKETING_VERSION = 0.9.0
 
 // Where the Mac app looks for updates and the key they are signed with. Empty: it never looks. The
 // release workflow sets them; in an xcconfig a "//" starts a comment, so write a URL as https:/$()/host.

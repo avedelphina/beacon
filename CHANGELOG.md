@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **App 0.9.0 (build 12)**, the app side of Beacon 0.71.0: the new look and icon, Schedules, Elsewhere in Chats, and the
+  chat key named at login.
+
 ## [0.71.0] — 2026-12-23
 
 A new look on the web page and in the apps, Schedules, and the conversations an agent has elsewhere.
