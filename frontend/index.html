@@ -208,6 +208,7 @@
         </form>
         <input type="search" id="chat-search" placeholder="Search conversations" aria-label="Search conversations">
         <ul id="chat-threads"></ul>
+        <div id="chat-elsewhere" class="chat-elsewhere"></div>
       </aside>
       <p id="chat-empty" class="hint chat-empty">Choose a conversation, or start one.</p>
       <div id="chat-pane" class="chat-pane" hidden>
@@ -233,6 +234,16 @@
           <textarea id="chat-text" rows="2" aria-label="Message"></textarea>
           <button type="submit" class="btn primary">Send</button>
         </form>
+      </div>
+      <div id="chat-other" class="chat-pane" hidden>
+        <header class="chat-head">
+          <button type="button" class="link-btn" id="chat-other-back">Back</button>
+          <span id="chat-other-title" class="chat-title"></span>
+          <button type="button" class="btn primary" id="chat-other-continue">Continue here</button>
+        </header>
+        <p class="hint">Read only. Continuing makes a copy here, with what was said; the original stays where it is.</p>
+        <div id="chat-other-messages" aria-live="polite"></div>
+        <p id="chat-other-problem" role="alert"></p>
       </div>
     </div>
   </section>

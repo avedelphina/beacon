@@ -403,6 +403,18 @@ def test_the_owner_lists_reads_and_continues_a_conversation(chatting, monkeypatc
     assert pull(chatting)[0]["chat"] == f"t{thread['id']}"
 
 
+def test_elsewhere_asks_every_own_agent_that_is_connected(chatting, monkeypatch):
+    plugin_answers(chatting, monkeypatch, {"list": {"data": {"sessions": [{"id": "s1", "source": "telegram"}], "hints": []}}})
+    store.upsert_agent(Agent.model_validate({"id": "quietbot", "type": "hermes", "host": "h1", "owner": TOM,
+                                             "reach": {"endpoint": "http://quietbot.test:9900", "chat": True}}))
+    pull(chatting)  # tombot's plugin is there
+    found = {a["agent"]: a for a in chatting.get("/api/chat/elsewhere", headers=browser(chatting, TOM)).json()}
+    assert found["tombot"] == {"agent": "tombot", "sessions": [{"id": "s1", "source": "telegram"}], "problem": None}
+    assert found["quietbot"]["problem"] == "not connected"  # never pulled: not asked
+    assert "annsbot" not in found and "worker" not in found  # only their own
+    assert chatting.get("/api/chat/elsewhere", headers=MCP).status_code == 403
+
+
 def test_a_copy_that_fails_leaves_no_conversation(chatting, monkeypatch):
     plugin_answers(chatting, monkeypatch, {"copy": {"error": "no such conversation"}})
     tom = browser(chatting, TOM)
