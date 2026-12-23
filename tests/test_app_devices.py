@@ -45,11 +45,11 @@ class Device:
                   "iat": int(now), "exp": int(now) + 600, "nonce": nonce or app_devices.nonce_for(self.public)} | extra
         return jwt.encode(claims, _IDP_KEY, algorithm="RS256")
 
-    def login(self, client, id_token=None, signature=None):
+    def login(self, client, id_token=None, signature=None, **more):
         id_token = id_token or self.id_token()
         response = client.post("/auth/app/login", json={
             "id_token": id_token, "public_key": self.public, "name": "Test iPhone",
-            "signature": signature or self.sign(app_devices.login_message(id_token))})
+            "signature": signature or self.sign(app_devices.login_message(id_token))} | more)
         if response.status_code == 200:
             self.token, self.id = response.json()["token"], response.json()["device_id"]
         return response

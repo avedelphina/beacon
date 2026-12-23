@@ -972,7 +972,7 @@ plugin, quoting the message.
 - The only slash commands accepted are `/stop`, `/new`, `/approve` and `/deny`.
 - The app asks for no Face ID or Touch ID to read or write chat: the device's own lock screen guards it,
   and a key in its Secure Enclave opens chat silently, so a copied login token alone cannot. The device
-  registers that key once, after Face ID. Confirmations (CL4 and CL5, held commands, secrets, yolo,
+  names that key in its login (an older app: once, after Face ID). Confirmations (CL4 and CL5, held commands, secrets, yolo,
   chat settings) ask each time.
 - A notification says that an agent wrote, never what.
 - Nothing said in a chat answers a workflow request or satisfies a clearance.
@@ -2274,7 +2274,7 @@ this one credential.
 | `GET` | `/healthz/tick` | No login needed. 200 while the scheduler tick runs and completes, 503 otherwise. See [Cron jobs](#cron-jobs) |
 | `GET` | `/api/version` | Running Beacon version (shown in the page header), and `api`: a number that changes only when a change breaks the native app |
 | `GET` | `/auth/app/config` | No login needed. What the native app needs to log in: `issuer`, `client_id`, `api`. 404 without `ZITADEL_APP_CLIENT_ID` |
-| `POST` | `/auth/app/login` | No login needed. `{id_token, public_key, name, signature}` from the app; answers `{token, device_id, email, name, role, idle_days}`. See [Native app login](#native-app-login) |
+| `POST` | `/auth/app/login` | No login needed. `{id_token, public_key, name, signature, presence_key?}` from the app (`presence_key`: the key that opens chat silently); answers `{token, device_id, email, name, role, idle_days}`. See [Native app login](#native-app-login) |
 | `GET` | `/api/app/devices` | Devices logged in through the app: your own, or everyone's for an operator. `current` marks the one asking |
 | `PUT` | `/api/app/devices/self/apns` | The app's APNs token: `{token, env}`, `env` being `sandbox` (a build from Xcode) or `production` (TestFlight). App devices only |
 | `DELETE` | `/api/app/devices/{id}` | Log a device out: your own (the app's logout), or anyone's for an operator |
