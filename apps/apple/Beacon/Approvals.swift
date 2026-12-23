@@ -85,7 +85,7 @@ struct ApprovalSheet: View {
     @State private var problem: String?
 
     var body: some View {
-        NavigationStack {
+        BeaconStack {
             Form {
                 Section {
                     RequesterLine(id: approval.agent)

@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Light, dark or system**, picked beside the account on the web page (kept in the browser) and in the
+  Apple app's Settings. The web page reads it before it draws, so it never flashes the other one.
+- **A status bar on the web page**: requests waiting for you, agents offline or with an outdated sync (each
+  opens its tab), and Beacon's version. When a newer Beacon is deployed it offers to reload ("v… is ready ·
+  Refresh"), or not until the next one.
+- **A command palette (⌘K, Ctrl+K elsewhere)** that opens any tab, agent, project or card by name; `#12`
+  opens card 12 and `!12` request 12.
+- **Schedules** (was Cron jobs) lists jobs as rows grouped into needs attention, scheduled and paused, with the
+  schedule in words, when it last ran and how, an on/off switch, Run now, and Retry on a failed run. **The
+  Apple app has it too**, for an operator, beside Agents and Fleet: pause, resume, run now and the last
+  output; adding or changing a schedule stays on the web page. `GET /api/cron-jobs` is now part of the
+  app's contract (`apps/contract/cron-jobs.json`).
+
 ### Changed
 
 - **Chat in the app never asks for Face ID or Touch ID to open**, the first time included: the app names the
@@ -9,6 +24,31 @@
   `POST /auth/app/login` takes an optional `presence_key`. A device logged in by an older app, or to an older
   Beacon, still asks once. Held commands, "Let the operator help", who may chat with an agent, and yolo still
   ask each time.
+- **Questions and notices on the web page are its own.** Confirmations, short answers and errors are an
+  in-page dialog and small notices at the window's foot instead of the browser's boxes; a destructive question
+  opens on Cancel, so Enter does not do it by mistake.
+- **On a wide window, details open as a panel from the right** (a card, a request, a project, an agent's
+  inspection, a fleet row, a schedule) so the list stays in view beside them.
+- **People are no longer emailed or pushed about stuck cards.** A card reminders do not move is still marked
+  stuck and listed first, on the board and in the app; nobody is told.
+- **The Apple app takes the same look**: Beacon's orange as its accent, Oswald for titles (bundled, with its
+  licence), and dark mode in the web page's navy instead of the system's black and grey.
+- **The web app takes its look from the Hermes desktop redesign.** On a wide window (1024px and up) the tabs
+  are a column of icons and names on the window's canvas, with the signed-in person, notifications and Log
+  out at its foot, and the views sit in one rounded frame beside it, so all ten destinations fit without
+  scrolling a row; narrower windows and phones keep the bar. Beacon's version moved from beside the name to
+  a status chip at the window's floor. Dark mode is a navy family with depth from ink steps instead of
+  shadows; Beacon's orange stays the one brand colour (the main button, badges, links, the focus ring, the
+  open chat), while the selected tab is neutral. Titles use Oswald, served by Beacon itself
+  (`frontend/fonts/`, SIL OFL), so the page still fetches nothing from another site. Column and section
+  labels are quiet sentence-case text and a status is a dot and a word; corners are small and set by role;
+  switching views no longer animates, and a dialog's backdrop dims without a blur. In Chat, an agent's
+  replies are plain text and only your own messages are bubbles, and the composer is one card with a
+  spectrum edge that brightens while you type.
+
+### Fixed
+
+- **Log out no longer shows when sign-in is off**: the account block's own layout overrode its `hidden`.
 
 ## [0.70.0] — 2026-12-10
 

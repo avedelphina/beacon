@@ -191,11 +191,15 @@ None of this can be checked in the simulator or in CI.
       the chosen tone, "None" arrives silently, from a locked phone too.
 - [ ] The icon's number rises with a new request or chat message while the app is closed, and is right after
       answering or reading.
-- [ ] A "cards not moving" notification opens the board with those cards under "Not moving".
+- [ ] Stuck cards show first on the board, under "Not moving" (Beacon no longer sends a notification about them).
 - [ ] Import your own tone; a push plays it with the phone locked (reports say a sound outside the app
       bundle sometimes does not).
 - [ ] iPhone: five tabs, no "More"; the gear on Requests opens Settings and closes again.
 - [ ] iPad: both orientations, Split View, a hardware keyboard (⌘R, ⌘↩).
+- [ ] Agents › Schedules (an operator): failed jobs first, the switch pauses and resumes (the web page
+      agrees), Run now asks first and then shows the output.
+- [ ] Settings › Appearance: Light and Dark hold whatever the system is; on a Mac the menu bar panel follows.
+- [ ] Dark mode is navy, not black, on every tab and in sheets; titles are Oswald; the accent is orange.
 - [ ] Dark mode, the largest Dynamic Type size, and VoiceOver on the answer
       buttons and the availability labels.
 

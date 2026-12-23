@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The Agents tab, with the fleet beside it for an operator: the same agents, as their hosts last
-/// reported them. A phone's tab bar is full, so this is a switch inside the tab, not a tab.
+/// The Agents tab, with the fleet and the schedules beside it for an operator: the same agents, as
+/// their hosts last reported them, and the jobs that act on them. A phone's tab bar is full, so this is
+/// a switch inside the tab, not a tab.
 struct AgentsTab: View {
-    enum Mode: String, CaseIterable { case agents = "Agents", fleet = "Fleet" }
+    enum Mode: String, CaseIterable { case agents = "Agents", fleet = "Fleet", schedules = "Schedules" }
     @Environment(Session.self) private var session
     @State private var mode = Mode.agents
 
@@ -21,8 +22,10 @@ struct AgentsTab: View {
             switch mode {
             case .agents: AgentsView()
             case .fleet: FleetView()
+            case .schedules: SchedulesView()
             }
         }
+        .background(Color.canvas)  // behind the switch, which is outside the views' own stacks
         // A tapped "has a secret for you" notice is about an agent, not the fleet.
         .onChange(of: session.openSecrets, initial: true) { if session.openSecrets != nil { mode = .agents } }
         .onChange(of: session.openAgent, initial: true) { if session.openAgent != nil { mode = .agents } }
@@ -50,14 +53,14 @@ struct FleetView: View {
 
     var body: some View {
         ListDetail {
-            List(selection: $selected) {
+            List(selection: $selected) { Group {
                 if let problem { Text(problem).foregroundStyle(.red) }
                 Section {
                     ForEach(shown) { row in FleetRowView(row: row).tag(row.id) }
                 } header: {
                     Text("\(flagged.count) of \(rows.count) need attention")
                 }
-            }
+            }.rowSurface(sidebar: true) }
             .sizesRows(onceFilled: !rows.isEmpty)
             .overlay {
                 if shown.isEmpty && problem == nil && loaded {
@@ -72,7 +75,7 @@ struct FleetView: View {
             .refreshable { await load() }
             .keepsFresh(every: 60) { await load() }
         } detail: {
-            NavigationStack {
+            BeaconStack {
                 if let row = rows.first(where: { $0.id == selected }) {
                     FleetDetailView(row: row).id(row.id)
                 } else {

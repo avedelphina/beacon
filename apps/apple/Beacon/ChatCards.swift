@@ -107,14 +107,14 @@ struct NumberLinks: ViewModifier {
                 return .handled
             })
             .sheet(item: $card) { shown in
-                NavigationStack {
+                BeaconStack {
                     CardView(id: shown.id, onChange: {})
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { card = nil } } }
                 }
                 .sheetSize()
             }
             .sheet(item: $request) { shown in
-                NavigationStack {
+                BeaconStack {
                     RequestByNumber(id: shown.id)
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { request = nil } } }
                 }
@@ -165,7 +165,7 @@ struct MakeCardSheet: View {
     @State private var problem: String?
 
     var body: some View {
-        NavigationStack {
+        BeaconStack {
             Form {
                 Section("Title") { TextField("Title", text: $title, axis: .vertical).lineLimit(1...3) }
                 Toggle("Assign to \(agent)", isOn: $assign)
@@ -236,7 +236,7 @@ struct WaitingRequests: View {
         .task { await load() }
         .onChange(of: session.refreshes) { Task { await load() } }
         .sheet(item: $open, onDismiss: { Task { await load() } }) { request in
-            NavigationStack {
+            BeaconStack {
                 RequestDetailView(request: request, onAnswered: { open = nil })
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { open = nil } } }
             }

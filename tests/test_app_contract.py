@@ -20,9 +20,9 @@ import pytest
 from fastapi.testclient import TestClient
 from itsdangerous import TimestampSigner
 
-from backend import auth, availability, board, chat, inventory, mesh, opstore, secret_pipe, store, workflow
+from backend import auth, availability, board, chat, cron_store, inventory, mesh, opstore, secret_pipe, store, workflow
 from backend.app import app
-from backend.schemas import Agent
+from backend.schemas import Agent, CronJob
 from backend.ssh import SSHResult
 from tests.conftest import make_host
 
@@ -168,6 +168,11 @@ def answers(fleet, fake_ssh, monkeypatch):
         "data": {"platform": "beacon", "asked_by": "", "chat": f"t{thread['id']}", "choices": ["Yes", "No"],
                  "multi": False, "seconds": 3600}})
     answers["hermes-questions.json"] = member.get("/api/hermes-questions")
+    # A schedule whose last run failed, so that the run fields are pinned (the app's Schedules).
+    cron_store.upsert_cron_job(CronJob(id="nightly", schedule="0 3 * * *", command={"action": "restart"},
+                                       target_agent_ids=["alpha"], last_run_at="2026-11-26T08:00:00.123456+00:00",
+                                       last_run_status="failed", last_run_output="=== alpha ===\nssh: timed out"))
+    answers["cron-jobs.json"] = client.get("/api/cron-jobs")
     # The fleet's inventory, with a record that differs from the host, so that the populated shapes are pinned.
     # Last, so that the record's `desired` does not change what the answers above hold.
     store.upsert_agent(Agent.model_validate({**store.get_agent("alpha").model_dump(), "desired": {"hermes": "bbbbbbb", "env_keys": ["KEY"]}}))
@@ -216,7 +221,7 @@ def test_the_notification_payloads_match_what_beacon_sends():
     "availability-member.json", "status-member.json", "chat-agents.json", "chat-threads.json", "chat-thread.json",
     "chat-sent.json", "chat-sessions.json", "chat-history.json", "chat-continued.json", "badge.json", "chat-settings.json",
     "profiles.json", "hermes-approvals.json",
-    "hermes-questions.json", "inventory.json", "inventory-changes.json"])
+    "hermes-questions.json", "inventory.json", "inventory-changes.json", "cron-jobs.json"])
 def test_the_apps_contract_files_match_the_api(answers, name):
     path = CONTRACT / name
     if os.environ.get("BEACON_UPDATE_CONTRACT"):

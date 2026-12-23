@@ -85,18 +85,7 @@ def test_each_person_gets_their_own_number(secured, monkeypatch):
     assert sent == [(ANN, None)]
 
 
-def test_a_stuck_card_notice_names_the_cards(secured, monkeypatch):
-    from backend import notify
-    told = []
-    monkeypatch.setattr(notify, "_tell", lambda people, subject, body, **kw: told.append((people, kw)))
-    card = {"id": 4, "state": "doing", "title": "t", "assignee": "annsbot"}
-    notify.cards_stuck([(card, None, "no change"), (card | {"id": 9}, None, "no change")])
-    about = {next(iter(people)): kw["about"] for people, kw in told}
-    assert about[ANN] == {"cards": [4, 9]} and about[TOM] == {"cards": [4, 9]}
-    assert apns.payload("x", about=about[ANN])["beacon"] == {"cards": [4, 9]}
-
-
-def test_a_card_is_stuck_once_people_were_told_and_until_it_changes(secured, monkeypatch):
+def test_a_card_is_stuck_once_marked_and_until_it_changes(secured, monkeypatch):
     from backend import board
     monkeypatch.setattr(board.mailbox, "deliver_pending", lambda agent: None)
     card = board.create_card("beacon", "Tidy the logs")["id"]

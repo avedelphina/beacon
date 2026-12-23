@@ -14,8 +14,9 @@ hears about the work even while offline.
 A notice alone was not enough: an agent acts only during a turn, so a card it
 was told about once could sit in todo (or doing, blocked, review) for days.
 remind() runs on every pull and asks whoever has to move a card that nothing
-has changed on for the agent's `remind_after`, then tells people by email when
-reminders did not help (see remind()).
+has changed on for the agent's `remind_after`. When reminders did not help, or no
+agent can move the card, it is marked stuck on the board (see remind()). People are
+not emailed or pushed about it; the board and the app list stuck cards first.
 
 A card also says what moves it on (`next_action`) and when it is finished
 (`done_when`), because the notice and the reminder are what an agent acts on,
@@ -1141,8 +1142,8 @@ def _card(row) -> dict:
     card = dict(row)
     card["links"] = json.loads(card["links"] or "[]")
     card["help_roles"] = json.loads(card.get("help_roles") or "[]")
-    # Not a state: a stuck card is still doing or in review. People were told that nothing moved it
-    # (remind), and nothing has changed since; any change to the card ends that.
+    # Not a state: a stuck card is still doing or in review. Reminders did not move it, or only a person
+    # can move it (remind), and nothing has changed since; any change to the card ends that.
     card["stuck"] = bool(card.get("state") != "done" and card.get("escalated_at") is not None
                          and card["escalated_at"] >= card["updated_at"])
     return card
@@ -1202,20 +1203,21 @@ def remind(puller: str | None = None, now: float | None = None) -> None:
     gets at most REMINDERS reminders, one per `remind_after` of no change, and
     all of one agent's cards go in one notice, so a reminder costs one turn.
     After that, or when no agent can move the card (a person has to, or the
-    agent has no board tools), people are told by email, once until the card
-    changes. Any change to the card (state, comment, edit) starts over.
+    agent has no board tools), the card is marked stuck (an escalation event and
+    `escalated_at`), once until the card changes; nobody is emailed or pushed.
+    Any change to the card (state, comment, edit) starts over.
 
     A blocked card is handled by its reason (see BLOCKED_REASONS). `unclear`: its agent is
     reminded to consult a peer and try, then people hear. `waiting`: nobody is reminded to
     check again. An agent it waits on is reminded; a workflow it waits on is left to the
     request's own notices and expiry, and once the request has ended the assignee is
     reminded to carry on; anything else is people's to chase. `cannot`: no agent can move
-    it, so people are told at once. Where people are the only ones left, they are told
-    again each `remind_after` while the card stays as it is, not once.
+    it, so it is marked stuck at once. Where people are the only ones left, it is marked
+    again each `remind_after` while the card stays as it is, so its history shows how long.
 
     Cards waiting on an agent that never pulls wait too: its quiet notice
     already tells people it is gone."""
-    from . import notify, policy
+    from . import policy
     now = time.time() if now is None else now
     rules, fleet, exposure = policy.load(), {a.id: a for a in store.list_agents()}, mesh.open_chats()
     with opstore.connect() as db:
@@ -1284,8 +1286,7 @@ def remind(puller: str | None = None, now: float | None = None) -> None:
     if stuck:
         with opstore.connect() as db:
             for card, _, why in stuck:
-                _event(db, card["id"], mesh.BEACON_PEER, "escalation", f"people told by email: {why}")
-        notify.cards_stuck(stuck)
+                _event(db, card["id"], mesh.BEACON_PEER, "escalation", f"stuck: {why}")
 
 
 def _claim(card: dict, assignments: str, values: tuple, column: str) -> bool:
@@ -1323,7 +1324,7 @@ def _stop_waiting_text(card: dict, target: str) -> str:
             f"{_idle(time.time() - card['updated_at'])}, and {target} did not move it although it was reminded {REMINDERS} "
             "times. Do not keep waiting: ask another agent who can do it (a2a_list shows who you can reach), or do it "
             "another way, and say so on the card (card_update). If only a person can decide, make a workflow_request "
-            "for exactly that. Beacon has now told people.")
+            "for exactly that. The card now shows as stuck on the board.")
 
 
 def _reminder_text(cards: list[dict], now: float) -> str:

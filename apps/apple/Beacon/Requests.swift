@@ -18,7 +18,7 @@ struct RequestsSplitView: View {
 
     var body: some View {
         ListDetail {
-            List(selection: $selected) {
+            List(selection: $selected) { Group {
                 if let problem {
                     Text(problem).foregroundStyle(.red)
                 }
@@ -43,7 +43,7 @@ struct RequestsSplitView: View {
                 if !split.others.isEmpty {
                     Section(split.mine.isEmpty ? "Requests" : "Others") { ForEach(split.others) { RequestRow(request: $0).tag($0.id) } }
                 }
-            }
+            }.rowSurface(sidebar: true) }
             .sizesRows(onceFilled: !(requests.isEmpty && approvals.isEmpty && questions.isEmpty))
             .overlay {
                 if requests.isEmpty && approvals.isEmpty && questions.isEmpty && problem == nil {
@@ -479,7 +479,7 @@ struct ChooseOption: View {
     let choose: () -> Void
 
     var body: some View {
-        NavigationStack {
+        BeaconStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(verbatim: title).font(.headline)

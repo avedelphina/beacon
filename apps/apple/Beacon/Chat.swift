@@ -235,7 +235,7 @@ struct ChatsView: View {
         }
         .onChange(of: selected) { Task { await load() } }
         .sheet(item: $browsing) { target in
-            NavigationStack {
+            BeaconStack {
                 destinations(SessionsView(agent: target.agent))
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { browsing = nil } } }
             }
@@ -244,7 +244,7 @@ struct ChatsView: View {
     }
     #else
     private var layout: some View {
-        NavigationStack(path: $path) { destinations(list) }
+        NavigationStack(path: $path) { destinations(list.beaconSurfaces()) }
     }
     #endif
 
@@ -310,9 +310,9 @@ struct ChatsView: View {
     private var list: some View {
         Group {
             #if os(macOS)
-            List(selection: $selected) { rows }
+            List(selection: $selected) { Group { rows }.rowSurface(sidebar: true) }
             #else
-            List { rows }
+            List { Group { rows }.rowSurface() }
             #endif
         }
             .sizesRows(onceFilled: !threads.isEmpty)
@@ -377,13 +377,14 @@ struct ChatsView: View {
             .navigationDestination(for: ChatTarget.self) { target in
                 // A different conversation is a different view: SwiftUI would otherwise keep the one
                 // that was open (its messages and thread) under the new title.
-                conversation(target).id(target)
+                conversation(target).id(target).beaconSurfaces()
             }
-            .navigationDestination(for: SessionsTarget.self) { SessionsView(agent: $0.agent) }
+            .navigationDestination(for: SessionsTarget.self) { SessionsView(agent: $0.agent).beaconSurfaces() }
             .navigationDestination(for: SessionTarget.self) { target in
                 SessionView(target: target) { thread in
                     show(ChatTarget(agent: thread.agent, thread: thread.id))
                 }
+                .beaconSurfaces()
             }
     }
 
@@ -959,7 +960,7 @@ struct SessionsView: View {
     @State private var problem: String?
 
     var body: some View {
-        List {
+        List { Group {
             if let problem { Text(verbatim: problem).foregroundStyle(.red) }
             if let found {
                 ForEach(found.sessions) { other in
@@ -984,7 +985,7 @@ struct SessionsView: View {
             } else if problem == nil {
                 ProgressView("Asking \(agent)…")
             }
-        }
+        }.rowSurface() }
         .navigationTitle(agent)
         .task { await load() }
         .privacyBlank(phase != .active)

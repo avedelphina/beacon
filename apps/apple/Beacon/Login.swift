@@ -12,7 +12,7 @@ struct LoginView: View {
     @State private var problem: String?
 
     var body: some View {
-        NavigationStack {
+        BeaconStack {
             Form {
                 Section {
                     TextField("https://beacon.example.com", text: $address)

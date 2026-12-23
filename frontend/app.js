@@ -8,6 +8,50 @@ function esc(value) {
   }[c]));
 }
 
+// ---- asking and telling ----
+// The browser's own confirm, prompt and alert stop the whole page and look like another site's
+// (on a phone's Home Screen, like the system's). One in-page dialog asks; toasts tell, and stop nothing.
+const askDialog = document.getElementById("ask");
+let askAnswer = null;
+askDialog.addEventListener("close", () => {
+  const answer = askAnswer;
+  askAnswer = null;
+  answer?.(askDialog.returnValue === "ok");
+});
+
+// Resolves true or false; with `value`, the text typed (or null for Cancel).
+function ask(message, { ok = "OK", danger = false, value = null } = {}) {
+  askAnswer?.(false);  // a question still open is answered no: the new one replaces it
+  const input = document.getElementById("ask-input");
+  const okButton = document.getElementById("ask-ok");
+  document.getElementById("ask-text").textContent = message;
+  okButton.textContent = ok;
+  okButton.classList.toggle("danger-solid", danger);
+  input.hidden = value === null;
+  input.value = value ?? "";
+  askDialog.returnValue = "";
+  if (!askDialog.open) askDialog.showModal();
+  // Something that cannot be undone opens on Cancel, so Enter alone never does it.
+  (danger ? document.getElementById("ask-cancel") : value !== null ? input : okButton).focus();
+  if (value !== null) input.select();
+  return new Promise((resolve) => {
+    askAnswer = (yes) => resolve(value === null ? yes : yes ? input.value : null);
+  });
+}
+const askDanger = (ok, message) => ask(message, { ok, danger: true });
+const askText = (message, value = "") => ask(message, { value });
+
+// A notice that goes away by itself, after time enough to read it.
+function toast(message) {
+  const box = Object.assign(document.createElement("div"), { className: "toast", role: "status" });
+  const close = Object.assign(document.createElement("button"), { className: "link-btn", type: "button", textContent: "×" });
+  close.setAttribute("aria-label", "Dismiss");
+  close.addEventListener("click", () => box.remove());
+  box.append(Object.assign(document.createElement("span"), { textContent: String(message) }), close);
+  document.getElementById("toasts").append(box);
+  setTimeout(() => box.remove(), Math.max(6000, String(message).length * 60));
+}
+
 // Every API call goes through here: JSON body in, a non-2xx response's
 // `detail` out as a thrown Error.
 // A validation failure comes as a list of {loc, msg}, not a string: say which
@@ -117,8 +161,8 @@ function renderRows(name, items, rowHtml, handlers) {
 
 // For a choice that cannot be undone: Enter on an empty box must not mean yes,
 // so the operator types the name of what they are about to delete.
-function typedConfirm(message, expected) {
-  return (prompt(message, "") ?? "").trim() === expected;
+async function typedConfirm(message, expected) {
+  return ((await askText(message, "")) ?? "").trim() === expected;
 }
 
 // POST to a text/plain streaming endpoint, appending output to `out` live.
@@ -199,11 +243,11 @@ async function editHost(id) {
 }
 
 async function deleteHost(id) {
-  if (!confirm(`Delete host ${id}?`)) return;
+  if (!await askDanger("Delete", `Delete host ${id}?`)) return;
   try {
     await api.del("hosts", id);  // refused while live agents still use it
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
   renderHosts();
 }
@@ -229,7 +273,7 @@ document.getElementById("host-form").addEventListener("submit", async (e) => {
     renderHosts();
     populateHostSelect();
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 });
 
@@ -377,14 +421,14 @@ function renderYolo(id) {
     b.className = "link-btn" + (hours ? "" : " danger");
     b.textContent = label;
     b.addEventListener("click", async () => {
-      if (hours && !confirm(`Yolo mode for ${id}, ${hours} h?\n\nWithout showing you anything, Beacon will approve in your name `
+      if (hours && !await ask(`Yolo mode for ${id}, ${hours} h?\n\nWithout showing you anything, Beacon will approve in your name `
         + "the commands its Hermes holds and its approval requests up to CL4. While it is on, anyone this agent takes "
         + "instructions from can get a held command run.")) return;
       try {
         const answer = await json(`/api/agents/${encodeURIComponent(id)}/yolo`, "PUT", { hours });
         if (answer.until) yoloUntil[id] = answer.until; else delete yoloUntil[id];
       } catch (err) {
-        alert(err.message);
+        toast(err.message);
       }
       renderYolo(id);
       renderAgentTable();
@@ -430,7 +474,7 @@ document.getElementById("bulk-tag-form").addEventListener("submit", async (e) =>
   closeModal("bulk-tag-modal");
   agentSelection.clear();
   await renderAgents();
-  if (failures.length) alert(`Some agents were not changed:\n${failures.join("\n")}`);
+  if (failures.length) toast(`Some agents were not changed:\n${failures.join("\n")}`);
 });
 
 // The pill is whether the agent answers over A2A (or its host still syncs),
@@ -439,6 +483,7 @@ async function refreshStatuses(agents) {
   let all = {};
   try {
     all = await api.availability();
+    showFleetReadout(all);
   } catch (err) {
     all = {};
   }
@@ -539,14 +584,14 @@ document.getElementById("inspect-secrets-list").addEventListener("click", () =>
       : finding("ok", "nothing waiting");
     el.querySelectorAll("[data-reveal]").forEach((b) => b.addEventListener("click", async () => {
       const name = b.dataset.reveal;
-      if (!confirm(`Show ${name} and remove it from the agent's host? It cannot be shown again.`)) return;
+      if (!await askDanger("Show", `Show ${name} and remove it from the agent's host? It cannot be shown again.`)) return;
       const shown = document.getElementById("inspect-secret-value");
       try {
         shown.textContent = (await api.revealSecret(currentInspectId, name)).value;
         shown.hidden = false;
         b.remove();
       } catch (err) {
-        alert(err.message);
+        toast(err.message);
       }
     }));
   }));
@@ -560,7 +605,7 @@ document.getElementById("inspect-secret-form").addEventListener("submit", async 
     form.reset();
     document.getElementById("inspect-secrets-results").innerHTML = finding("ok", `saved as ${esc(path)}`);
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 });
 
@@ -577,8 +622,8 @@ async function showVault() {
     el.innerHTML = (enabled ? "" : finding("warn", "the vault is off: set BEACON_SECRETS_KEY and restart Beacon")) +
       (rows.join("") || finding("ok", "nothing from the vault"));
     bindActions(el, { revoke: async (name) => {
-      if (!confirm(`Take ${name} away from ${id}? Its host removes it on the next sync.`)) return;
-      try { await api.vaultRevoke(name, id); showVault(); } catch (err) { alert(err.message); }
+      if (!await askDanger("Take away", `Take ${name} away from ${id}? Its host removes it on the next sync.`)) return;
+      try { await api.vaultRevoke(name, id); showVault(); } catch (err) { toast(err.message); }
     } });
   } catch (err) {
     el.innerHTML = finding("critical", esc(err.message));
@@ -597,7 +642,7 @@ document.getElementById("inspect-vault-form").addEventListener("submit", async (
     form.reset();
     showVault();
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 });
 
@@ -644,9 +689,9 @@ document.getElementById("inspect-config-diff").addEventListener("click", runConf
 
 document.getElementById("inspect-config-push").addEventListener("click", async (e) => {
   if (!currentInspectId) return;
-  if (!confirm(`Push desired config to ${currentInspectId}? Runs "hermes config set" for every declared key, then restarts the gateway if it's active.`)) return;
+  if (!await ask(`Push desired config to ${currentInspectId}? Runs "hermes config set" for every declared key, then restarts the gateway if it's active.`)) return;
   if (!currentConfigWorkflow?.workflow_request_id) {
-    alert("Approve the exact push plan in Workflows before pushing config.");
+    toast("Approve the exact push plan in Workflows before pushing config.");
     return;
   }
   await streamInto(document.getElementById("inspect-config-push-output"), e.target, api.pushConfig(currentInspectId, currentConfigWorkflow));
@@ -667,14 +712,14 @@ function runCheck() {
 
 async function runFix(fix, btn) {
   if (!currentInspectId) return;
-  if (!confirm(`Apply fix "${fix}" to ${currentInspectId}?`)) return;
+  if (!await ask(`Apply fix "${fix}" to ${currentInspectId}?`)) return;
   btn.disabled = true;
   btn.textContent = "applying…";
   try {
     const result = await api.applyFix(currentInspectId, fix);
-    if (!result.ok) alert(`Fix ran but reported an error:\n${result.output}`);
+    if (!result.ok) toast(`Fix ran but reported an error:\n${result.output}`);
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
   await runCheck();
   refreshStatuses(await api.list("agents"));
@@ -684,15 +729,15 @@ document.getElementById("inspect-reconcile").addEventListener("click", runCheck)
 
 document.getElementById("inspect-deploy").addEventListener("click", async (e) => {
   if (!currentInspectId) return;
-  if (!confirm(`Deploy ${currentInspectId}? This runs install/config/service commands on the host.`)) return;
+  if (!await ask(`Deploy ${currentInspectId}? This runs install/config/service commands on the host.`)) return;
   await streamInto(document.getElementById("inspect-deploy-output"), e.target, `/api/agents/${currentInspectId}/deploy?confirm=true`);
   refreshStatuses(await api.list("agents"));
 });
 
-function wireRestart(btnId, prompt, call) {
+function wireRestart(btnId, question, call) {
   document.getElementById(btnId).addEventListener("click", async (e) => {
     if (!currentInspectId) return;
-    if (!confirm(prompt(currentInspectId))) return;
+    if (!await ask(question(currentInspectId))) return;
     const btn = e.target;
     const out = document.getElementById("inspect-restart-output");
     out.hidden = false;
@@ -736,43 +781,43 @@ document.getElementById("inspect-plugins-list").addEventListener("click", runLis
 
 async function runUpdatePlugin(plugin, btn) {
   if (!currentInspectId) return;
-  if (!confirm(`Update plugin "${plugin}" on ${currentInspectId}? Note: if the update trips Hermes's own security scan, it can auto-disable the plugin — including a live messaging platform.`)) return;
+  if (!await ask(`Update plugin "${plugin}" on ${currentInspectId}? Note: if the update trips Hermes's own security scan, it can auto-disable the plugin — including a live messaging platform.`)) return;
   btn.disabled = true;
   btn.textContent = "updating…";
   try {
     const result = await api.updatePlugin(currentInspectId, plugin);
     if (result.disabled_by_scan) {
-      alert(`Update ran, but Hermes's security scan flagged the new code and auto-disabled "${plugin}". If it served a messaging platform, that platform is now down. Review the findings on the host, then re-enable manually if you trust them.\n\n${result.output}`);
+      toast(`Update ran, but Hermes's security scan flagged the new code and auto-disabled "${plugin}". If it served a messaging platform, that platform is now down. Review the findings on the host, then re-enable manually if you trust them.\n\n${result.output}`);
     } else if (!result.ok) {
-      alert(`Update failed:\n${result.output}`);
+      toast(`Update failed:\n${result.output}`);
     }
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
   await runListPlugins();
 }
 
 document.getElementById("inspect-update-agent").addEventListener("click", async (e) => {
   if (!currentInspectId) return;
-  if (!confirm(`Update hermes itself on ${currentInspectId}'s host? This updates the shared code checkout — every profile on that install is affected, not just this one.`)) return;
+  if (!await ask(`Update hermes itself on ${currentInspectId}'s host? This updates the shared code checkout — every profile on that install is affected, not just this one.`)) return;
   await streamInto(document.getElementById("inspect-update-agent-output"), e.target, `/api/agents/${currentInspectId}/update?confirm=true`);
 });
 
 document.getElementById("inspect-decommission").addEventListener("click", async (e) => {
   if (!currentInspectId) return;
   const id = currentInspectId;
-  if (!confirm(`Decommission ${id}? This stops and uninstalls its gateway service on the host, then archives its Beacon record.`)) return;
+  if (!await askDanger("Decommission", `Decommission ${id}? This stops and uninstalls its gateway service on the host, then archives its Beacon record.`)) return;
 
   const agent = await api.get("agents", id);
   let purge = false;
   if (agent.profile && agent.profile !== "default") {
-    purge = typedConfirm(
+    purge = await typedConfirm(
       `Also delete ${id}'s profile data (memory, sessions, skills)? This cannot be undone.\n\n` +
       `Type the agent id to delete the data too. Anything else keeps the data and only removes the service.`, id);
   }
   let removeUser = false;
   if (agent.desired && agent.desired.os_user) {
-    removeUser = typedConfirm(
+    removeUser = await typedConfirm(
       `This agent runs under OS user "${agent.desired.os_user}". Also delete that user account entirely (userdel -r)?\n\n` +
       `Type the user name to delete the account. Anything else leaves the account and only removes the service.`,
       agent.desired.os_user);
@@ -835,14 +880,14 @@ async function openTemplateApply(name) {
 document.getElementById("template-apply-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const ids = [...document.querySelectorAll("#template-apply-list input:checked:not(:disabled)")].map((c) => c.value);
-  if (!ids.length) { alert("Pick at least one agent."); return; }
-  if (!confirm(`Add template "${applyTemplateName}" to ${ids.length} agent(s): ${ids.join(", ")}?`)) return;
+  if (!ids.length) { toast("Pick at least one agent."); return; }
+  if (!await ask(`Add template "${applyTemplateName}" to ${ids.length} agent(s): ${ids.join(", ")}?`)) return;
   try {
     await api.applyTemplate(applyTemplateName, ids);
     closeModal("template-apply-modal");
     renderTemplates();
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 });
 
@@ -929,27 +974,89 @@ async function openFleetDetail(id) {
 document.getElementById("fleet-attention-only").addEventListener("change", renderFleetTable);
 document.querySelector('[data-tab="fleet"]').addEventListener("click", renderFleet);
 
-// ---- cron jobs ----
-async function renderCronJobs() {
-  renderRows("cron-jobs", await api.list("cron-jobs"), (j) => `
-      <td><input type="checkbox" ${j.enabled ? "checked" : ""} disabled></td>
-      <td>${esc(j.id)}</td>
-      <td><code>${esc(j.schedule)}</code> ${esc(j.timezone ?? "UTC")}</td>
-      <td>${esc(j.command?.action ?? "")}</td>
-      <td>${esc((j.target_agent_ids ?? []).join(", "))}</td>
-      <td>${j.last_run_at
-        ? esc(`${j.last_run_status || "unknown"} — ${new Date(j.last_run_at).toLocaleString()}`)
-        : '<span class="hint">—</span>'}</td>
-      <td class="row-actions">
-        <button class="link-btn" data-run="${esc(j.id)}">Run now</button>
-        <button class="link-btn" data-dry="${esc(j.id)}">Dry run</button>
-      </td>
-      <td class="row-actions">
-        <button class="link-btn" data-view="${esc(j.id)}">View</button>
-        <button class="link-btn" data-edit="${esc(j.id)}">Edit</button>
+// ---- schedules (cron jobs) ----
+// Grouped as the Hermes app groups routines: what went wrong first, then what runs, then what is paused.
+const SCHEDULE_GROUPS = [["attention", "Needs attention"], ["scheduled", "Scheduled"], ["paused", "Paused"]];
+const scheduleGroup = (j) => !j.enabled ? "paused" : j.last_run_status === "failed" ? "attention" : "scheduled";
+
+// The common shapes of a cron expression, in words; anything else is shown as written.
+function scheduleWords(expr) {
+  const [m, h, dom, mon, dow, extra] = expr.trim().split(/\s+/);
+  const num = (x) => /^\d+$/.test(x ?? "");
+  const every = (x) => /^\*\/\d+$/.test(x ?? "") ? x.slice(2) : null;
+  if (extra !== undefined || mon !== "*") return null;
+  const mm = num(m) ? m.padStart(2, "0") : null;
+  if (m === "*" && h === "*" && dom === "*" && dow === "*") return "Every minute";
+  if (every(m) && h === "*" && dom === "*" && dow === "*") return `Every ${every(m)} minutes`;
+  if (mm && h === "*" && dom === "*" && dow === "*") return `Every hour at :${mm}`;
+  if (mm && every(h) && dom === "*" && dow === "*") return `Every ${every(h)} hours at :${mm}`;
+  if (!mm || !num(h)) return null;
+  const at = `${h.padStart(2, "0")}:${mm}`;
+  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  if (dom === "*" && dow === "*") return `Every day at ${at}`;
+  if (dom === "*" && dow === "1-5") return `Weekdays at ${at}`;
+  if (dom === "*" && (dow === "0,6" || dow === "6,0")) return `Weekends at ${at}`;
+  if (dom === "*" && /^[0-7]$/.test(dow)) return `Every ${days[Number(dow) % 7]} at ${at}`;
+  if (num(dom) && dow === "*") return `Monthly on day ${dom} at ${at}`;
+  return null;
+}
+
+const agoAt = (iso) => ago(Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)));
+
+function scheduleRow(j) {
+  const group = scheduleGroup(j);
+  const words = scheduleWords(j.schedule);
+  const last = j.last_run_at ? `last ran ${agoAt(j.last_run_at)}, ${j.last_run_status || "outcome unknown"}` : "not run yet";
+  // The reason a run failed is the first line its agents wrote, past the "=== agent ===" headers.
+  const reason = (j.last_run_output ?? "").split("\n").find((l) => l.trim() && !l.startsWith("===")) ?? "";
+  return `<article class="sched ${group}">
+    <span class="sched-dot" aria-hidden="true"></span>
+    <div class="sched-main">
+      <div class="sched-name">${esc(j.id)} <span class="chip">${esc(j.command?.action ?? "")}</span></div>
+      <div class="sched-meta">${words ? `${esc(words)} <code title="cron expression">${esc(j.schedule)}</code>` : `<code>${esc(j.schedule)}</code>`}
+        ${esc(j.timezone ?? "UTC")} · ${esc((j.target_agent_ids ?? []).join(", ") || "no agents")} · ${esc(last)}</div>
+      ${group === "attention" ? `<div class="sched-failed"><strong>The run ${esc(agoAt(j.last_run_at))} failed.</strong>
+        <span>${esc(reason.slice(0, 200))}</span>
+        <button class="link-btn" data-run="${esc(j.id)}">Retry</button><button class="link-btn" data-view="${esc(j.id)}">Details</button></div>` : ""}
+    </div>
+    <div class="sched-actions">
+      <input type="checkbox" role="switch" class="switch" data-toggle="${esc(j.id)}" ${j.enabled ? "checked" : ""}
+        aria-label="${j.enabled ? "On: click to pause" : "Paused: click to resume"}" title="${j.enabled ? "Pause" : "Resume"}">
+      ${group === "attention" ? "" : `<button class="link-btn" data-run="${esc(j.id)}">Run now</button>`}
+      <button class="link-btn" data-edit="${esc(j.id)}">Edit</button>
+      <details class="sched-more"><summary class="link-btn" aria-label="More">⋯</summary><div>
+        <button class="link-btn" data-view="${esc(j.id)}">Last output</button>
+        <button class="link-btn" data-dry="${esc(j.id)}">Is it due now?</button>
         <button class="link-btn danger" data-del="${esc(j.id)}">Delete</button>
-      </td>`,
-    { run: runCronJobNow, dry: dryRunCronJob, view: openCronJobView, edit: editCronJob, del: deleteCronJob });
+      </div></details>
+    </div>
+  </article>`;
+}
+
+async function renderCronJobs() {
+  const jobs = await api.list("cron-jobs");
+  const body = document.getElementById("cron-jobs-body");
+  document.getElementById("cron-jobs-empty").hidden = jobs.length > 0;
+  body.innerHTML = SCHEDULE_GROUPS.map(([group, title]) => {
+    const rows = jobs.filter((j) => scheduleGroup(j) === group);
+    return rows.length ? `<section class="sched-group"><h2 class="sched-title">${title} <span class="hint">${rows.length}</span></h2>
+      <div class="sched-list">${rows.map(scheduleRow).join("")}</div></section>` : "";
+  }).join("");
+  bindActions(body, { toggle: toggleCronJob, run: runCronJobNow, dry: dryRunCronJob, view: openCronJobView, edit: editCronJob, del: deleteCronJob });
+}
+
+// The switch moves at once; a refused save puts it back and says why.
+async function toggleCronJob(id, box) {
+  const on = box.checked;
+  try {
+    const j = await api.get("cron-jobs", id);
+    await api.put("cron-jobs", id, { ...j, enabled: on });
+    toast(`${id} ${on ? "resumed" : "paused"}.`);
+  } catch (err) {
+    box.checked = !on;
+    toast(err.message);
+  }
+  renderCronJobs();
 }
 
 function fillCronJobForm(j) {
@@ -964,7 +1071,7 @@ function fillCronJobForm(j) {
   f.timeout.value = j?.timeout ?? "";
   f.owner.value = j?.owner ?? "";
   f.notes.value = j?.notes ?? "";
-  document.getElementById("cron-job-modal-title").textContent = j ? `Edit ${j.id}` : "Add cron job";
+  document.getElementById("cron-job-modal-title").textContent = j ? `Edit ${j.id}` : "Add schedule";
 }
 
 document.getElementById("add-cron-job").addEventListener("click", () => {
@@ -978,7 +1085,7 @@ async function editCronJob(id) {
 }
 
 async function deleteCronJob(id) {
-  if (!confirm(`Delete cron job ${id}?`)) return;
+  if (!await askDanger("Delete", `Delete the schedule ${id}?`)) return;
   await api.del("cron-jobs", id);
   renderCronJobs();
 }
@@ -1029,38 +1136,40 @@ document.getElementById("cron-job-form").addEventListener("submit", async (e) =>
     closeModal("cron-job-modal");
     renderCronJobs();
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 });
 
 async function runCronJobNow(id, btn) {
-  if (!confirm(`Run cron job "${id}" now? This executes against its target agents immediately.`)) return;
+  if (!await ask(`Run ${id} now? It acts on its agents at once.`, { ok: "Run now" })) return;
+  const label = btn.textContent;  // Run now, or Retry: the button keeps its own word
   btn.disabled = true;
   btn.textContent = "running…";
   try {
     const result = await api.runCronJob(id);
     openCronJobView(id);
-    if (result.status !== "ok") alert(`Job finished with status: ${result.status}`);
+    if (result.status !== "ok") toast(`${id} finished: ${result.status}`);
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Run now";
+    btn.textContent = label;
     renderCronJobs();
   }
 }
 
 async function dryRunCronJob(id, btn) {
+  const label = btn.textContent;  // Run now, or Retry: the button keeps its own word
   btn.disabled = true;
   btn.textContent = "checking…";
   try {
     const result = await api.dryRunCronJob(id);
-    alert(`"${id}" is ${result.due ? "due" : "not due"} right now (${result.schedule}).`);
+    toast(`"${id}" is ${result.due ? "due" : "not due"} right now (${result.schedule}).`);
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Dry run";
+    btn.textContent = label;
   }
 }
 
@@ -1119,11 +1228,11 @@ async function editAgent(id) {
 }
 
 async function deleteAgent(id) {
-  if (!confirm(`Delete Beacon's record of agent ${id}?\n\nThis does not touch the host: if the agent was deployed, its gateway keeps running with nothing tracking it. To stop and uninstall it, cancel and use Decommission instead.`)) return;
+  if (!await askDanger("Delete", `Delete Beacon's record of agent ${id}?\n\nThis does not touch the host: if the agent was deployed, its gateway keeps running with nothing tracking it. To stop and uninstall it, cancel and use Decommission instead.`)) return;
   try {
     await api.del("agents", id);
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
   renderAgents();
 }
@@ -1135,7 +1244,7 @@ document.getElementById("agent-form").addEventListener("submit", async (e) => {
   try {
     desired = JSON.parse(f.desired.value);
   } catch {
-    alert("Desired config must be valid JSON.");
+    toast("Desired config must be valid JSON.");
     return;
   }
   const original = JSON.parse(f.dataset.original || "{}");
@@ -1172,7 +1281,7 @@ document.getElementById("agent-form").addEventListener("submit", async (e) => {
     renderTemplates();
     if (body.reach && !original.reach) openEnroll(body.id);  // a new member of the mesh: bring it in
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 });
 
@@ -1218,7 +1327,7 @@ document.getElementById("enroll-form").addEventListener("submit", async (e) => {
     document.getElementById("enroll-command").hidden = false;
     refreshEnroll();
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 });
 
@@ -1255,7 +1364,7 @@ async function changeIntakeVisibility() {
   try {
     await json("/api/intake/visibility", "PUT", body);
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
   renderIntakeVisibility();
 }
@@ -1299,7 +1408,7 @@ function boardCardHtml(c) {
         <span>#${esc(c.id)} ${esc(c.title)}</span>
         <span class="board-card-meta">${esc(c.assignee ?? "unassigned")}${c.project ? ` · ${esc(c.project)}` : ""}${
           c.help_by ? ' <span class="chip chip-warn">help wanted</span>' : ""}${
-          c.stuck ? ' <span class="chip chip-warn" title="People were told it is not moving, and nothing has changed since">stuck</span>' : ""}${
+          c.stuck ? ' <span class="chip chip-warn" title="Reminders did not move it, or only a person can; nothing has changed since">stuck</span>' : ""}${
           boardWaiting[c.id] ? ` <span class="chip chip-warn">${boardWaiting[c.id]} open request${boardWaiting[c.id] > 1 ? "s" : ""}</span>` : ""}${
           c.blocked_by_count ? ` <span class="chip chip-warn" title="unfinished dependencies">blocked by ${esc(c.blocked_by_count)}</span>` : ""}${
           c.state === "blocked" ? ` <span class="chip${c.blocked_reason === "cannot" ? " chip-warn" : ""}"${c.waiting_on ? ` title="${esc(c.waiting_on)}"` : ""}>${esc(c.blocked_reason ?? "no reason")}</span>` : ""}${
@@ -1394,7 +1503,7 @@ async function openCard(id) {
   try {
     c = await json(`/api/board/cards/${encodeURIComponent(id)}`);
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
     return;
   }
   const requests = await json(`/api/workflows?card_id=${encodeURIComponent(id)}`).catch(() => []);
@@ -1545,7 +1654,7 @@ document.getElementById("card-update-form").addEventListener("submit", async (e)
     closeModal("card-modal");
     renderBoard();
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 });
 
@@ -1570,7 +1679,7 @@ document.getElementById("card-create-form").addEventListener("submit", async (e)
     closeModal("card-create-modal");
     renderBoard();
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 });
 
@@ -1621,7 +1730,7 @@ async function openProject(id) {
   try {
     p = await json(`/api/projects/${encodeURIComponent(id)}`);
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
     return;
   }
   openedProject = p;
@@ -1656,7 +1765,7 @@ async function openProject(id) {
       await json(`/api/projects/${p.id}`, "PATCH", { status: p.status });
       await openProject(p.id);
     } catch (err) {
-      alert(err.message);
+      toast(err.message);
     }
   });
   document.getElementById("project-discuss")?.addEventListener("click", () =>
@@ -1734,8 +1843,8 @@ function milestoneList(p, when) {
 }
 
 // Closing something takes a link to follow, or the reason there is none. One question for both.
-function askEvidence(what) {
-  const text = prompt(`Evidence that ${what} is done: link(s) to the ticket, pull request or commit.\nIf there is none, say why.`);
+async function askEvidence(what) {
+  const text = await askText(`Evidence that ${what} is done: link(s) to the ticket, pull request or commit.\nIf there is none, say why.`);
   if (!text?.trim()) return null;
   const words = text.trim().split(/\s+/);
   return words.every((w) => /^https?:\/\//.test(w))
@@ -1745,9 +1854,9 @@ function askEvidence(what) {
 async function changeMilestone(id, action) {
   const p = openedProject;
   let body = action === "remove" ? { remove: true } : { state: action };
-  if (action === "remove" && !confirm("Remove this milestone? Its cards stay in the project.")) return;
+  if (action === "remove" && !await askDanger("Remove", "Remove this milestone? Its cards stay in the project.")) return;
   if (action === "done") {
-    const evidence = askEvidence("this milestone");
+    const evidence = await askEvidence("this milestone");
     if (!evidence) return;
     body = { ...body, ...evidence };
   }
@@ -1755,7 +1864,7 @@ async function changeMilestone(id, action) {
     await json(`/api/projects/${p.id}/milestones/${id}`, "PATCH", body);
     await openProject(p.id);
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 }
 
@@ -1766,7 +1875,7 @@ document.getElementById("milestone-add-button").addEventListener("click", async 
       { title: f.ms_title.value, done_when: f.ms_done_when.value, due: f.ms_due.value || null });
     await openProject(openedProject.id);
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 });
 
@@ -1787,28 +1896,28 @@ async function changeProject(extra) {
     await openProject(p.id);
     renderProjects();
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 }
 
 document.getElementById("project-form").addEventListener("submit", (e) => { e.preventDefault(); changeProject({}); });
-document.querySelectorAll("[data-project-state]").forEach((b) => b.addEventListener("click", () => {
+document.querySelectorAll("[data-project-state]").forEach((b) => b.addEventListener("click", async () => {
   const state = b.dataset.projectState;
-  if (state === "abandoned" && !confirm(`${isActivity(openedProject) ? "Retire" : "Abandon"} ${openedProject.name}? Agents on it are told to stop.`)) return;
-  const evidence = state === "done" ? askEvidence(openedProject.name) : {};
+  if (state === "abandoned" && !await askDanger(isActivity(openedProject) ? "Retire" : "Abandon", `${isActivity(openedProject) ? "Retire" : "Abandon"} ${openedProject.name}? Agents on it are told to stop.`)) return;
+  const evidence = state === "done" ? await askEvidence(openedProject.name) : {};
   if (evidence) changeProject({ state, ...evidence });
 }));
 document.getElementById("project-merge-button").addEventListener("click", async () => {
   const select = document.getElementById("project-form").merge_into, into = Number(select.value);
   if (!into) return;
   const kept = select.selectedOptions[0].textContent;
-  if (!confirm(`Merge “${openedProject.name}” into “${kept}”? Its cards and milestones move there and it is closed.`)) return;
+  if (!await ask(`Merge “${openedProject.name}” into “${kept}”? Its cards and milestones move there and it is closed.`)) return;
   try {
     await json(`/api/projects/${openedProject.id}/merge`, "POST", { into });
     await openProject(into);
     renderProjects();
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 });
 document.querySelector("[data-project-comment]").addEventListener("click", async () => {
@@ -1818,7 +1927,7 @@ document.querySelector("[data-project-comment]").addEventListener("click", async
     await json(`/api/projects/${openedProject.id}/comments`, "POST", { text: note });
     await openProject(openedProject.id);
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 });
 document.getElementById("refresh-projects").addEventListener("click", renderProjects);
@@ -1852,13 +1961,13 @@ document.getElementById("project-create-form").addEventListener("submit", async 
       await json("/api/projects", "POST", body);
     } catch (err) {
       // A person decides whether a similar project is the same one.
-      if (!err.message.includes("similar open projects") || !confirm(`${err.message}\n\nCreate it anyway?`)) throw err;
+      if (!err.message.includes("similar open projects") || !await ask(`${err.message}\n\nCreate it anyway?`)) throw err;
       await json("/api/projects", "POST", { ...body, confirm_new: true });
     }
     closeModal("project-create-modal");
     renderProjects();
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 });
 
@@ -1923,7 +2032,7 @@ async function openRequest(id) {
   try {
     w = await json(`/api/workflows/${encodeURIComponent(id)}`);
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
     return;
   }
   const answer = w.response?.text || w.response?.note || w.response?.option;
@@ -1989,6 +2098,9 @@ function setWorkflowBadge(items) {
   const open = items.filter((w) => w.state === "pending").length;
   badge.textContent = String(open);
   badge.hidden = open === 0;
+  const chip = document.getElementById("sb-requests");
+  chip.textContent = `${open} to answer`;
+  chip.hidden = open === 0;
 }
 
 async function updateWorkflowBadge() {
@@ -2146,15 +2258,15 @@ async function respondWorkflow(button) {
   if (!item) return;
   const action = button.dataset.workflowAction;
   let response = {};
-  if (action === "changes_requested") response = { note: prompt("What needs to change?", "") || "" };
-  if (action === "rejected" && !confirm(`${item.kind === "question" ? "Decline" : "Reject"} “${item.title}”?`)) return;
+  if (action === "changes_requested") response = { note: await askText("What needs to change?", "") || "" };
+  if (action === "rejected" && !await askDanger(item.kind === "question" ? "Decline" : "Reject", `${item.kind === "question" ? "Decline" : "Reject"} “${item.title}”?`)) return;
   if (action === "answered") {
     const text = document.querySelector(`[data-workflow-answer="${CSS.escape(id)}"]`)?.value.trim();
-    if (!text) return alert("Write an answer first.");
+    if (!text) return toast("Write an answer first.");
     response = { text };
   }
   if (action === "approved" || action === "choose_option") {
-    if (!confirm(`${action === "choose_option" ? "Choose an option for" : item.kind === "handoff" ? "Accept the handoff:" : "Approve"} “${item.title}”?`)) return;
+    if (!await ask(`${action === "choose_option" ? "Choose an option for" : item.kind === "handoff" ? "Accept the handoff:" : "Approve"} “${item.title}”?`)) return;
   }
   if (action === "choose_option" && item.kind === "decision") {
     response.option = document.querySelector(`input[data-workflow-option="${CSS.escape(id)}"]:checked`)?.value;
@@ -2164,7 +2276,7 @@ async function respondWorkflow(button) {
     await api.respondWorkflow(id, { action, response, plan_revision: item.plan_revision, plan_hash: item.plan_hash });
     await renderWorkflows();
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
     await renderWorkflows();  // the plan may have changed: show what there is to answer now
   }
 }
@@ -2231,12 +2343,12 @@ async function renderDevices() {
       <td class="row-actions"><button class="link-btn danger" data-device="${esc(d.id)}" data-name="${esc(d.name)}">Log out</button></td>
     </tr>`).join("");
   body.querySelectorAll("[data-device]").forEach((b) => b.addEventListener("click", async () => {
-    if (!confirm(`Log out ${b.dataset.name}? The app on it stops working until someone logs in again.`)) return;
+    if (!await askDanger("Log out", `Log out ${b.dataset.name}? The app on it stops working until someone logs in again.`)) return;
     try {
       await json(`/api/app/devices/${encodeURIComponent(b.dataset.device)}`, "DELETE");
       renderDevices();
     } catch (err) {
-      alert(err.message);
+      toast(err.message);
     }
   }));
 }
@@ -2263,33 +2375,33 @@ function showClientToken(title, { token, settings }) {
 }
 
 async function mintClientToken(id, rotate) {
-  if (!confirm(rotate ? `Make a new token for ${id} and revoke all its other tokens?` : `Make a new token for ${id}?`)) return;
+  if (!await ask(rotate ? `Make a new token for ${id} and revoke all its other tokens?` : `Make a new token for ${id}?`)) return;
   try {
     const r = await json(`/api/clients/${encodeURIComponent(id)}/tokens`, "POST", { revoke_others: rotate, confirm: true });
     showClientToken(`New token for ${id}`, r);
     renderClients();
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 }
 
 async function revokeClientToken(id, token) {
-  if (!confirm(`Revoke token #${token} of ${id}? Whatever uses it stops working at once.`)) return;
+  if (!await askDanger("Revoke", `Revoke token #${token} of ${id}? Whatever uses it stops working at once.`)) return;
   try {
     await json(`/api/clients/${encodeURIComponent(id)}/tokens/${encodeURIComponent(token)}?confirm=true`, "DELETE");
     renderClients();
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 }
 
 async function toggleClient(id, wasOn) {
-  if (!confirm(wasOn ? `Turn ${id} off? All its tokens stop working until you turn it on.` : `Turn ${id} on again?`)) return;
+  if (!await ask(wasOn ? `Turn ${id} off? All its tokens stop working until you turn it on.` : `Turn ${id} on again?`)) return;
   try {
     await json(`/api/clients/${encodeURIComponent(id)}`, "PATCH", { enabled: !wasOn, confirm: true });
     renderClients();
   } catch (err) {
-    alert(err.message);  // turning one on is for the operator it acts for: the server says so
+    toast(err.message);  // turning one on is for the operator it acts for: the server says so
   }
 }
 
@@ -2308,7 +2420,7 @@ document.getElementById("client-form").addEventListener("submit", async (e) => {
     showClientToken(`${r.agent.id}: its first token`, r);
     renderClients();
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 });
 
@@ -2381,7 +2493,7 @@ document.getElementById("policy-check").addEventListener("click", async () => {
   try {
     showPolicyResult(await json("/api/policy/preview", "POST", { text: document.getElementById("policy-text").value }));
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 });
 
@@ -2392,12 +2504,12 @@ document.getElementById("policy-save").addEventListener("click", async () => {
     const checked = await json("/api/policy/preview", "POST", { text });
     showPolicyResult({ errors: [], problems: first.problems, matrix: checked.matrix, health: checked.health,
                        added: first.added, removed: first.removed, restarts: first.restarts });
-    if (!confirm(`${first.detail}\n\nSave this policy?`)) return;
+    if (!await ask(`${first.detail}\n\nSave this policy?`)) return;
     const done = await json("/api/policy", "PUT", { text, base_hash: policyHash, confirm: true });
     policyHash = done.hash;
     showPolicyResult(done, " Saved.");
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   }
 });
 
@@ -2421,7 +2533,7 @@ function sameKey(subscription, key) {
 function showNotify(state) {
   notifyButton.hidden = false;
   notifyButton.disabled = state === "blocked" || state === "home-screen";
-  notifyButton.textContent = {
+  notifyButton.lastChild.textContent = {  // the label after the bell icon
     on: "Notifications on", off: "Notify me", blocked: "Notifications blocked",
     "home-screen": "Add to Home Screen for notifications",
   }[state];
@@ -2431,7 +2543,7 @@ function showNotify(state) {
 async function sendSubscription(subscription) {
   const result = await json("/api/push", "POST", subscription.toJSON());
   if (result.new && !(result.sent >= 200 && result.sent < 300)) {
-    alert(`Beacon saved this browser, but its test notification did not go through: ${result.sent}`);
+    toast(`Beacon saved this browser, but its test notification did not go through: ${result.sent}`);
   }
 }
 
@@ -2470,7 +2582,7 @@ async function setupPush() {
         showNotify(Notification.permission === "denied" ? "blocked" : "off");
       }
     } catch (err) {
-      alert(err.message);
+      toast(err.message);
     }
   });
 }
@@ -2522,11 +2634,11 @@ async function openLink() {
   else if (what === "project") await openProject(Number(ref));
   else if (what === "agent") {
     if (allAgents.some((a) => a.id === ref)) await openInspect(ref);
-    else alert(`No agent "${ref}" that you can see.`);
+    else toast(`No agent "${ref}" that you can see.`);
   } else if (what === "fleet") {
     await renderFleet();
     if (fleetRows.some((r) => r.id === ref)) await openFleetDetail(ref);
-    else alert(`No agent "${ref}" in the fleet view.`);
+    else toast(`No agent "${ref}" in the fleet view.`);
   }
 }
 
@@ -2542,7 +2654,7 @@ function offerLink(modal, what, ref) {
         await navigator.clipboard.writeText(button.dataset.url);
         button.textContent = "Copied";
       } catch {
-        prompt("Copy this link", button.dataset.url);  // no clipboard without HTTPS
+        askText("Copy this link", button.dataset.url);  // no clipboard without HTTPS
       }
     });
   }
@@ -2565,6 +2677,141 @@ setInterval(() => {
   if (document.getElementById("board-view").classList.contains("active")) renderBoard();
 }, 30000);
 
-json("/api/version").then((v) => {
-  document.getElementById("beacon-version").textContent = `v${v.version}`;
-}).catch(() => {}); // cosmetic: no version label beats a broken page
+// ---- go to (⌘K) ----
+// One way to reach anything: each entry opens through the same link handler (openLink) an outside
+// link uses, so a card opened here is opened exactly as one opened from a notice.
+const palette = document.getElementById("palette");
+const paletteInput = document.getElementById("palette-input");
+const paletteList = document.getElementById("palette-list");
+let paletteItems = [];
+let paletteShown = [];
+let paletteIndex = 0;
+
+const goLink = (hash) => { location.hash = hash; };  // openLink clears it again, so the same link works twice
+const tabLabel = (tab) => [...tab.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join("").trim();
+
+async function openPalette() {
+  paletteInput.value = "";
+  palette.showModal();
+  const views = [...document.querySelectorAll(".tab")].filter((t) => getComputedStyle(t).display !== "none")  // hidden, or not for members
+    .map((t) => ({ label: tabLabel(t), kind: "View", go: () => t.click() }));
+  paletteItems = views;
+  showPalette();
+  const [agents, cards, projects] = await Promise.all([
+    (allAgents.length ? Promise.resolve(allAgents) : api.list("agents")).catch(() => []),
+    json("/api/board").catch(() => []),
+    json("/api/projects").catch(() => []),
+  ]);
+  paletteItems = [
+    ...views,
+    ...agents.map((a) => ({ label: a.id, kind: "Agent", go: () => goLink(`agent/${a.id}`) })),
+    ...projects.map((p) => ({ label: p.name, kind: "Project", go: () => goLink(`project/${p.id}`) })),
+    ...cards.map((c) => ({ label: `#${c.id} ${c.title}`, kind: c.state, go: () => goLink(`card/${c.id}`) })),
+  ];
+  if (palette.open) showPalette();
+}
+
+function showPalette() {
+  const q = paletteInput.value.trim().toLowerCase();
+  const number = q.match(/^([#!])(\d+)$/);
+  const typed = number ? [number[1] === "#"
+    ? { label: `Card #${number[2]}`, kind: "Open", go: () => goLink(`card/${number[2]}`) }
+    : { label: `Request !${number[2]}`, kind: "Open", go: () => goLink(`request/${number[2]}`) }] : [];
+  const hits = paletteItems.filter((i) => i.label.toLowerCase().includes(q));
+  // What starts with the words typed comes first; the rest keeps its order (views, agents, projects, cards).
+  hits.sort((a, b) => b.label.toLowerCase().startsWith(q) - a.label.toLowerCase().startsWith(q));
+  paletteShown = [...typed, ...hits].slice(0, 30);
+  paletteIndex = Math.min(paletteIndex, Math.max(paletteShown.length - 1, 0));
+  paletteList.innerHTML = paletteShown.map((item, i) => `<li role="option" data-i="${i}" aria-selected="${i === paletteIndex}">
+    <span>${esc(item.label)}</span><span class="hint">${esc(item.kind)}</span></li>`).join("")
+    || '<li class="hint" aria-disabled="true">Nothing by that name.</li>';
+  paletteList.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+}
+
+function runPalette(i) {
+  const item = paletteShown[i];
+  if (!item) return;
+  palette.close();
+  item.go();
+}
+
+paletteInput.addEventListener("input", () => { paletteIndex = 0; showPalette(); });
+paletteInput.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const n = paletteShown.length || 1;
+    paletteIndex = (paletteIndex + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+    showPalette();
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    runPalette(paletteIndex);
+  }
+});
+paletteList.addEventListener("click", (e) => runPalette(Number(e.target.closest("[data-i]")?.dataset.i)));
+paletteList.addEventListener("mousemove", (e) => {
+  const i = Number(e.target.closest("[data-i]")?.dataset.i ?? paletteIndex);
+  if (i !== paletteIndex) { paletteIndex = i; showPalette(); }
+});
+palette.addEventListener("click", (e) => { if (e.target === palette) palette.close(); });  // a click beside it
+document.getElementById("palette-open").addEventListener("click", openPalette);
+// ⌘K on a Mac, Ctrl+K elsewhere; Ctrl+K stays a text field's own on a Mac (it deletes to the line's end).
+const onMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
+document.addEventListener("keydown", (e) => {
+  if (e.key.toLowerCase() !== "k" || !(onMac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey || askDialog.open) return;
+  e.preventDefault();
+  if (palette.open) palette.close(); else openPalette();
+});
+
+// ---- theme (theme.js applies it before the first paint) ----
+const themePick = document.getElementById("theme-pick");
+themePick.value = document.documentElement.dataset.theme ?? "";
+themePick.addEventListener("change", () => {
+  if (themePick.value) localStorage.setItem("beacon-theme", themePick.value);
+  else localStorage.removeItem("beacon-theme");
+  applyTheme(themePick.value);
+});
+
+// ---- status bar ----
+// The version this page was loaded at. A newer Beacon behind an open page is said, never acted on:
+// the page reloads when the person says so, not under a half-typed form.
+let pageVersion = null;
+let laterVersion = null;
+async function checkVersion() {
+  const { version } = await json("/api/version");
+  if (pageVersion === null) {
+    pageVersion = version;
+    document.getElementById("beacon-version").textContent = `v${version}`;
+    return;
+  }
+  const newer = version !== pageVersion && version !== laterVersion;
+  document.getElementById("sb-update").hidden = !newer;
+  document.getElementById("sb-refresh").textContent = `v${version} is ready · Refresh`;
+  document.getElementById("sb-later").dataset.version = version;
+}
+document.getElementById("sb-refresh").addEventListener("click", () => location.reload());
+document.getElementById("sb-later").addEventListener("click", (e) => {
+  laterVersion = e.currentTarget.dataset.version;
+  document.getElementById("sb-update").hidden = true;
+});
+
+// Agents that do not answer, or sync with an older script: the same availability the Agents tab
+// reads (no SSH), so the status bar adds one call every two minutes and none while the page is hidden.
+function showFleetReadout(all) {
+  const states = Object.values(all);
+  const offline = states.filter((s) => s.state === "offline").length;
+  const outdated = states.filter((s) => s.sync === "outdated").length;
+  const words = [offline && `${offline} offline`, outdated && `${outdated} sync outdated`].filter(Boolean);
+  const chip = document.getElementById("sb-agents");
+  chip.textContent = words.join(" · ");
+  chip.hidden = words.length === 0;
+}
+
+function refreshStatusBar() {
+  if (document.hidden) return;
+  checkVersion().catch(() => {});  // cosmetic: no version label beats a broken page
+  api.availability().then(showFleetReadout).catch(() => {});
+}
+document.querySelectorAll(".statusbar [data-go]").forEach((chip) => chip.addEventListener("click", () =>
+  document.querySelector(`.tab[data-tab="${chip.dataset.go}"]`).click()));
+refreshStatusBar();
+setInterval(refreshStatusBar, 120000);

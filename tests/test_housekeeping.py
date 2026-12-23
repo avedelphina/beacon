@@ -63,7 +63,9 @@ def test_the_scheduler_escalates_without_any_pull_and_only_once(crew):
     for day in (1.1, 2.2, 3.3, 4.4, 9):
         board.remind(None, now=day * DAY)
     assert len(_reminders("alpha")) == 2           # two reminders, as on a pull
-    assert len(crew) == 1 and "alpha was reminded and nothing changed" in crew[0][2]
+    assert crew == []                              # stuck, and nobody is emailed
+    assert [e["body"] for e in board.get_card(card)["events"] if e["kind"] == "escalation"] == \
+        ["stuck: alpha was reminded and nothing changed"]
     assert [e["kind"] for e in board.get_card(card)["events"] if e["kind"] in ("reminder", "escalation")] == \
         ["reminder", "reminder", "escalation"]
 

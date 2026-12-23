@@ -78,7 +78,7 @@ nonisolated struct CardSummary: Decodable, Identifiable, Sendable, Hashable {
     let blockedByCount: Int?
     let updatedAt: Double
     let helpBy: String?
-    let stuck: Bool?   // people were told it is not moving, and nothing changed since
+    let stuck: Bool?   // reminders did not move it, or only a person can; nothing changed since
 }
 
 nonisolated struct CardEvent: Decodable, Identifiable, Sendable {

@@ -2130,9 +2130,11 @@ conversations with unread messages from your agents (`GET /api/app/badge`; each
 push carries the number, and the app asks again when opened). Answering in the
 web page changes the number at the next notice or when the app is opened.
 
-A card is shown as **stuck** (web and app) once people have been told nothing
-moved it, until anything about it changes. It is a flag, not a state. Tapping the
-"cards not moving" notification opens the board, where they are listed first.
+A card is shown as **stuck** (web and app) once reminders did not move it, or
+only a person can, until anything about it changes. It is a flag, not a state, and
+the board lists stuck cards first. Nobody is emailed or pushed about a stuck card;
+the reason is in the card's history. (An older Beacon sent a "cards not moving"
+notification; the app still opens the board on one.)
 
 ### Tones
 

@@ -269,7 +269,7 @@ struct ListDetail<Sidebar: View, Detail: View>: View {
             detail.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         #else
-        NavigationSplitView { sidebar } detail: { detail }
+        NavigationSplitView { sidebar.beaconSurfaces() } detail: { detail.beaconSurfaces() }
         #endif
     }
 
@@ -324,7 +324,7 @@ struct PaneHeader<Trailing: View>: View {
         HStack(spacing: 12) {
             if let agent { AgentFace(id: agent, size: 36) }
             VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: title).font(.title3.weight(.semibold)).lineLimit(2).textSelection(.enabled)
+                Text(verbatim: title).font(.display(22, relativeTo: .title3)).lineLimit(2).textSelection(.enabled)
                 if let subtitle { Text(verbatim: subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer(minLength: 12)
@@ -378,7 +378,115 @@ struct AnswerRow<Content: View>: View {
     }
 }
 
+/// Light, dark, or as the system is, picked in Settings (the web page has the same three).
+enum Appearance: String, CaseIterable {
+    case system, light, dark
+    var name: String { rawValue.capitalized }
+}
+
+private struct AppliesAppearance: ViewModifier {
+    @AppStorage("appearance") private var choice = Appearance.system
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        // For the whole app, so the menu bar's panel follows too; preferredColorScheme is one window's.
+        content.onAppear(perform: apply).onChange(of: choice, apply)
+        #else
+        content.preferredColorScheme(choice == .system ? nil : choice == .dark ? .dark : .light)
+        #endif
+    }
+
+    #if os(macOS)
+    private func apply() {
+        NSApp.appearance = choice == .system ? nil : NSAppearance(named: choice == .dark ? .darkAqua : .aqua)
+    }
+    #endif
+}
+
+extension View {
+    /// Beacon's look, at the root of every window: the appearance picked, the orange accent (the
+    /// catalog's global accent alone leaves a phone's controls blue), and on a phone the forms' rows.
+    func beaconLook() -> some View {
+        #if os(macOS)
+        modifier(AppliesAppearance()).tint(Color("AccentColor"))
+        #else
+        modifier(AppliesAppearance()).tint(Color("AccentColor")).formStyle(BeaconForm())
+        #endif
+    }
+}
+
+extension Color {
+    /// The web page's frame and its rows: navy in dark mode, the system's greys in light.
+    static let canvas = Color("Canvas"), row = Color("Row")
+}
+
+extension View {
+    /// Every list, form and scroll view below shows the canvas instead of the system's own background.
+    /// On a phone it must sit inside the navigation container whose background it replaces.
+    func beaconSurfaces() -> some View {
+        #if os(macOS)
+        scrollContentBackground(.hidden).containerBackground(Color.canvas, for: .window)
+        #else
+        scrollContentBackground(.hidden).containerBackground(Color.canvas, for: .navigation).background(Color.canvas)
+        #endif
+    }
+
+    /// A list's rows in the row colour, where a phone or tablet would draw them grey. A list of things to
+    /// pick (`sidebar`) is left alone where it is a sidebar, an iPad's: its rows have no card there, and a
+    /// background of its own would hide the selection.
+    func rowSurface(sidebar: Bool = false) -> some View { modifier(RowSurface(sidebar: sidebar)) }
+}
+
+private struct RowSurface: ViewModifier {
+    let sidebar: Bool
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var width
+    #endif
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if !sidebar || width == .compact { content.listRowBackground(Color.row) } else { content }
+        #else
+        content
+        #endif
+    }
+}
+
+#if os(iOS)
+/// A phone's form, with its rows in the row colour. The inner form is styled .grouped by name, or it
+/// would take this style again from the environment.
+private struct BeaconForm: FormStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Form { configuration.content.listRowBackground(Color.row) }.formStyle(.grouped)
+    }
+}
+#endif
+
+/// A NavigationStack whose screens show the canvas: a phone's stack draws its own background otherwise.
+struct BeaconStack<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View { NavigationStack { content.beaconSurfaces() } }
+}
+
+extension Font {
+    /// Titles, in the web page's display face (Oswald, bundled under Fonts/ with its licence). It grows
+    /// with the reader's text size like the style it stands in for.
+    static func display(_ size: CGFloat, relativeTo style: Font.TextStyle) -> Font {
+        .custom("Oswald", size: size, relativeTo: style)
+    }
+}
+
 enum Platform {
+    /// A phone's navigation bar titles in the display face. A Mac's window titles stay the system's.
+    static func styleTitles() {
+        #if os(iOS)
+        guard let large = UIFont(name: "Oswald-Regular", size: 34), let inline = UIFont(name: "Oswald-Regular", size: 19)
+        else { return }
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: large)]
+        UINavigationBar.appearance().titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: inline)]
+        #endif
+    }
+
     static var deviceName: String {
         #if os(macOS)
         Host.current().localizedName ?? "Mac"

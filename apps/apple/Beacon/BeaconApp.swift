@@ -10,6 +10,8 @@ struct BeaconApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     #endif
 
+    init() { Platform.styleTitles() }
+
     var body: some Scene {
         #if os(macOS)
         // One window, which the menu bar can bring back after it is closed.
@@ -21,7 +23,7 @@ struct BeaconApp: App {
         .defaultLaunchBehavior(.presented)
         .commands { UpdateCommands() }
         MenuBarExtra {
-            MenuPanel(menu: delegate.menu).environment(delegate.session)
+            MenuPanel(menu: delegate.menu).environment(delegate.session).beaconLook()
         } label: {
             MenuIcon(session: delegate.session)
         }
@@ -148,7 +150,7 @@ struct RootView: View {
     @Environment(Session.self) private var session
 
     var body: some View {
-        content.onOpenURL { url in if let link = AppLink(url) { session.open(link) } }
+        content.onOpenURL { url in if let link = AppLink(url) { session.open(link) } }.beaconLook()
     }
 
     @ViewBuilder private var content: some View {
@@ -192,6 +194,7 @@ struct MainView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .beaconSurfaces()
         // Every form with a text field: drag down to put the keyboard away.
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: phase) {
