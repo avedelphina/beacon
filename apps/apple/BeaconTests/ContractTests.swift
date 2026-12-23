@@ -821,3 +821,14 @@ struct ScheduleTests {
         #expect(job.command?.action == "restart")
     }
 }
+
+struct ElsewhereTests {
+    @Test func otherConversationsAreGroupedByWhereTheyWereSaid() throws {
+        let answer = try Client.decoder.decode([ElsewhereAgent].self, from: contract("chat-elsewhere.json"))
+        let groups = ElsewhereAgent.groups(answer)
+        #expect(groups.map(\.platform) == ["Terminal"])
+        #expect(groups[0].rows.first?.session.name == "Otter plans")
+        #expect(ChatSession(id: "x", source: "deltachat", title: "", preview: "", updatedAt: nil).platform == "Delta Chat")
+        #expect(ChatSession(id: "x", source: "irc", title: "", preview: "", updatedAt: nil).platform == "Irc")
+    }
+}

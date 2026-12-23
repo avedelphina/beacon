@@ -718,7 +718,7 @@ td.sel input { width: 1.05rem; height: 1.05rem; cursor: pointer; }
 .chat-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; border-bottom: 1px solid var(--line-soft); padding-bottom: 0.5rem; }
 .chat-title { display: flex; align-items: center; gap: 0.5rem; margin-right: auto; }
 #chat-back { display: none; }
-#chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.25rem 0; }
+#chat-messages, #chat-other-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.25rem 0; }
 .chat-message { display: flex; flex-direction: column; max-width: 85%; align-self: flex-start; }
 .chat-message.mine { align-self: flex-end; align-items: flex-end; }
 .chat-bubble { background: var(--surface-2); border-radius: var(--r-surface); padding: 0.55rem 0.85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -969,3 +969,10 @@ button.status-chip:hover { color: var(--ink); background: var(--surface); }
 .switch:checked { background: var(--signal); }
 .switch:checked::after { transform: translateX(0.9rem); }
 @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
+
+/* Elsewhere: the agents' other conversations, by platform, under Beacon's own. */
+.chat-elsewhere { margin-top: 1.25rem; }
+.chat-elsewhere h2 { font-family: var(--font-display); font-weight: 400; font-size: 1.05rem; margin: 0 0 0.25rem 0.5rem; }
+.chat-elsewhere h3 { font-size: 0.8rem; font-weight: 500; color: var(--slate-2); margin: 0.75rem 0 0 0.5rem; }
+.chat-elsewhere ul { margin-top: 0.25rem; }
+.chat-elsewhere > .hint { margin: 0.5rem 0 0 0.5rem; font-size: 0.8rem; }

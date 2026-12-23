@@ -753,6 +753,8 @@ def from_peer_call(agent, text: str, message_id: str) -> tuple[int, str, str] | 
 # takes: in memory only, so that Beacon stores none of them. One process, one table.
 _requests: dict[str, dict] = {}
 REQUEST_SECONDS = 30
+CONNECTED_SECONDS = 90   # the plugin asks again every POLL_SECONDS; the app judges "connected" the same way
+ELSEWHERE_SECONDS = 8    # each agent's answer to "what else": one slow agent must not hold up the list
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 
 
@@ -844,6 +846,25 @@ async def retitle(agent, thread_id: int, data: dict) -> None:
     if title := clean_title(answer.get("title")):
         with opstore.connect() as db:  # `named`: the person may have renamed it while the model wrote
             db.execute("UPDATE chat_threads SET title = ? WHERE id = ? AND named = 0", (title, thread_id))
+
+
+async def elsewhere(email: str) -> list[dict]:
+    """What each of this person's own agents lists of its other conversations (the terminal, Telegram…),
+    asked of all of them at once, as the Hermes desktop app shows them beside its own. Never a guest's
+    agent: its other conversations are its owner's. Nothing of it is kept."""
+    def own():
+        return [(store.get_agent(a["id"]), a["connected_at"]) for a in agents(email) if not a["guest"]]
+
+    async def one(agent, connected_at) -> dict:
+        if connected_at is None or time.time() - connected_at > CONNECTED_SECONDS:
+            return {"agent": agent.id, "sessions": [], "problem": "not connected"}
+        try:
+            found = await ask(agent, "list", timeout=ELSEWHERE_SECONDS)
+        except ChatError as exc:
+            return {"agent": agent.id, "sessions": [], "problem": exc.detail}
+        return {"agent": agent.id, "sessions": found.get("sessions") or [], "problem": None}
+
+    return list(await asyncio.gather(*(one(*pair) for pair in await asyncio.to_thread(own))))
 
 
 async def continue_session(email: str, agent, session: str, title: str) -> dict:
@@ -1151,6 +1172,15 @@ async def _about_sessions(request: Request, agent_id: str, work) -> dict:
         return await work(email, agent)
     except ChatError as exc:
         raise HTTPException(exc.status, exc.detail)
+
+
+@router.get("/api/chat/elsewhere")
+async def elsewhere_conversations(request: Request) -> list[dict]:
+    try:
+        email = await asyncio.to_thread(_person, request)
+    except ChatError as exc:
+        raise HTTPException(exc.status, exc.detail)
+    return await elsewhere(email)
 
 
 @router.get("/api/chat/agents/{agent_id}/sessions")

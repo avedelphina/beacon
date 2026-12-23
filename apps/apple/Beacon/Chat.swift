@@ -126,6 +126,32 @@ nonisolated struct ChatSession: Decodable, Identifiable, Sendable, Hashable {
     let updatedAt: Double?
 
     var name: String { title.isEmpty ? (preview.isEmpty ? id : preview) : title }
+    /// Where it was said, as a person names it.
+    var platform: String { Self.platforms[source] ?? source.prefix(1).uppercased() + source.dropFirst() }
+
+    static let platforms = ["cli": "Terminal", "tui": "Terminal", "local": "Terminal", "oneshot": "Terminal",
+                            "desktop": "Desktop", "telegram": "Telegram", "deltachat": "Delta Chat", "discord": "Discord",
+                            "slack": "Slack", "whatsapp": "WhatsApp", "signal": "Signal", "matrix": "Matrix",
+                            "email": "Email", "sms": "SMS"]
+}
+
+/// One agent's answer to GET /api/chat/elsewhere: its other conversations, or why there are none to show.
+nonisolated struct ElsewhereAgent: Decodable, Sendable {
+    let agent: String
+    let sessions: [ChatSession]
+    let problem: String?
+
+    /// Every agent's conversations by platform, the most recent platform and conversation first.
+    static func groups(_ answer: [ElsewhereAgent]) -> [(platform: String, rows: [SessionTarget])] {
+        let rows = answer.flatMap { a in a.sessions.map { SessionTarget(agent: a.agent, session: $0) } }
+            .sorted { ($0.session.updatedAt ?? 0) > ($1.session.updatedAt ?? 0) }
+        var order: [String] = [], by: [String: [SessionTarget]] = [:]
+        for row in rows {
+            if by[row.session.platform] == nil { order.append(row.session.platform) }
+            by[row.session.platform, default: []].append(row)
+        }
+        return order.map { ($0, by[$0]!) }
+    }
 }
 
 nonisolated struct ChatHistory: Decodable, Sendable {
@@ -140,7 +166,11 @@ nonisolated struct ChatHistory: Decodable, Sendable {
 nonisolated struct ContinueTitle: Encodable, Sendable { let title: String }
 
 nonisolated struct SessionsTarget: Hashable, Identifiable, Sendable { let agent: String; var id: String { agent } }
-nonisolated struct SessionTarget: Hashable, Sendable { let agent: String; let session: ChatSession }
+nonisolated struct SessionTarget: Hashable, Identifiable, Sendable {
+    let agent: String
+    let session: ChatSession
+    var id: String { "\(agent)/\(session.id)" }
+}
 
 /// Opens chat for this device, without asking: the quiet key says it is this device, and its lock screen
 /// guards the rest. The first time, Face ID lets Beacon take that key.
@@ -195,16 +225,18 @@ struct ChatsView: View {
     @State private var search = ""
     @State private var found: [ChatThread] = []
     @State private var answered = ""   // the words `found` answers
+    @State private var elsewhere: [ElsewhereAgent] = []   // asked of the agents: only when the list is opened
     #if os(macOS)
     @State private var selected: ChatTarget?
     @State private var shown = 0                    // bumped to start a conversation view afresh
     @State private var browsing: SessionsTarget?    // an agent's other conversations, in a sheet
+    @State private var reading: SessionTarget?      // one of them, from Elsewhere, in a sheet
     #endif
 
     var body: some View {
         layout
-            .task { await load() }
-            .onChange(of: path.isEmpty) { if path.isEmpty { Task { await load() } } }
+            .task { await load(); await loadElsewhere() }
+            .onChange(of: path.isEmpty) { if path.isEmpty { Task { await load(); await loadElsewhere() } } }
             .keepsFresh(every: 10) { await load() }
             .onChange(of: session.refreshes) { Task { await load() } }
             // A tapped notification: that conversation. Taken only after the load: a Mac replaces the
@@ -233,6 +265,13 @@ struct ChatsView: View {
             }
         }
         .onChange(of: selected) { Task { await load() } }
+        .sheet(item: $reading) { target in
+            BeaconStack {
+                SessionView(target: target) { thread in show(ChatTarget(agent: thread.agent, thread: thread.id)) }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { reading = nil } } }
+            }
+            .sheetSize()
+        }
         .sheet(item: $browsing) { target in
             BeaconStack {
                 destinations(SessionsView(agent: target.agent))
@@ -250,6 +289,7 @@ struct ChatsView: View {
     private func show(_ target: ChatTarget) {
         #if os(macOS)
         browsing = nil
+        reading = nil
         shown += 1
         selected = target
         #else
@@ -279,7 +319,35 @@ struct ChatsView: View {
                     .contextMenu { threadActions(thread) }
                 #endif
             }
+            if !searching { elsewhereRows }
         }
+    }
+
+    /// The agents' other conversations (the terminal, Telegram…), as the Hermes desktop app lists them
+    /// beside its own. Read here, continued as a copy: Beacon keeps none of them.
+    @ViewBuilder private var elsewhereRows: some View {
+        ForEach(ElsewhereAgent.groups(elsewhere), id: \.platform) { group in
+            Section("Elsewhere: \(group.platform)") {
+                ForEach(group.rows) { row in
+                    #if os(macOS)
+                    Button { reading = row } label: { ElsewhereRow(row: row).contentShape(.rect) }.rowButton()
+                    #else
+                    NavigationLink(value: row) { ElsewhereRow(row: row) }
+                    #endif
+                }
+            }
+        }
+        let away = elsewhere.filter { $0.problem != nil }.map { Profiles.name($0.agent, session.profiles) }
+        if !away.isEmpty {
+            Text("Not listed while away: \(away.joined(separator: ", ")).").font(.caption).foregroundStyle(.secondary)
+                .listRowBackground(Color.clear)  // a note under the list, not a row of it
+        }
+    }
+
+    private func loadElsewhere() async {
+        guard let client = session.client, !locked else { return }
+        // An older Beacon has no such list: then there is none, and the agent's own Continue still is.
+        elsewhere = (try? await client.get("/api/chat/elsewhere")) ?? elsewhere
     }
 
     private func pinButton(_ thread: ChatThread) -> some View {
@@ -326,7 +394,7 @@ struct ChatsView: View {
                 if searching && answered == search && found.isEmpty && !locked && problem == nil {
                     ContentUnavailableView("Nothing found", systemImage: "magnifyingglass",
                                            description: Text("Beacon keeps the last 30 days of chat."))
-                } else if !searching && threads.isEmpty && !locked && problem == nil {
+                } else if !searching && threads.isEmpty && elsewhere.allSatisfy(\.sessions.isEmpty) && !locked && problem == nil {
                     ContentUnavailableView("No conversations", systemImage: "bubble.left.and.bubble.right",
                                            description: Text(agents.isEmpty
                                                ? "An agent you own appears here once chat is turned on for it."
@@ -455,6 +523,28 @@ struct ChatsView: View {
 nonisolated struct ChatTarget: Hashable, Sendable {
     let agent: String
     let thread: Int?   // nil: a conversation that starts with the first message
+}
+
+private struct ElsewhereRow: View {
+    @Environment(Session.self) private var session
+    let row: SessionTarget
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            AgentFace(id: row.agent, size: 40)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(verbatim: Profiles.name(row.agent, session.profiles)).font(.headline).fontWeight(.regular)
+                    Spacer()
+                    if let at = row.session.updatedAt {
+                        Text(Date(timeIntervalSince1970: at), format: .relative(presentation: .named))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Text(verbatim: row.session.name).font(.subheadline).lineLimit(2)
+            }
+        }
+    }
 }
 
 struct ThreadRow: View {
@@ -966,7 +1056,7 @@ struct SessionsView: View {
                     NavigationLink(value: SessionTarget(agent: agent, session: other)) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: other.name).lineLimit(2)
-                            Text(verbatim: other.source + (other.updatedAt.map {
+                            Text(verbatim: other.platform + (other.updatedAt.map {
                                 " · " + Date(timeIntervalSince1970: $0).formatted(date: .abbreviated, time: .shortened) } ?? ""))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
