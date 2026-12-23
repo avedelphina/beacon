@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Chat in the app never asks for Face ID or Touch ID to open**, the first time included: the app names the
+  key that opens chat in its login, which Face ID confirms anyway, instead of asking once more on first use.
+  `POST /auth/app/login` takes an optional `presence_key`. A device logged in by an older app, or to an older
+  Beacon, still asks once. Held commands, "Let the operator help", who may chat with an agent, and yolo still
+  ask each time.
+
 ## [0.70.0] — 2026-12-10
 
 Yolo mode covers the confirm gate.

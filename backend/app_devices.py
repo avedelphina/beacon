@@ -20,7 +20,8 @@ Approve work. CL4 and CL5 need more: each such request carries a signature by th
 Reading and writing chat is not a confirmation, and is not asked for each time: the device has a second
 key in its Secure Enclave that signs without asking while the device is unlocked, and it opens chat
 only (verify_presence). The device's lock screen keeps people out; the key keeps a copied token out.
-Beacon takes that key once, in a request signed after Face ID, so a token alone cannot name its own.
+Beacon takes that key once: in the login itself, which already took the person's account and a signature
+by the device key, or later in a request signed after Face ID. A token alone cannot name its own.
 """
 
 import base64
@@ -116,12 +117,16 @@ def _claims(id_token: str, public_key: str) -> dict:
     return claims
 
 
-def login(id_token: str, public_key: str, name: str, signature: str) -> dict:
-    """Register a device for the person in the ID token; the token is shown here once."""
+def login(id_token: str, public_key: str, name: str, signature: str, presence_key: str | None = None) -> dict:
+    """Register a device for the person in the ID token; the token is shown here once. `presence_key`: the
+    key that will open chat without asking, named here so that opening chat never needs Face ID. It is not
+    in the signed message: whoever could change it in this request would also read the token it answers."""
     try:
         nonce_for(public_key)
+        if presence_key is not None:
+            _raw_key(presence_key)
     except ValueError:
-        raise LoginRefused(400, "public_key is not a base64 P-256 point (X9.63)")
+        raise LoginRefused(400, "public_key and presence_key are base64 P-256 points (X9.63)")
     if not verify(public_key, login_message(id_token), signature):
         raise LoginRefused(401, "the login is not signed by the device key")
     claims = _claims(id_token, public_key)
@@ -131,8 +136,9 @@ def login(id_token: str, public_key: str, name: str, signature: str) -> dict:
     email = claims["email"].casefold()
     token, device_id, now = PREFIX + secrets.token_urlsafe(32), "dev_" + secrets.token_urlsafe(9), time.time()
     with opstore.connect() as db:
-        db.execute("INSERT INTO app_devices (id, email, name, token_hash, public_key, created_at, last_seen_at)"
-                   " VALUES (?, ?, ?, ?, ?, ?, ?)", (device_id, email, name, _hash(token), public_key, now, now))
+        db.execute("INSERT INTO app_devices (id, email, name, token_hash, public_key, presence_key, created_at,"
+                   " last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                   (device_id, email, name, _hash(token), public_key, presence_key, now, now))
         db.execute("DELETE FROM app_devices WHERE email = ? AND id NOT IN"
                    " (SELECT id FROM app_devices WHERE email = ? ORDER BY last_seen_at DESC LIMIT ?)",
                    (email, email, MAX_PER_PERSON))
@@ -255,6 +261,7 @@ class AppLogin(BaseModel):
     public_key: str = Field(max_length=200)
     name: str = Field(min_length=1, max_length=100)
     signature: str = Field(max_length=200)
+    presence_key: str | None = Field(None, max_length=200)  # an older app sends none: it asks Face ID once, to name it later
 
 
 @router.get("/auth/app/config")
@@ -270,7 +277,7 @@ def app_login(body: AppLogin) -> dict:
     if not enabled():
         raise HTTPException(404, "this Beacon has no app login")
     try:
-        return login(body.id_token, body.public_key, body.name.strip(), body.signature)
+        return login(body.id_token, body.public_key, body.name.strip(), body.signature, body.presence_key)
     except LoginRefused as exc:
         raise HTTPException(exc.status, exc.detail)
 

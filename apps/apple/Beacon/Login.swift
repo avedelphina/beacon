@@ -86,6 +86,8 @@ struct LoginView: View {
         #endif
         DeviceKey.forgetQuiet()  // a new login is a new device to Beacon: it knows no quiet key yet
         let key = try DeviceKey.create()
+        // Named in the login, which Face ID confirms anyway, so that opening chat never asks.
+        let quiet = try DeviceKey.create(quiet: true)
         let verifier = PKCE.verifier(), state = PKCE.base64url(PKCE.random(16))
         let scheme = (Bundle.main.bundleIdentifier ?? "org.example.beacon").lowercased()
         let redirect = "\(scheme):/oauth/callback"
@@ -113,6 +115,7 @@ struct LoginView: View {
         let login: LoginResult = try await anonymous.send("POST", "/auth/app/login", json: [
             "id_token": idToken, "public_key": key.publicKeyX963.base64EncodedString(),
             "name": Platform.deviceName, "signature": signature.base64EncodedString(),
+            "presence_key": quiet.publicKeyX963.base64EncodedString(),
         ])
         return (login, key)
     }
