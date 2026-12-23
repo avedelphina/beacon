@@ -169,6 +169,17 @@ def test_a_silent_key_opens_chat_and_confirms_nothing(chatting):
     assert chatting.post("/api/chat/unlock", headers=other).status_code == 403
 
 
+def test_a_silent_key_named_at_login_opens_chat_without_face_id(chatting):
+    device, quiet = type(logged_in(chatting))(), type(logged_in(chatting))()
+    assert device.login(chatting, presence_key="not a key").status_code == 400
+    assert device.login(chatting, presence_key=quiet.public).status_code == 200
+    quiet.token, quiet.id = device.token, device.id
+    signed = quiet.headers("POST", "/api/chat/unlock")
+    signed["X-Beacon-Presence-Signature"] = signed.pop("X-Beacon-Signature")
+    assert chatting.post("/api/chat/unlock", headers=signed).status_code == 200
+    assert chatting.get("/api/chat/threads", headers=device.headers()).status_code == 200
+
+
 @pytest.mark.parametrize("text, status", [
     ("/stop", 200), ("/new", 200), ("/approve", 200), ("/deny", 200), ("  /deny  ", 200),
     ("/approve always", 400), ("/yolo", 400), ("/resume x", 400), ("", 400), ("x" * (chat.MAX_BODY + 1), 413),

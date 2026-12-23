@@ -181,11 +181,11 @@ None of this can be checked in the simulator or in CI.
       chat was locked; answered in Telegram instead, it leaves Requests.
 - [ ] "@" offers your agents; the one named answers under its name and knows what was said; the first
       agent, asked next, knows what the other said.
-- [ ] Chats: opening the tab asks for Face ID once; a message to a stopped agent shows "waiting for the
+- [ ] Chats: opening the tab never asks for Face ID, the first time after login included; a message to a stopped agent shows "waiting for the
       agent", arrives when it starts, and the answer notifies; the tap opens that conversation.
 - [ ] A streamed answer grows on screen; Stop ends a long task; a dangerous command shows Approve and
       Deny and each does what it says.
-- [ ] After 15 minutes unused, chat asks for Face ID again. The app switcher shows nothing of it.
+- [ ] After 15 minutes unused, chat opens again without asking. The app switcher shows nothing of it.
 - [ ] Continue another conversation: only your own are listed; the copy remembers; the original is as before.
 - [ ] Chats › Elsewhere: Telegram, terminal and other conversations of all your agents, by platform; an
       agent that is away is named under them; one opens to read, and Continue makes the copy.

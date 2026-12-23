@@ -173,7 +173,8 @@ nonisolated struct SessionTarget: Hashable, Identifiable, Sendable {
 }
 
 /// Opens chat for this device, without asking: the quiet key says it is this device, and its lock screen
-/// guards the rest. The first time, Face ID lets Beacon take that key.
+/// guards the rest. Beacon takes that key at login; a device logged in by an older app, or to an older
+/// Beacon, names it here once, with Face ID.
 func unlockChat(_ client: Client) async throws {
     if let quiet = DeviceKey.load(quiet: true) {
         do {
