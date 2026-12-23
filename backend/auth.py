@@ -257,9 +257,10 @@ class CSRFMiddleware(BaseHTTPMiddleware):
 
 # What installs the page as an app, served without a session: a browser fetches
 # the manifest without cookies, and checks the service worker for updates on
-# its own, where a redirect to the login page would fail the update. They are
-# static files with nothing in them about the fleet.
-PWA_FILES = frozenset({"/manifest.json", "/sw.js", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"})
+# its own, where a redirect to the login page would fail the update. The tab
+# icon is here so the login page shows it too. They are static files with
+# nothing in them about the fleet.
+PWA_FILES = frozenset({"/manifest.json", "/sw.js", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.svg"})
 
 
 class AuthMiddleware(BaseHTTPMiddleware):

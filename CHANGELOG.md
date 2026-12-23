@@ -19,6 +19,8 @@
 
 ### Changed
 
+- A new icon: a lighthouse at night, in the app's navy and signal orange, for the web page (now also as the browser tab icon), the installed app, and the iOS and Mac apps. The drawing is in `docs/icon/`; `docs/icon/render.sh` renders every size from it.
+
 - **Chat in the app never asks for Face ID or Touch ID to open**, the first time included: the app names the
   key that opens chat in its login, which Face ID confirms anyway, instead of asking once more on first use.
   `POST /auth/app/login` takes an optional `presence_key`. A device logged in by an older app, or to an older
