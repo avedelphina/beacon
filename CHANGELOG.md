@@ -4,6 +4,13 @@
 
 ### Added
 
+- **Elsewhere, in Chats** (web page and app): under Beacon's own conversations, every own agent's other
+  conversations at once, grouped by where they were said (Terminal, Telegram, Delta Chat…), as the Hermes
+  desktop app lists them. Opening one reads it; **Continue here** makes a copy, as Continue already did from
+  one agent. Agents that are away are named. Beacon asks the agents when the list is opened and keeps
+  nothing (`GET /api/chat/elsewhere`, in the app's contract). The web page could not continue other
+  conversations before at all.
+
 - **Light, dark or system**, picked beside the account on the web page (kept in the browser) and in the
   Apple app's Settings. The web page reads it before it draws, so it never flashes the other one.
 - **A status bar on the web page**: requests waiting for you, agents offline or with an outdated sync (each

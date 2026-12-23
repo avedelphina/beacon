@@ -187,6 +187,8 @@ None of this can be checked in the simulator or in CI.
       Deny and each does what it says.
 - [ ] After 15 minutes unused, chat opens again without asking. The app switcher shows nothing of it.
 - [ ] Continue another conversation: only your own are listed; the copy remembers; the original is as before.
+- [ ] Chats › Elsewhere: Telegram, terminal and other conversations of all your agents, by platform; an
+      agent that is away is named under them; one opens to read, and Continue makes the copy.
 - [ ] Sounds: choosing a tone plays it; a request, an urgent request and a chat message each arrive with
       the chosen tone, "None" arrives silently, from a locked phone too.
 - [ ] The icon's number rises with a new request or chat message while the app is closed, and is right after

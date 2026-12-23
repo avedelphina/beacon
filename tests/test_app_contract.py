@@ -156,6 +156,7 @@ def answers(fleet, fake_ssh, monkeypatch):
                                          json={"chat": True, "chat_local": False, "chat_ids": ["telegram:1"],
                                                "chat_approvals": True, "confirm": True}),
         "chat-sessions.json": member.get("/api/chat/agents/alpha/sessions"),
+        "chat-elsewhere.json": member.get("/api/chat/elsewhere"),
         "chat-history.json": member.get("/api/chat/agents/alpha/sessions/s1"),
         "chat-continued.json": member.post("/api/chat/agents/alpha/sessions/s1/continue", json={"title": "Otter plans"}),
     }
@@ -219,7 +220,7 @@ def test_the_notification_payloads_match_what_beacon_sends():
     "secrets.json", "secret-put.json", "secret-reveal.json", "projects.json", "project.json", "project-activity.json",
     "card-member.json",
     "availability-member.json", "status-member.json", "chat-agents.json", "chat-threads.json", "chat-thread.json",
-    "chat-sent.json", "chat-sessions.json", "chat-history.json", "chat-continued.json", "badge.json", "chat-settings.json",
+    "chat-sent.json", "chat-sessions.json", "chat-elsewhere.json", "chat-history.json", "chat-continued.json", "badge.json", "chat-settings.json",
     "profiles.json", "hermes-approvals.json",
     "hermes-questions.json", "inventory.json", "inventory-changes.json", "cron-jobs.json"])
 def test_the_apps_contract_files_match_the_api(answers, name):

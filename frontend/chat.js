@@ -92,6 +92,94 @@
     drawList();
   }
 
+  // ---- elsewhere: each agent's other conversations (the terminal, Telegram…), asked of it live ----
+  // Beacon keeps none of them: a conversation is read from the agent and continued as a copy.
+  const PLATFORMS = { cli: "Terminal", tui: "Terminal", local: "Terminal", oneshot: "Terminal", desktop: "Desktop",
+    telegram: "Telegram", deltachat: "Delta Chat", discord: "Discord", slack: "Slack", whatsapp: "WhatsApp",
+    signal: "Signal", matrix: "Matrix", email: "Email", sms: "SMS" };
+  const platform = (source) => PLATFORMS[source] ?? (source ? source[0].toUpperCase() + source.slice(1) : "Other");
+  let elsewhere = [], other = null;
+
+  async function loadElsewhere() {
+    elsewhere = await json("/api/chat/elsewhere").catch(() => elsewhere);
+    drawElsewhere();
+  }
+
+  function drawElsewhere() {
+    const box = $("chat-elsewhere");
+    const rows = elsewhere.flatMap((a) => a.sessions.map((s) => ({ ...s, agent: a.agent })))
+      .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0));
+    const away = elsewhere.filter((a) => a.problem).map((a) => name(a.agent));
+    if (searched() || (!rows.length && !away.length)) return box.replaceChildren();
+    const groups = new Map();
+    for (const s of rows) groups.set(platform(s.source), [...(groups.get(platform(s.source)) ?? []), s]);
+    box.replaceChildren(el("h2", { textContent: "Elsewhere" }),
+      ...[...groups].flatMap(([title, list]) => [el("h3", { textContent: title }), el("ul", {}, ...list.map((s) => {
+        const button = el("button", { type: "button",
+          className: "chat-thread" + (other?.session.id === s.id && other?.agent === s.agent ? " current" : "") },
+          face(s.agent),
+          el("span", { className: "chat-thread-text" },
+            el("span", { className: "chat-thread-name", textContent: name(s.agent) }),
+            el("span", { className: "chat-thread-title", textContent: s.title || s.preview || "Untitled" }),
+            s.updated_at ? el("span", { className: "hint", textContent: ago(Math.max(0, Math.round(Date.now() / 1000 - s.updated_at))) }) : null));
+        button.addEventListener("click", () => run(() => showOther(s.agent, s)));
+        return el("li", {}, button);
+      }))]),
+      ...(rows.length ? [] : [el("p", { className: "hint", textContent: "Nothing from other places yet." })]),
+      ...(away.length ? [el("p", { className: "hint", textContent: `Not listed while away: ${away.join(", ")}.` })] : []));
+  }
+
+  async function showOther(agent, session) {
+    if (open) close();
+    other = { agent, session };
+    view.querySelector(".chat").classList.add("opened");
+    $("chat-empty").hidden = true;
+    $("chat-other").hidden = false;
+    $("chat-other-problem").textContent = "";
+    $("chat-other-title").replaceChildren(face(agent), el("strong", { textContent: name(agent) }),
+      el("span", { className: "hint", textContent: `${platform(session.source)} · ${session.title || session.preview || "Untitled"}` }));
+    $("chat-other-messages").replaceChildren(el("p", { className: "hint", textContent: "Asking the agent…" }));
+    drawElsewhere();
+    try {
+      const said = await json(`/api/chat/agents/${encodeURIComponent(agent)}/sessions/${encodeURIComponent(session.id)}`);
+      if (other?.session !== session) return;  // another was opened meanwhile
+      $("chat-other-messages").replaceChildren(...said.messages.map((m) => el("div",
+        { className: "chat-message " + (m.role === "user" ? "mine" : "theirs") },
+        el("div", { className: "chat-bubble" }, m.role === "user" ? m.text : formatted(m.text)))));
+      if (!said.messages.length) $("chat-other-messages").replaceChildren(el("p", { className: "hint", textContent: "Nothing said in it." }));
+    } catch (err) {
+      $("chat-other-messages").replaceChildren();
+      $("chat-other-problem").textContent = err.message;
+    }
+  }
+
+  function closeOther() {
+    other = null;
+    view.querySelector(".chat").classList.remove("opened");
+    $("chat-other").hidden = true;
+    $("chat-empty").hidden = false;
+    drawElsewhere();
+  }
+
+  $("chat-other-back").addEventListener("click", closeOther);
+  $("chat-other-continue").addEventListener("click", async () => {
+    const { agent, session } = other ?? {};
+    if (!agent) return;
+    const button = $("chat-other-continue");
+    button.disabled = true;
+    try {
+      const thread = await json(`/api/chat/agents/${encodeURIComponent(agent)}/sessions/${encodeURIComponent(session.id)}/continue`,
+        "POST", { title: session.title || session.preview || "" });
+      closeOther();
+      await loadList();
+      show(agent, thread.id);
+    } catch (err) {
+      $("chat-other-problem").textContent = err.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   function drawList() {
     const select = $("chat-agent");
     const chosen = select.value;
@@ -119,10 +207,12 @@
     }));
     if (!listed.length) $("chat-threads").replaceChildren(
       el("li", { className: "hint", textContent: searched() ? "Nothing found in the last 30 days." : "No conversations yet." }));
+    drawElsewhere();
   }
 
   // ---- one conversation ----
   function show(agent, thread) {
+    if (other) closeOther();
     open = { agent, thread };
     messages = [];
     questions = [];
@@ -431,7 +521,7 @@
       await loadList();
     });
   });
-  $("chat-tab").addEventListener("click", () => run(async () => { await loadList(); if (open) follow(); }));
+  $("chat-tab").addEventListener("click", () => run(async () => { await loadList(); if (open) follow(); loadElsewhere(); }));
   document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => { if (tab.id !== "chat-tab") reading?.abort(); }));
   document.addEventListener("visibilitychange", () => { if (document.hidden) reading?.abort(); else if (shown() && open) follow(); });
   // "Discuss with" from another view (a project): a new conversation with the agent, the draft in the box.

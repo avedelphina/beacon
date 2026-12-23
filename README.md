@@ -905,8 +905,8 @@ redacted preview). The sync turns Hermes's own tool lines off for this platform
 and the plugin reports calls through the `pre_tool_call` hook, which it never
 uses to block or change one.
 
-**Continuing other conversations.** While the agent is connected, the app lists
-its command-line and desktop conversations (only with `reach.chat_local`, off by
+**Continuing other conversations.** While the agent is connected, the app and the
+web page list its command-line and desktop conversations (only with `reach.chat_local`, off by
 default), and direct messages from the ids the
 owner put on the agent (`reach.chat_ids`, `platform:user id` as Hermes keeps
 them; changing them is CL4). Never group chats, other people's direct messages,
@@ -917,8 +917,16 @@ none of them. Command-line conversations belong to whoever used the host's shell
 leave `chat_local` off for an agent owned by someone else than its administrator. This part uses Hermes internals (`sessions.py` in the plugin);
 if an update breaks it, only "continue" stops working.
 
+**Elsewhere.** The Chats list (web page and app) shows, under Beacon's own
+conversations, every own agent's other conversations at once, grouped by where they
+were said (Terminal, Telegram, Delta Chat…), as the Hermes desktop app shows them
+beside its own. Beacon asks each connected agent when the list is opened (at most
+8 seconds each), names the ones that are away, and keeps nothing; opening one reads
+it, and Continue here makes the copy. Never a guest's agent.
+
 | Route | Who | |
 |---|---|---|
+| `GET /api/chat/elsewhere` | owner | every own connected agent's other conversations: `[{agent, sessions, problem}]` |
 | `GET /api/chat/agents/{agent}/sessions[/{id}]` | owner | the agent's other conversations; one of them |
 | `POST …/sessions/{id}/continue` | owner | a new thread holding a copy of it |
 
