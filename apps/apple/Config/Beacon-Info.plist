@@ -14,6 +14,11 @@
 			</array>
 		</dict>
 	</array>
+	<!-- The display face for titles (Beacon/Fonts). -->
+	<key>UIAppFonts</key>
+	<array>
+		<string>Oswald.ttf</string>
+	</array>
 	<!-- Merged into the generated Info.plist. Chat notifications are shown as messages from an agent. -->
 	<key>NSUserActivityTypes</key>
 	<array>

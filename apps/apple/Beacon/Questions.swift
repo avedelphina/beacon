@@ -155,7 +155,7 @@ struct QuestionSheet: View {
     let question: HermesQuestion
 
     var body: some View {
-        NavigationStack {
+        BeaconStack {
             Form {
                 Section {
                     RequesterLine(id: question.agent)

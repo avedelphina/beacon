@@ -1,0 +1,15 @@
+{
+  "* * * * *": "Every minute",
+  "*/15 * * * *": "Every 15 minutes",
+  "5 * * * *": "Every hour at :05",
+  "0 */6 * * *": "Every 6 hours at :00",
+  "30 3 * * *": "Every day at 03:30",
+  "0 9 * * 1-5": "Weekdays at 09:00",
+  "0 10 * * 6,0": "Weekends at 10:00",
+  "0 8 * * 1": "Every Monday at 08:00",
+  "0 8 * * 7": "Every Sunday at 08:00",
+  "15 4 1 * *": "Monthly on day 1 at 04:15",
+  "0 4 * 1 *": null,
+  "0 4 1-7 * 1": null,
+  "0,30 9 * * *": null
+}

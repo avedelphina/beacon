@@ -221,7 +221,7 @@ async def _csp(request, call_next):
     # hosts (plugin manifests, config.yaml values), so a second layer here
     # limits what an XSS payload that slips through can actually do.
     response = await call_next(request)
-    # No outside host: the page uses system fonts, so loading it tells no third party who is looking.
+    # No outside host: the page's fonts are Beacon's own files, so loading it tells no third party who is looking.
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self'; "
         "style-src 'self' 'unsafe-inline'; "

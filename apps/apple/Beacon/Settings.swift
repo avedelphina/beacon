@@ -13,9 +13,10 @@ struct SettingsView: View {
     @State private var notifications: UNAuthorizationStatus?
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
+    @AppStorage("appearance") private var appearance = Appearance.system
 
     var body: some View {
-        NavigationStack {
+        BeaconStack {
             Form {
                 Section("Logged in") {
                     LabeledContent("Beacon", value: session.server?.host() ?? "-")
@@ -44,6 +45,12 @@ struct SettingsView: View {
                     if notifications == .denied {
                         Text("Without them this device hears nothing about requests that wait for you.")
                     }
+                }
+                Section("Appearance") {
+                    Picker("Appearance", selection: $appearance) {
+                        ForEach(Appearance.allCases, id: \.self) { Text($0.name).tag($0) }
+                    }
+                    .pickerStyle(.segmented).labelsHidden()
                 }
                 PreviewSection()
                 SoundsSection()
