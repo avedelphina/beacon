@@ -1,6 +1,6 @@
 """Board reminders: a card nobody moves is brought up again with whoever has to
-move it, on that agent's own pull, at most REMINDERS times; then people hear by
-email, once until the card changes."""
+move it, on that agent's own pull, at most REMINDERS times; then the card is
+marked stuck, once until it changes. Nobody is emailed about it."""
 
 import pytest
 
@@ -46,11 +46,15 @@ def _reminders(agent):
                                                " 'Reminder from the Beacon board%' ORDER BY id", (agent,))]
 
 
+def _why(card_id):
+    return [e["body"] for e in board.get_card(card_id)["events"] if e["kind"] == "escalation"]
+
+
 def _kinds(card_id):
     return [e["kind"] for e in board.get_card(card_id)["events"] if e["kind"] in ("reminder", "escalation")]
 
 
-def test_a_stale_card_is_brought_up_twice_on_its_agents_pull_then_people_hear(crew):
+def test_a_stale_card_is_brought_up_twice_on_its_agents_pull_then_marked_stuck(crew):
     card = _card("Rotate keys", "alpha")
     board.remind("alpha", now=0.5 * DAY)           # not stale yet
     board.remind("bravo", now=1.1 * DAY)           # someone else's pull: not alpha's turn
@@ -64,13 +68,13 @@ def test_a_stale_card_is_brought_up_twice_on_its_agents_pull_then_people_hear(cr
     board.remind("alpha", now=3.0 * DAY)
     assert len(_reminders("alpha")) == 2 and crew == []
 
-    board.remind("bravo", now=3.3 * DAY)           # a day after the last one: people, on any pull
+    board.remind("bravo", now=3.3 * DAY)           # a day after the last one: stuck, on any pull
     board.remind("alpha", now=9 * DAY)             # and only once
     assert len(_reminders("alpha")) == 2
-    assert sorted(to for to, _, _ in crew) == [["op@example.com"], ["owner@example.com"]]  # operator, alpha's owner
-    _, subject, body = crew[0]
-    assert subject == "Beacon: 1 board card not moving" and "alpha was reminded and nothing changed" in body
+    assert crew == []                              # nobody is emailed about a stuck card
     assert _kinds(card) == ["reminder", "reminder", "escalation"]
+    assert _why(card) == ["stuck: alpha was reminded and nothing changed"]
+    assert board.get_card(card)["stuck"] is True
 
 
 def test_any_change_starts_over(crew):
@@ -98,20 +102,17 @@ def test_one_notice_carries_all_of_an_agents_cards_and_says_what_each_needs(crew
     assert _reminders("bravo") == []
 
 
-def test_cards_only_a_person_can_move_go_to_people_at_once(crew):
+def test_cards_only_a_person_can_move_are_stuck_at_once(crew):
     own_review = _card("Done, please check", "alpha", state="review", author="alpha")
     no_tools = _card("Needs nob", "nob")
     for_person = _card("Sign the form", "dana@example.com")
     board.remind("bravo", now=1.1 * DAY)
-    assert _reminders("alpha") == [] and _reminders("nob") == []
-    ops = next(body for to, _, body in crew if to == ["op@example.com"])
-    assert all(f"#{c} " in ops for c in (own_review, no_tools, for_person))
-    assert "it waits for a person to check it" in ops and "nob has no board tools" in ops
-    assert any(to == ["dana@example.com"] and f"#{for_person} " in body for to, _, body in crew)
-    assert any(to == ["owner@example.com"] and f"#{own_review} " in body for to, _, body in crew)
-    told = len(crew)
+    assert _reminders("alpha") == [] and _reminders("nob") == [] and crew == []
+    assert _why(own_review) == ["stuck: it waits for a person to check it"]
+    assert _why(no_tools) == ["stuck: nob has no board tools, so Beacon cannot remind it"]
+    assert _why(for_person) == ["stuck: it waits for dana@example.com"]
     board.remind("bravo", now=5 * DAY)
-    assert len(crew) == told                       # once until the card changes
+    assert [len(_why(c)) for c in (own_review, no_tools, for_person)] == [1, 1, 1]  # once until the card changes
 
 
 def test_remind_after_comes_from_the_agents_policy(crew):

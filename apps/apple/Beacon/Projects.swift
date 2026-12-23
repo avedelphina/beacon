@@ -115,7 +115,7 @@ struct ProjectsView: View {
 
     var body: some View {
         ListDetail {
-            List(selection: $selected) {
+            List(selection: $selected) { Group {
                 if let problem { Text(verbatim: problem).foregroundStyle(.red) }
                 ForEach(projects) { project in
                     VStack(alignment: .leading, spacing: 2) {
@@ -132,7 +132,7 @@ struct ProjectsView: View {
                     .tag(project.id)
                 }
                 Toggle("Show closed projects", isOn: $showClosed)
-            }
+            }.rowSurface(sidebar: true) }
             .sizesRows(onceFilled: !projects.isEmpty)
             .overlay {
                 if projects.isEmpty && problem == nil { ContentUnavailableView("No projects", systemImage: "flag") }
@@ -143,7 +143,7 @@ struct ProjectsView: View {
             }
             .refreshable { await load() }
         } detail: {
-            NavigationStack {
+            BeaconStack {
                 if let selected {
                     ProjectView(id: selected, onChange: { Task { await load() } }).id(selected)
                 } else {
@@ -254,7 +254,7 @@ struct ProjectView: View {
                     Section("Cards") {
                         ForEach(project.cardList) { card in
                             NavigationLink {
-                                CardView(id: card.id, onChange: { Task { await load() } })
+                                CardView(id: card.id, onChange: { Task { await load() } }).beaconSurfaces()
                             } label: {
                                 VStack(alignment: .leading) {
                                     CardRow(card: card)
@@ -378,7 +378,7 @@ struct ProjectNoteSheet: View {
     @State private var text = ""
 
     var body: some View {
-        NavigationStack {
+        BeaconStack {
             Form {
                 Section {
                     WritingField(steering ? "How the work should be done" : "Comment", text: $text).lineLimit(4...12)
@@ -419,7 +419,7 @@ struct ProjectEditSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        BeaconStack {
             Form {
                 Section("Name") { TextField("Name", text: $name).labelsHidden().disabled(!project.can.steer) }
                 Section(project.isActivity ? "Purpose" : "Goal") {
@@ -473,8 +473,8 @@ struct ProjectMergeSheet: View {
     @State private var problem: String?
 
     var body: some View {
-        NavigationStack {
-            List {
+        BeaconStack {
+            List { Group {
                 if let problem { Text(verbatim: problem).foregroundStyle(.red) }
                 Section("The project that stays") {
                     ForEach(others.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { other in
@@ -489,7 +489,7 @@ struct ProjectMergeSheet: View {
                         .tint(.primary).rowButton()
                     }
                 }
-            }
+            }.rowSurface() }
             .searchable(text: $search)
             .navigationTitle("Merge “\(project.name)” into")
             .inlineTitle()

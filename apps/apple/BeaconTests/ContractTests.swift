@@ -803,3 +803,21 @@ struct FleetInventoryTests {
         #expect(FleetText.record(row.drift) == "matches")
     }
 }
+
+/// The same cases as the web page's scheduleWords (tests/test_schedule_words.py).
+struct ScheduleTests {
+    @Test func schedulesReadInWordsAsOnTheWebPage() throws {
+        let cases = try JSONSerialization.jsonObject(with: contract("schedule-words.json")) as! [String: Any]
+        for (expression, words) in cases {
+            #expect(CronJob.words(expression) == words as? String, "\(expression)")
+        }
+    }
+
+    @Test func aFailedRunIsReadFromBeaconsAnswer() throws {
+        let job = try #require(try Client.decoder.decode([CronJob].self, from: contract("cron-jobs.json")).first)
+        #expect(job.lastRun == Date(timeIntervalSince1970: 1_795_680_000))  // 2026-11-26 08:00 UTC, microseconds cut
+        #expect(job.group == .attention)
+        #expect(job.failure == "ssh: timed out")
+        #expect(job.command?.action == "restart")
+    }
+}

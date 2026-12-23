@@ -30,7 +30,7 @@ struct BoardView: View {
     #if os(macOS)
     /// Columns, as on the web page; the open card in a panel on the right.
     private var layout: some View {
-        NavigationStack {
+        BeaconStack {
             VStack(spacing: 0) {
                 if let problem {
                     Text(problem).foregroundStyle(.red).textSelection(.enabled).padding(8)
@@ -103,7 +103,7 @@ struct BoardView: View {
     #else
     private var layout: some View {
         NavigationSplitView {
-            List(selection: $selected) {
+            List(selection: $selected) { Group {
                 if let problem { Text(problem).foregroundStyle(.red) }
                 // Not moving: first, whatever column they are in. Listed once, so selecting stays simple.
                 let stuck = matching.filter { $0.stuck == true }
@@ -119,7 +119,7 @@ struct BoardView: View {
                     }
                 }
                 Toggle("Show done cards", isOn: $showDone)
-            }
+            }.rowSurface(sidebar: true) }
             .overlay {
                 if cards.isEmpty && problem == nil { ContentUnavailableView("No cards", systemImage: "rectangle.stack") }
             }
@@ -129,12 +129,16 @@ struct BoardView: View {
                 ToolbarItem { Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }.keyboardShortcut("r") }
             }
             .refreshable { await load() }
+            .beaconSurfaces()
         } detail: {
-            if let selected {
-                CardView(id: selected, onChange: { Task { await load() } }).id(selected)
-            } else {
-                ContentUnavailableView("No card selected", systemImage: "rectangle.stack")
+            Group {
+                if let selected {
+                    CardView(id: selected, onChange: { Task { await load() } }).id(selected)
+                } else {
+                    ContentUnavailableView("No card selected", systemImage: "rectangle.stack")
+                }
             }
+            .beaconSurfaces()
         }
     }
     #endif
@@ -271,7 +275,7 @@ struct CardView: View {
                 Section {
                     Text(card.title).font(.title3.weight(.semibold)).textSelection(.enabled)
                     if card.stuck == true {
-                        Text("Stuck: people were told it is not moving, and nothing has changed since.")
+                        Text("Stuck: reminders did not move it, or only a person can, and nothing has changed since.")
                             .font(.footnote).foregroundStyle(.red)
                     }
                     LabeledContent("Assignee", value: card.assignee ?? "unassigned")
@@ -400,7 +404,7 @@ struct BlockedSheet: View {
     @State private var waitingOn = ""
 
     var body: some View {
-        NavigationStack {
+        BeaconStack {
             Form {
                 Picker("Why", selection: $reason) { ForEach(Board.blockedReasons, id: \.self) { Text($0).tag($0) } }
                     .pickerStyle(.segmented)

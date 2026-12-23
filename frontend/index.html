@@ -6,29 +6,42 @@
 <title>Beacon</title>
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0B0E14" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#E9E9EC" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#07071A" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="styles.css">
+<script src="theme.js"></script>
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="dot"></span>Beacon <span class="hint" id="beacon-version"></span></div>
+  <div class="brand"><span class="dot"></span>Beacon
+    <button class="palette-open" id="palette-open" type="button" title="Go to… (⌘K)" aria-label="Go to">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    </button>
+  </div>
   <nav class="tabs">
-    <button class="tab active" data-tab="workflows">Workflows<span class="tab-badge" id="workflows-badge" hidden></span></button>
-    <button class="tab" data-tab="board">Board</button>
-    <button class="tab" data-tab="projects">Projects</button>
-    <button class="tab" data-tab="chat" id="chat-tab" hidden>Chat<span class="tab-badge" id="chat-badge" hidden></span></button>
-    <button class="tab op-only" data-tab="hosts">Hosts</button>
-    <button class="tab" data-tab="agents">Agents</button>
-    <button class="tab op-only" data-tab="fleet">Fleet</button>
-    <button class="tab op-only" data-tab="policy">Policy</button>
-    <button class="tab op-only" data-tab="templates">Templates</button>
-    <button class="tab op-only" data-tab="cron-jobs">Cron jobs</button>
+    <button class="tab active" data-tab="workflows"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Workflows<span class="tab-badge" id="workflows-badge" hidden></span></button>
+    <button class="tab" data-tab="board"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/></svg>Board</button>
+    <button class="tab" data-tab="projects"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Projects</button>
+    <button class="tab" data-tab="chat" id="chat-tab" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Chat<span class="tab-badge" id="chat-badge" hidden></span></button>
+    <button class="tab op-only" data-tab="hosts"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>Hosts</button>
+    <button class="tab" data-tab="agents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4M9 14h.01M15 14h.01"/></svg>Agents</button>
+    <button class="tab op-only" data-tab="fleet"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>Fleet</button>
+    <button class="tab op-only" data-tab="policy"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/></svg>Policy</button>
+    <button class="tab op-only" data-tab="templates"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>Templates</button>
+    <button class="tab op-only" data-tab="cron-jobs"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Schedules</button>
   </nav>
+  <label class="theme-pick" title="Light, dark, or as the system is set">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    <select id="theme-pick" aria-label="Theme">
+      <option value="">System</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  </label>
   <div class="whoami" id="whoami" hidden>
-    <span id="whoami-name"></span>
-    <button class="link-btn" id="notify" type="button" hidden>Notify me</button>
-    <a href="/auth/logout" class="link-btn">Log out</a>
+    <button class="link-btn" id="notify" type="button" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span>Notify me</span></button>
+    <span class="whoami-row"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span id="whoami-name"></span></span>
+    <a href="/auth/logout" class="link-btn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Log out</a>
   </div>
 </header>
 
@@ -245,20 +258,26 @@
 
   <section id="cron-jobs-view" class="view">
     <div class="view-head">
-      <h1>Cron jobs</h1>
-      <button class="btn primary" id="add-cron-job">+ Add cron job</button>
+      <h1>Schedules</h1>
+      <button class="btn primary" id="add-cron-job">+ Add schedule</button>
     </div>
-    <p class="hint">Scheduled Beacon-native actions stored in <code>fleet/cron_jobs/*.yaml</code>. Execution is triggered externally: <code>python -m backend.scheduler tick</code>.</p>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Enabled</th><th>ID</th><th>Schedule</th><th>Action</th><th>Targets</th><th>Last run</th><th></th><th></th></tr></thead>
-        <tbody id="cron-jobs-body"></tbody>
-      </table>
-    </div>
-    <p class="empty" id="cron-jobs-empty" hidden>No cron jobs yet. Add one to schedule fleet actions.</p>
+    <p class="hint">Beacon's own actions on a timetable (restart, status, a reviewed config push) for the agents each names.
+    Beacon keeps no timer: <code>python -m backend.scheduler tick</code>, run every minute by cron or launchd, starts what is due.</p>
+    <div id="cron-jobs-body" class="schedules"></div>
+    <p class="empty" id="cron-jobs-empty" hidden>No schedules yet. Add one to run a fleet action on a timetable.</p>
   </section>
 
 </main>
+
+<!-- What needs a look, a few words each, and nothing when nothing does (app.js refreshStatusBar). -->
+<footer class="statusbar">
+  <button class="status-chip" type="button" id="sb-requests" data-go="workflows" hidden></button>
+  <button class="status-chip" type="button" id="sb-agents" data-go="agents" hidden></button>
+  <span class="status-chip status-update" id="sb-update" hidden>
+    <button class="link-btn" type="button" id="sb-refresh"></button><button class="link-btn" type="button" id="sb-later" aria-label="Later">×</button>
+  </span>
+  <span class="status-chip" id="beacon-version"></span>
+</footer>
 
 <div class="modal-backdrop" id="host-modal">
   <form class="modal" id="host-form">
@@ -511,7 +530,7 @@
 
 <div class="modal-backdrop" id="cron-job-modal">
   <form class="modal" id="cron-job-form">
-    <h2 id="cron-job-modal-title">Add cron job</h2>
+    <h2 id="cron-job-modal-title">Add schedule</h2>
     <label>ID <span class="hint">(lowercase, letters/numbers/dashes)</span>
       <input name="id" required pattern="[a-z0-9][a-z0-9\-]*">
     </label>
@@ -544,7 +563,7 @@
 
 <div class="modal-backdrop" id="cron-job-view-modal">
   <div class="modal">
-    <h2 id="cron-job-view-title">Cron job</h2>
+    <h2 id="cron-job-view-title">Schedule</h2>
     <div class="inspect-status" id="cron-job-view-meta"></div>
     <pre id="cron-job-view-output" class="inspect-logs">loading…</pre>
     <div class="modal-actions">
@@ -745,6 +764,26 @@
     </div>
   </div>
 </div>
+
+<!-- Asking (app.js ask/askText): a native modal dialog, so focus, Esc and the inert page come free.
+     The answer button comes first in the markup, so Enter in the text box gives the answer. -->
+<dialog id="ask" class="ask">
+  <form method="dialog">
+    <p id="ask-text"></p>
+    <input id="ask-input" autocomplete="off" hidden>
+    <div class="ask-actions">
+      <button class="btn primary" value="ok" id="ask-ok">OK</button>
+      <button class="btn" value="cancel" id="ask-cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<!-- Go to (⌘K, app.js openPalette): every view, agent, project and open card by name, #12 or !12. -->
+<dialog id="palette" class="palette" aria-label="Go to">
+  <input id="palette-input" type="search" autocomplete="off" spellcheck="false" role="combobox" aria-controls="palette-list"
+    aria-expanded="true" placeholder="Go to a view, an agent, a project, #card or !request">
+  <ul id="palette-list" role="listbox"></ul>
+</dialog>
 
 <script src="app.js"></script>
 <script src="chat.js"></script>

@@ -53,6 +53,10 @@ def _blocked(reason, waiting_on=None, assignee="alpha", at=0.0):
     return card["id"]
 
 
+def _why(card_id):
+    return [e["body"] for e in board.get_card(card_id)["events"] if e["kind"] == "escalation"]
+
+
 def _reminders(agent):
     with opstore.connect() as db:
         return [r["body"] for r in db.execute("SELECT body FROM mailbox WHERE recipient = ? AND body LIKE"
@@ -203,15 +207,15 @@ def test_rest_and_mcp_ask_for_the_reason_too(client, fleet, monkeypatch):
 # --- what Beacon does about each reason -------------------------------------------------
 
 
-def test_an_unclear_card_is_reminded_to_consult_then_people_hear(crew):
+def test_an_unclear_card_is_reminded_to_consult_then_marked_stuck(crew):
     card = _blocked("unclear")
     board.remind("alpha", now=1.1 * DAY)
     first, = _reminders("alpha")
     assert f"#{card} " in first and "challenge your approach" in first and "never for work you can do yourself" in first
     board.remind("alpha", now=2.2 * DAY)
     board.remind("bravo", now=3.3 * DAY)
-    assert len(_reminders("alpha")) == 2
-    assert len(crew) == 1 and "alpha was reminded and nothing changed" in crew[0][2]
+    assert len(_reminders("alpha")) == 2 and crew == []
+    assert _why(card) == ["stuck: alpha was reminded and nothing changed"]
 
 
 def test_a_card_waiting_on_an_agent_reminds_that_agent_not_its_owner(crew):
@@ -239,15 +243,16 @@ def test_a_card_waiting_on_an_open_request_is_left_to_the_request(crew):
     assert f"workflow:{request['id']}, which has ended" in notice
 
 
-def test_a_card_waiting_on_something_outside_is_chased_by_people_again_and_again(crew):
-    _blocked("waiting", "CI run on the forge")
+def test_a_card_waiting_on_something_outside_is_marked_stuck_again_each_remind_after(crew):
+    card = _blocked("waiting", "CI run on the forge")
     board.remind("alpha", now=1.1 * DAY)
     assert _reminders("alpha") == []
-    assert len(crew) == 1 and "it has waited 1 d on CI run on the forge" in crew[0][2]
+    assert _why(card) == ["stuck: it has waited 1 d on CI run on the forge"]
     board.remind("alpha", now=1.6 * DAY)
-    assert len(crew) == 1                          # not before another remind_after
+    assert len(_why(card)) == 1                    # not before another remind_after
     board.remind("bravo", now=2.2 * DAY)
-    assert len(crew) == 2 and "it has waited 2 d on CI run on the forge" in crew[1][2]
+    assert _why(card)[1] == "stuck: it has waited 2 d on CI run on the forge"
+    assert crew == []                              # its history says how long; nobody is emailed
 
 
 def _legacy_cannot(waiting_on, assignee="alpha"):
@@ -260,16 +265,15 @@ def _legacy_cannot(waiting_on, assignee="alpha"):
     return card
 
 
-def test_a_cannot_card_from_before_requests_reaches_people_at_once_and_is_repeated(crew):
+def test_a_cannot_card_from_before_requests_is_stuck_at_once_and_again(crew):
     card = _legacy_cannot("write access to the vault")
     board.remind("bravo", now=0.01 * DAY)          # no waiting for a remind_after
     assert _reminders("alpha") == []
-    assert len(crew) == 1
-    assert crew[0][0] == ["op@example.com"] and "lacks: write access to the vault" in crew[0][2]
+    assert _why(card) == ["stuck: the agent cannot go on and says it lacks: write access to the vault"]
     board.remind("bravo", now=0.5 * DAY)
-    assert len(crew) == 1
+    assert len(_why(card)) == 1
     board.remind("bravo", now=1.2 * DAY)
-    assert len(crew) == 2
+    assert len(_why(card)) == 2 and crew == []
     kinds = [e["kind"] for e in board.get_card(card)["events"] if e["kind"] in ("reminder", "escalation")]
     assert kinds == ["escalation", "escalation"]
 
@@ -309,17 +313,17 @@ def test_when_the_request_ends_the_agent_is_told_what_to_do_about_it(crew, outco
     notice, = _reminders("alpha")
     assert f"#{card} " in notice and f"workflow:{request['id']}) has ended" in notice
     assert "carry on and set the card to doing" in notice and "re-plan" in notice and "raise it again" in notice
-    assert crew == []                                   # the agent comes first; people only after two reminders
+    assert crew == [] and _why(card) == []              # the agent comes first; stuck only after two reminders
 
 
-def test_if_the_agent_never_acts_on_the_outcome_people_hear_after_two_reminders(crew):
+def test_if_the_agent_never_acts_on_the_outcome_it_is_stuck_after_two_reminders(crew):
     card, request, binding = _cannot_with_request()
     workflow.respond(request["id"], actor="beacon", human=True, action="rejected", response={}, **binding)
     _quiet(card)
     for day in (1.1, 2.2, 3.3):
         board.remind(None, now=day * DAY)
-    assert len(_reminders("alpha")) == 2 and len(crew) == 1
-    assert "alpha was reminded and nothing changed" in crew[0][2]
+    assert len(_reminders("alpha")) == 2 and crew == []
+    assert _why(card) == ["stuck: alpha was reminded and nothing changed"]
 
 
 def test_any_change_to_a_legacy_cannot_card_starts_over(crew):
@@ -328,8 +332,8 @@ def test_any_change_to_a_legacy_cannot_card_starts_over(crew):
     board.update_card("beacon", card, note="asked the operator")
     with opstore.connect() as db:
         db.execute("UPDATE cards SET updated_at = ? WHERE id = ?", (0.3 * DAY, card))
-    board.remind("bravo", now=0.31 * DAY)          # it changed after people were told: told again, at once
-    assert len(crew) == 2
+    board.remind("bravo", now=0.31 * DAY)          # it changed after it was marked: marked again, at once
+    assert len(_why(card)) == 2
 
 def test_a_legacy_cannot_card_stays_editable_but_cannot_be_restated_without_a_request(crew):
     card = _legacy_cannot("write access to the vault")

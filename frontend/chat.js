@@ -279,8 +279,8 @@
     } else {
       for (const hours of [1, 4, 24]) {
         const button = el("button", { type: "button", className: "btn", textContent: `${hours} h` });
-        button.addEventListener("click", () => {
-          if (confirm(`Let the operator help for ${hours} h? Your agent will use its tools for them.`)) help(hours);
+        button.addEventListener("click", async () => {
+          if (await ask(`Let the operator help for ${hours} h? Your agent will use its tools for them.`)) help(hours);
         });
         buttons.append(button);
       }
@@ -377,8 +377,8 @@
 
   // ---- wiring ----
   $("chat-pin").addEventListener("click", () => changeThread({ pinned: !current()?.pinned }));
-  $("chat-rename").addEventListener("click", () => {
-    const title = prompt("Name this conversation", current()?.title ?? "")?.trim();
+  $("chat-rename").addEventListener("click", async () => {
+    const title = (await askText("Name this conversation", current()?.title ?? ""))?.trim();
     if (title) changeThread({ title });
   });
   $("chat-text").addEventListener("paste", (e) => {
@@ -418,13 +418,13 @@
   });
   $("chat-file").addEventListener("change", () => { attachment = $("chat-file").files[0] || null; draw(); });
   $("chat-stop").addEventListener("click", () => send("/stop"));
-  $("chat-approve").addEventListener("click", () => {
-    if (confirm("Let the agent run this command once?")) send("/approve");
+  $("chat-approve").addEventListener("click", async () => {
+    if (await ask("Let the agent run this command once?")) send("/approve");
   });
   $("chat-deny").addEventListener("click", () => send("/deny"));
   $("chat-back").addEventListener("click", close);
-  $("chat-delete").addEventListener("click", () => {
-    if (!open?.thread || !confirm("Delete this conversation here? The agent keeps what it remembers.")) return;
+  $("chat-delete").addEventListener("click", async () => {
+    if (!open?.thread || !await askDanger("Delete", "Delete this conversation here? The agent keeps what it remembers.")) return;
     run(async () => {
       await request(`/api/chat/threads/${open.thread}`, "DELETE");
       close();

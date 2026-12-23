@@ -41,7 +41,7 @@ struct SecretsView: View {
     @State private var confirmClose = false
 
     var body: some View {
-        NavigationStack {
+        BeaconStack {
             Form {
                 if let revealed {
                     Section {

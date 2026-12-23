@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS cards (
     updated_at  REAL NOT NULL,
     reminded_at  REAL,                       -- last reminder to whoever has to move it (board.remind)
     reminders    INTEGER NOT NULL DEFAULT 0, -- reminders since updated_at; counts only when reminded_at >= updated_at
-    escalated_at REAL,                       -- people were told by email; again only after the card changes
+    escalated_at REAL,                       -- marked stuck; again only after the card changes
     next_action TEXT,                        -- the one step that moves the card on
     done_when   TEXT,                        -- what has to be true to close it
     links       TEXT NOT NULL DEFAULT '[]',  -- JSON [{url, label}]: pointers out (PRs, issues), never state

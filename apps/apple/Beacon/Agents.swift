@@ -12,7 +12,7 @@ struct AgentsView: View {
 
     var body: some View {
         ListDetail {
-            List(selection: $selected) {
+            List(selection: $selected) { Group {
                 if let problem { Text(problem).foregroundStyle(.red) }
                 ForEach(Self.matching(agents, search)) { agent in
                     VStack(alignment: .leading, spacing: 2) {
@@ -30,7 +30,7 @@ struct AgentsView: View {
                     }
                     .tag(agent.id)
                 }
-            }
+            }.rowSurface(sidebar: true) }
             .sizesRows(onceFilled: !agents.isEmpty)
             .overlay {
                 if agents.isEmpty && problem == nil {
@@ -45,7 +45,7 @@ struct AgentsView: View {
             .refreshable { await load() }
             .keepsFresh(every: 60) { await load() }
         } detail: {
-            NavigationStack {  // so that "Logs" pushes onto it
+            BeaconStack {  // so that "Logs" pushes onto it
                 if let agent = agents.first(where: { $0.id == selected }) {
                     AgentDetailView(agent: agent, availability: availability[agent.id]).id(agent.id)
                 } else {
@@ -179,7 +179,7 @@ struct AgentDetailView: View {
                     if !result.output.isEmpty { Text(result.output).font(.footnote.monospaced()).textSelection(.enabled) }
                 }
                 if mayReadLogs {
-                    NavigationLink("Logs") { LogsView(agent: agent.id) }
+                    NavigationLink("Logs") { LogsView(agent: agent.id).beaconSurfaces() }
                 }
                 if let terminal { Link("Terminal", destination: terminal) }
                 // A client is a program on someone's computer: there is no host to hold a file.

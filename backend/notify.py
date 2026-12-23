@@ -260,31 +260,6 @@ def agent_back(agent_id: str) -> None:
 # --- board cards nobody moves (board.remind) -------------------------------
 
 
-def cards_stuck(stuck: list[tuple[dict, str | None, str]]) -> None:
-    """One email per person, listing the cards that reminders did not move or
-    that only a person can move: operators, the owners of the agents involved,
-    and anyone the card names by email."""
-    try:
-        per_person: dict[str, list[str]] = collections.defaultdict(list)
-        ids: dict[str, list[int]] = collections.defaultdict(list)
-        for card, who, why in stuck:
-            named = {a for a in (card["assignee"], who) if a}
-            people = _people_for("").union(*map(_people_for, named), {p.casefold() for p in named if "@" in p})
-            for person in people:
-                ids[person].append(card["id"])
-                per_person[person].append(f"  #{card['id']} ({card['state']}): {card['title'][:120]}\n"
-                                          f"      Why: {why}")
-        for person, lines in per_person.items():
-            _tell({person}, f"Beacon: {len(lines)} board card{'s' if len(lines) > 1 else ''} not moving",
-                   "Nothing has changed on these cards for a while, and they need a person"
-                   " (the titles are written by whoever made the card, not by Beacon):\n\n"
-                   + "\n".join(lines) + "\n\nOpen the Board tab to move them: "
-                   + (_open("card", ids[person][0]) if len(lines) == 1 else _open("board")) + "\n",
-                  about={"cards": ids[person][:50]})  # so that a tap in the app shows these
-    except Exception:
-        logger.exception("stuck-card notice failed")
-
-
 def project_changed(project: dict, actor: str, person: str | None, note: str | None) -> None:
     """A project was paused, finished or abandoned: the person behind its owner (or the
     operators) is told. Informed, not asked."""

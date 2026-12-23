@@ -20,6 +20,8 @@
 		<string>INSendMessageIntent</string>
 	</array>
 	<!-- Empty unless the build was given them (the release workflow): then the app never checks. -->
+	<key>ATSApplicationFontsPath</key>
+	<string>.</string>
 	<key>SUFeedURL</key>
 	<string>$(BEACON_UPDATE_FEED)</string>
 	<key>SUPublicEDKey</key>
