@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.71.0] — 2026-12-23
+
+A new look on the web page and in the apps, Schedules, and the conversations an agent has elsewhere.
+
+### Upgrading
+
+1. No database change: no backup step and no schema version. An older Beacon reads this database.
+2. `git fetch --tags && git checkout v0.71.0 && docker compose up -d --build`. Only the beacon image changes.
+
+No host change, no gateway restart, no agent skill change. Elsewhere asks each agent's chat plugin for the list
+it already gives the app. A Beacon installed on an iPhone's home screen keeps its old icon until it is added again:
+iOS keeps the icon it took when it was added. The app's new look, Schedules, Elsewhere, the chat key named at
+login and the icon come with a new build of the app; an older app keeps working and asks for Face ID once, as
+before, the first time it opens chat.
+
 ### Added
 
 - **Elsewhere, in Chats** (web page and app): under Beacon's own conversations, every own agent's other
