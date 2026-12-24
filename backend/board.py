@@ -349,17 +349,11 @@ def create_card(author: str, title: str, body: str = "", project: str | None = N
     return get_card(card_id)
 
 
-def update_card(author: str, card_id: int, *, state: str | None = None, assignee: str | None = None,
-                title: str | None = None, body: str | None = None, project: str | None = None,
-                next_action: str | None = None, done_when: str | None = None, links: list | None = None,
-                note: str | None = None, context_id: str | None = None, blocked_reason: str | None = None,
-                waiting_on: str | None = None, milestone: int | None = None, help_wanted: bool | None = None,
-                help_roles: list[str] | None = None) -> dict:
-    """Change what's given; each change is its own event. `assignee=""`
-    unassigns, `next_action=""`/`done_when=""` clear, `links` replaces the list.
-    `note` explains the change and is recorded with it. Moving a card to blocked
-    needs `blocked_reason` (and `waiting_on` for waiting and cannot): see _blocked_fields."""
-    card = get_card(card_id)
+# One change is (column, event kind, new value, event summary or None). The helpers below each
+# collect one family of changes; update_card joins them in this order, which is the order the
+# card's history shows them in and the order complaints are raised in.
+
+def _state_changes(card: dict, state: str | None, blocked_reason: str | None, waiting_on: str | None) -> list:
     changes = []
     if state is not None and state != card["state"]:
         _check_state(state)
@@ -371,23 +365,36 @@ def update_card(author: str, card_id: int, *, state: str | None = None, assignee
             changes.append(("waiting_on", "edit", on, None))  # said in the reason's event
     elif on != card["waiting_on"]:
         changes.append(("waiting_on", "edit", on, f"waiting on: {on or '-'}"))
-    if assignee is not None and (assignee or None) != card["assignee"]:
-        if assignee:
-            _check_may_assign(author, assignee)
-        changes.append(("assignee", "assign", assignee or None, f"{card['assignee'] or '-'} -> {assignee or '-'}"))
+    return changes
+
+
+def _assignee_changes(author: str, card: dict, assignee: str | None) -> list:
+    if assignee is None or (assignee or None) == card["assignee"]:
+        return []
+    if assignee:
+        _check_may_assign(author, assignee)
+    return [("assignee", "assign", assignee or None, f"{card['assignee'] or '-'} -> {assignee or '-'}")]
+
+
+def _project_changes(author: str, card: dict, project: str | None, milestone: int | None) -> list:
+    changes = []
     if project is not None:
         project = project.strip()
         if project.casefold() != (card["project"] or "").casefold():
             name = projects.resolve(author, project) if project else None
             changes.append(("project", "edit", name, f"project: {card['project'] or '-'} -> {name or '-'}"))
-    in_project = next((value for column, _, value, _ in changes if column == "project"), card["project"])
-    moved = any(column == "project" for column, *_ in changes)
+    in_project = changes[0][2] if changes else card["project"]
     if milestone is not None and (milestone or None) != card["milestone_id"]:
         target = projects.check_milestone(in_project, milestone) if milestone else None
         changes.append(("milestone_id", "edit", target, f"milestone: {target or '-'}"))
-    elif moved and card["milestone_id"]:
+    elif changes and card["milestone_id"]:
         changes.append(("milestone_id", "edit", None, "milestone: - (it belonged to the other project)"))
-    leaving = moved or state == "done" or bool(assignee)
+    return changes
+
+
+def _help_changes(author: str, card: dict, assignee: str | None, help_wanted: bool | None,
+                  help_roles: list[str] | None, leaving: bool) -> list:
+    changes = []
     if help_roles and not help_wanted:
         raise ValueError("help_roles goes with help_wanted=true")
     if help_wanted:
@@ -404,6 +411,12 @@ def update_card(author: str, card_id: int, *, state: str | None = None, assignee
             _check_may_steer_help(author, card)
         changes.append(("help_by", "edit", None,
                         f"help call closed: given to {assignee}" if assignee else "help no longer wanted"))
+    return changes
+
+
+def _text_changes(card: dict, title: str | None, body: str | None, next_action: str | None,
+                  done_when: str | None, links: list | None) -> list:
+    changes = []
     for column, value in (("title", title), ("body", body)):
         if value is not None and value != (card[column] or ""):
             changes.append((column, "edit", value if column != "title" else _required(value, "title"),
@@ -414,8 +427,10 @@ def update_card(author: str, card_id: int, *, state: str | None = None, assignee
             changes.append((column, "edit", _text(value), f"{column.replace('_', ' ')}: {_text(value) or '-'}"))
     if links is not None and (links := _links(links)) != card["links"]:
         changes.append(("links", "edit", json.dumps(links), "links changed"))
-    if not changes and not note:
-        return card
+    return changes
+
+
+def _write_changes(author: str, card_id: int, changes: list, note: str | None, context_id: str | None) -> None:
     now = time.time()
     with opstore.connect() as db:
         for column, kind, value, summary in changes:
@@ -425,6 +440,10 @@ def update_card(author: str, card_id: int, *, state: str | None = None, assignee
         if note and not changes:
             _event(db, card_id, author, "comment", note, context_id)
             db.execute("UPDATE cards SET updated_at = ? WHERE id = ?", (now, card_id))
+
+
+def _tell_about_changes(author: str, card: dict, changes: list, note: str | None) -> None:
+    card_id = card["id"]
     if any(column == "help_by" and value for column, _, value, _ in changes):
         _ask_for_help(card_id, author)
     new_assignee = next((value for column, _, value, _ in changes if column == "assignee"), None)
@@ -438,6 +457,31 @@ def update_card(author: str, card_id: int, *, state: str | None = None, assignee
         _notify_assignee(card_id, author, new_assignee)
     elif note and not changes:
         _notify_comment(card_id, author, note)
+
+
+def update_card(author: str, card_id: int, *, state: str | None = None, assignee: str | None = None,
+                title: str | None = None, body: str | None = None, project: str | None = None,
+                next_action: str | None = None, done_when: str | None = None, links: list | None = None,
+                note: str | None = None, context_id: str | None = None, blocked_reason: str | None = None,
+                waiting_on: str | None = None, milestone: int | None = None, help_wanted: bool | None = None,
+                help_roles: list[str] | None = None) -> dict:
+    """Change what's given; each change is its own event. `assignee=""`
+    unassigns, `next_action=""`/`done_when=""` clear, `links` replaces the list.
+    `note` explains the change and is recorded with it. Moving a card to blocked
+    needs `blocked_reason` (and `waiting_on` for waiting and cannot): see _blocked_fields."""
+    card = get_card(card_id)
+    changes = _state_changes(card, state, blocked_reason, waiting_on)
+    changes += _assignee_changes(author, card, assignee)
+    project_changes = _project_changes(author, card, project, milestone)
+    changes += project_changes
+    moved = any(column == "project" for column, *_ in project_changes)
+    leaving = moved or state == "done" or bool(assignee)
+    changes += _help_changes(author, card, assignee, help_wanted, help_roles, leaving)
+    changes += _text_changes(card, title, body, next_action, done_when, links)
+    if not changes and not note:
+        return card
+    _write_changes(author, card_id, changes, note, context_id)
+    _tell_about_changes(author, card, changes, note)
     return get_card(card_id)
 
 
