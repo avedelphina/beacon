@@ -124,6 +124,9 @@ _ROUTES = [(method, re.compile(pattern), subject) for method, pattern, subject i
     ("POST", r"/api/chat/files", None),
     ("GET", r"/api/chat/messages/\d+/file", None),
     ("GET", r"/api/chat/elsewhere", None),         # their own agents' only (backend/chat.py)
+    # Their own agent's models (backend/agent_models.py checks that it is theirs).
+    ("GET", r"/api/chat/agents/[^/]+/models", None),
+    ("PUT", r"/api/chat/agents/[^/]+/models", None),
     ("GET", r"/api/chat/agents/[^/]+/sessions", None),
     ("GET", r"/api/chat/agents/[^/]+/sessions/[^/]+", None),
     ("POST", r"/api/chat/agents/[^/]+/sessions/[^/]+/continue", None),

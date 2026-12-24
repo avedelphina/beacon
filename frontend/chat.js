@@ -188,6 +188,7 @@
     select.replaceChildren(...own.map(option),
       ...(others.length ? [el("optgroup", { label: "As a guest (someone else's agent)" }, ...others.map(option))] : []));
     if (agents.some((a) => a.id === chosen)) select.value = chosen;
+    $("chat-models").hidden = !agents.some((a) => a.id === select.value && a.models);
     const listed = searched() ? found : threads;
     $("chat-threads").replaceChildren(...listed.map((t) => {
       const unread = !t.guest && t.unread > 0;
@@ -327,6 +328,7 @@
     $("chat-pin").hidden = $("chat-rename").hidden = !open?.thread || reading;
     $("chat-pin").textContent = current()?.pinned ? "Unpin" : "Pin";
     $("chat-stop").hidden = !open?.thread || reading;
+    $("chat-model").hidden = !open?.thread || !!guest || !agents.find((a) => a.id === open.agent)?.models;
     $("chat-send").hidden = reading;
     $("chat-attach").hidden = !!guest;  // a guest sends no files
     $("chat-approval").hidden = !!guest || !awaitsApproval();
@@ -508,6 +510,11 @@
   });
   $("chat-file").addEventListener("change", () => { attachment = $("chat-file").files[0] || null; draw(); });
   $("chat-stop").addEventListener("click", () => send("/stop"));
+  $("chat-model").addEventListener("click", () => window.beaconModels(open.agent, name(open.agent), send));
+  $("chat-agent").addEventListener("change", () => {
+    $("chat-models").hidden = !agents.some((a) => a.id === $("chat-agent").value && a.models);
+  });
+  $("chat-models").addEventListener("click", () => window.beaconModels($("chat-agent").value, name($("chat-agent").value)));
   $("chat-approve").addEventListener("click", async () => {
     if (await ask("Let the agent run this command once?")) send("/approve");
   });

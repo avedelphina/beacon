@@ -930,6 +930,25 @@ it, and Continue here makes the copy. Never a guest's agent.
 | `GET /api/chat/agents/{agent}/sessions[/{id}]` | owner | the agent's other conversations; one of them |
 | `POST …/sessions/{id}/continue` | owner | a new thread holding a copy of it |
 
+**Models.** The owner picks their agent's provider and default model, and each
+auxiliary task's (vision, compression, title generation… and delegation), from the
+Models button in a conversation or in the chat list (the app: the agent's screen and
+the conversation's toolbar). Beacon asks the agent's chat plugin (1.12 or later), which
+answers from Hermes's own pickers: only the providers this profile holds a key or a
+login for, each with its curated models (another model can be typed by its name). A
+choice is saved the way `/model --global` and `hermes model` save one, so a provider's
+old endpoint and key go with it. Hermes's config stays the truth: Beacon stores none of
+it, and an admin who wants one model fleet-wide still uses `desired.config` and a push.
+In a conversation the owner can also pick a model for that conversation only: a
+`/model <model> --provider <provider> --session` message (or `/model reset`), the only
+form of `/model` Beacon and the plugin let through. A gateway serving several profiles
+refuses: whose config it would be is not clear.
+
+| Route | Who | |
+|---|---|---|
+| `GET /api/chat/agents/{agent}/models` | owner | `{provider, model, providers: [{slug, name, models, total, login, tasks, chat}], tasks: [{task, name, about, provider, model, custom}], warning}`, asked of the agent live |
+| `PUT /api/chat/agents/{agent}/models` | owner | `{task, provider, model, confirm}`: `task` is `default` or a task's key (`provider` may be `auto` there); `set_model`, CL2 |
+
 **"@name"** in the owner's message sends it to that agent instead of the
 conversation's own (name both to ask both). Only the owner can: an agent's "@" does
 nothing, so there are no chains. Only agents the same person owns, with chat on.

@@ -41,9 +41,15 @@ READING_SECONDS = 60         # an owner who polled a thread this recently is rea
 # The only slash commands the owner can send. Hermes has more, some of which switch safety off
 # (/yolo) or change what a chat is attached to; /approve takes no argument, so never "always".
 COMMANDS = frozenset({"/stop", "/new", "/approve", "/deny"})
+# A model for this conversation only (backend/agent_models.py), in exactly this form: never --global, which
+# would change the agent's default from a chat message, and no other flag. The plugin checks the same.
+MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,199}$")
+MODEL_COMMAND = re.compile(r"^/model (?:reset|[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,199} --provider "
+                           r"[A-Za-z0-9][A-Za-z0-9._:@/-]{0,99} --session)$")
 HOME = "home"                # the plugin's name for the thread scheduled results go to
 GUEST_PLUGIN = (1, 10, 0)    # the first host plugin that keeps a guest's turn away from tools
 GUEST_HERMES = (0, 23)       # and the first Hermes where a failing hook refuses the call
+MODELS_PLUGIN = (1, 12)      # the first that lists and sets the agent's models (backend/agent_models.py)
 HELP_HOURS = (1, 4, 24)
 OWNER_PEER = "owner"         # the mailbox peer an agent writes to on its own (`a2a_call`)
 MAX_OWNER_CALLS_PER_HOUR = 20
@@ -387,8 +393,8 @@ def check_text(text: str) -> str:
         raise ChatError(400, "nothing to send")
     if len(text.encode()) > MAX_BODY:
         raise ChatError(413, "the message is too long")
-    if text.startswith("/") and text not in COMMANDS:
-        raise ChatError(400, f"only these commands work here: {', '.join(sorted(COMMANDS))}")
+    if text.startswith("/") and text not in COMMANDS and not MODEL_COMMAND.fullmatch(text):
+        raise ChatError(400, f"only these commands work here: {', '.join(sorted(COMMANDS))}, and a model picked from the list")
     return text
 
 
@@ -520,7 +526,9 @@ def agents(email: str, guests: bool = False) -> list[dict]:
             row = seen.get(agent.id)
             out.append({"id": agent.id, "connected_at": row["at"] if row else None,
                         "plugin": row["plugin"] if row else None, "hermes": row["hermes"] if row else None,
-                        "guest": not theirs, "help_until": help_until(db, agent)})
+                        "guest": not theirs, "help_until": help_until(db, agent),
+                        # Whether its plugin can list and set models (backend/agent_models.py).
+                        "models": theirs and row is not None and _version(row["plugin"]) >= MODELS_PLUGIN})
     return out
 
 

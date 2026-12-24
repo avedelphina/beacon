@@ -1,0 +1,6 @@
+{
+  "clearance": "CL2",
+  "clearance_label": "Execute reversible",
+  "detail": "Would set the default model of alpha to openrouter x/y (clearance CL2 \u2014 An agent's owner picks its provider and default model, or an auxiliary task's, through its chat plugin (backend/agent_models.py). Reversible (pick again) but it changes what the agent costs and how it answers, so it is confirmed. Only the owner: never an AI client. A model for one conversation is a chat message (`chat`).). Call again with confirm=true to actually run it.",
+  "would_run": true
+}

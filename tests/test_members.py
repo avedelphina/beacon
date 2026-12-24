@@ -114,10 +114,13 @@ def test_the_member_list_holds_only_what_the_design_names():
         ("POST", "/api/agents/(?P<id>[^/]+)/secrets/[^/]+/reveal"),
         ("PUT", "/api/agents/[^/]+/yolo"),  # their own agent only (backend/yolo.py switch)
         ("GET", "/api/chat/agents"),  # which of their own agents they may talk with (backend/chat.py)
+        # their own agent's models (backend/agent_models.py)
+        ("GET", "/api/chat/agents/[^/]+/models"),
         # their own agent's other conversations; the plugin lists only what is theirs
         ("GET", "/api/chat/agents/[^/]+/sessions"), ("GET", "/api/chat/agents/[^/]+/sessions/[^/]+"),
         ("POST", "/api/chat/agents/[^/]+/sessions/[^/]+/continue"),
         ("PUT", "/api/chat/agents/[^/]+/help"),  # their own agent only (backend/chat.py set_help)
+        ("PUT", "/api/chat/agents/[^/]+/models"),
     ]
 
 

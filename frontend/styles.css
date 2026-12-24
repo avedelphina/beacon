@@ -874,6 +874,14 @@ button.status-chip:hover { color: var(--ink); background: var(--surface); }
 .ask input { width: 100%; margin-bottom: 1rem; font-family: var(--font-mono); }
 /* The answer is first in the markup (Enter's default) and last on screen. */
 .ask-actions { display: flex; flex-direction: row-reverse; justify-content: flex-start; gap: 0.6rem; }
+/* ---- an agent's models (models.js): one row per choice, wrapping on a phone ---- */
+.models { width: min(44rem, calc(100vw - 2rem)); }
+.models h2 { margin: 0 0 0.6rem; font-size: 1.1rem; }
+.models h3 { margin: 1.1rem 0 0.4rem; font-size: 0.95rem; }
+.models-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.35rem 0; }
+.models-label { display: flex; flex-direction: column; flex: 1 1 11rem; min-width: 0; }
+.models-row select { flex: 0 1 12rem; }
+.models .models-row input { width: auto; flex: 1 1 14rem; margin: 0; }
 .btn.primary.danger-solid { background: var(--crit); border-color: var(--crit); color: var(--surface); }
 
 /* ---- toasts: stacked at the frame's end corner, above dialogs, never in the way of a click ---- */

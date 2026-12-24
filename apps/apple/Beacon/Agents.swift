@@ -133,6 +133,7 @@ struct AgentDetailView: View {
     @State private var statusProblem: String?
     @State private var events: [HealthEvent] = []
     @State private var wouldRun: WouldRun?
+    @State private var choosingModels = false
     @State private var restarting = false
     @State private var result: CommandResult?
     @State private var problem: String?
@@ -165,6 +166,14 @@ struct AgentDetailView: View {
             }
             ProfileSection(id: agent.id, owner: agent.owner)
             if agent.type != "client" { YoloSection(id: agent.id, owner: agent.owner) }
+            if agent.type != "client", agent.owner?.lowercased() == session.email?.lowercased(), session.chatAgents.contains(agent.id) {
+                Section {
+                    Button("Models…") { choosingModels = true }
+                } footer: {
+                    Text("The provider and model it answers with, and each task's.")
+                }
+                .sheet(isPresented: $choosingModels) { ModelsSheet(agent: agent.id) }
+            }
             Section {
                 Button(restarting ? "Restarting…" : "Restart gateway…") { ask() }.disabled(restarting)
                     .confirmationDialog("Restart \(agent.id)?", isPresented: Binding(get: { wouldRun != nil }, set: { if !$0 { wouldRun = nil } }),

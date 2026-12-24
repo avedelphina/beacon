@@ -74,6 +74,8 @@ backend/
                   (chat unlock); opt-in reach.chat_approvals, except Beacon chats' own questions
   chat.py         an owner talking with their own agent: queue both ways, 30 days, Face ID
                   grant for the app; only the owner, and never an approval (docs/chat-plan.md)
+  agent_models.py the owner picks the agent's provider, default and task models, asked of its chat
+                  plugin (Hermes's own pickers and savers); a model per conversation is `/model … --session`
   apns.py         notifications to the native app (APNs, HTTP/2 via httpx[http2]):
                   subject only, plus request ids and a category for the actions; the one
                   exception: a chat preview sealed for a device that asked for it

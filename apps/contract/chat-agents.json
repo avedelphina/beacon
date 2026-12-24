@@ -5,6 +5,7 @@
     "help_until": null,
     "hermes": "0.21.1",
     "id": "alpha",
+    "models": false,
     "plugin": "1.0.0"
   }
 ]

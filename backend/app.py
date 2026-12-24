@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
-from . import app_devices, audit, auth, availability, bus, chat, fleet, hermes_approvals, mesh, notify, policy, profiles, projects, store, workflow, workhours, yolo
+from . import agent_models, app_devices, audit, auth, availability, bus, chat, fleet, hermes_approvals, mesh, notify, policy, profiles, projects, store, workflow, workhours, yolo
 from .board_mcp import board_app
 from .drivers import NoSSH
 from .schemas import SecretError
@@ -83,6 +83,7 @@ app.include_router(app_devices.router)
 
 
 app.include_router(chat.router)
+app.include_router(agent_models.router)
 
 
 app.include_router(profiles.router)

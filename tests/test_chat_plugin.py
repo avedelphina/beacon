@@ -298,10 +298,106 @@ def test_a_request_is_answered_even_when_hermes_breaks(plugin, monkeypatch):
 
 def test_the_plugin_refuses_other_commands_whatever_beacon_says(plugin):
     adapter = plugin.BeaconChatAdapter(None)
-    for number, text in enumerate(["/yolo", " /approve always", "/resume x"]):
+    refused = ["/yolo", " /approve always", "/resume x", "/model a/b --provider openrouter --global",
+               "/model a/b --provider openrouter"]
+    for number, text in enumerate(refused):
         asyncio.run(adapter._deliver({"id": number, "chat": "t1", "text": text}))
-    assert adapter.got == [] and len(plugin.posted) == 3  # receipted, so not offered again
+    assert adapter.got == [] and len(plugin.posted) == len(refused)  # receipted, so not offered again
     assert chat_module.COMMANDS == plugin.COMMANDS
+    assert chat_module.MODEL_COMMAND.pattern == plugin.MODEL_COMMAND.pattern
+
+
+def test_a_model_for_this_conversation_reaches_hermes_as_its_own_command(plugin):
+    adapter = plugin.BeaconChatAdapter(None)
+    for number, text in enumerate(["/model a/b --provider openrouter --session", "/model reset"]):
+        asyncio.run(adapter._deliver({"id": number, "chat": "t1", "text": text}))
+    assert [e.text for e in adapter.got] == ["/model a/b --provider openrouter --session", "/model reset"]
+
+
+# --- models ---------------------------------------------------------------------
+
+@pytest.fixture
+def hermes_models(plugin, monkeypatch):
+    """Hermes's pickers and savers, stubbed: one profile with OpenRouter and a custom endpoint."""
+    saved = {"model": {"provider": "openrouter", "default": "a/b"}, "auxiliary": {"vision": {"provider": "auto"}}}
+    def context(config=None):
+        return types.SimpleNamespace(current_provider=saved["model"]["provider"], current_model=saved["model"]["default"],
+                                     current_base_url="", user_providers={}, custom_providers=[])
+    rows = [{"slug": "openrouter", "name": "OpenRouter", "models": ["a/b", {"id": "c/d"}], "total_models": 2},
+            {"slug": "custom:box", "name": "Box", "models": [], "total_models": 0, "api_key": "sk-secret",
+             "api_url": "http://box"},
+            {"slug": "moa", "name": "Mixture", "models": ["m"], "total_models": 1}]
+    calls = []
+
+    def switch_model(model, provider, current, base_url, **kw):
+        calls.append(("switch", model, kw["explicit_provider"], kw["is_global"]))
+        ok = model != "nope"
+        return types.SimpleNamespace(success=ok, error_message="" if ok else "no such model",
+                                     warning_message="costly" if ok else "", new_model=model)
+
+    def persist(result):
+        calls.append(("persist", result.new_model))
+        saved["model"]["default"] = result.new_model
+
+    def save_aux(task, provider, model=""):
+        calls.append(("aux", task, provider, model))
+        saved["auxiliary"][task] = {"provider": provider, "model": model}
+
+    modules = {
+        "hermes_cli": types.ModuleType("hermes_cli"),
+        "hermes_cli.config": types.SimpleNamespace(load_config=lambda: saved),
+        "hermes_cli.inventory": types.SimpleNamespace(
+            load_picker_context=context,
+            build_models_payload=lambda ctx, **kw: {"providers": rows}),
+        "hermes_cli.main_provider_setup": types.SimpleNamespace(
+            _all_aux_tasks=lambda: [("vision", "Vision", "images")],
+            _DELEGATION_TASK_KEY="delegation", _DELEGATION_TASK_NAME="Delegation", _DELEGATION_TASK_DESC="subagents",
+            _aux_task_cfg=lambda cfg, task: cfg.get("auxiliary", {}).get(task, {}), _save_aux_choice=save_aux),
+        "hermes_cli.model_switch": types.SimpleNamespace(switch_model=switch_model, persist_model_selection=persist),
+    }
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    plugin.calls = calls
+    return plugin
+
+
+def answer(plugin, kind, data=None):
+    adapter = plugin.BeaconChatAdapter(None)
+    asyncio.run(adapter._answer({"id": "m1", "kind": kind, "session": "", "chat": "", "data": data}))
+    return plugin.posted[-1]
+
+
+def test_the_list_is_hermes_own_without_keys(hermes_models):
+    data = answer(hermes_models, "models")["data"]
+    assert (data["provider"], data["model"]) == ("openrouter", "a/b")
+    assert [(p["slug"], p["models"], p["tasks"]) for p in data["providers"]] == [
+        ("openrouter", ["a/b", "c/d"], True), ("custom:box", [], True), ("moa", ["m"], False)]
+    assert "sk-secret" not in json.dumps(data) and "api_url" not in json.dumps(data)
+    assert [(t["task"], t["provider"]) for t in data["tasks"]] == [("vision", "auto"), ("delegation", "auto")]
+
+
+def test_the_default_is_switched_and_saved_the_way_hermes_does(hermes_models):
+    reply = answer(hermes_models, "set_model", {"task": "default", "provider": "openrouter", "model": "c/d"})
+    assert hermes_models.calls == [("switch", "c/d", "openrouter", True), ("persist", "c/d")]
+    assert reply["data"]["model"] == "c/d" and reply["data"]["warning"] == "costly"
+    refused = answer(hermes_models, "set_model", {"task": "default", "provider": "openrouter", "model": "nope"})
+    assert refused["error"] == "no such model" and hermes_models.calls[-1] == ("switch", "nope", "openrouter", True)
+
+
+def test_a_task_takes_a_provider_it_has_or_auto(hermes_models):
+    answer(hermes_models, "set_model", {"task": "vision", "provider": "openrouter", "model": "c/d"})
+    answer(hermes_models, "set_model", {"task": "delegation", "provider": "auto", "model": "ignored"})
+    assert hermes_models.calls == [("aux", "vision", "openrouter", "c/d"), ("aux", "delegation", "auto", "")]
+    for bad in ({"task": "vision", "provider": "anthropic", "model": "x"}, {"task": "vision", "provider": "moa"},
+                {"task": "nosuch", "provider": "auto"}, {"task": "vision", "provider": "openrouter", "model": "a b"}):
+        assert "error" in answer(hermes_models, "set_model", bad)
+    assert len(hermes_models.calls) == 2
+
+
+def test_a_gateway_of_several_profiles_is_refused(hermes_models, monkeypatch):
+    monkeypatch.setitem(sys.modules, "agent", types.ModuleType("agent"))
+    monkeypatch.setitem(sys.modules, "agent.secret_scope", types.SimpleNamespace(is_multiplex_active=lambda: True))
+    assert "several profiles" in answer(hermes_models, "models")["error"]
 
 
 # --- activity -------------------------------------------------------------------

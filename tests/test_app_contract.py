@@ -142,6 +142,13 @@ def answers(fleet, fake_ssh, monkeypatch):
     replies = {"list": {"sessions": [{"id": "s1", "source": "cli", "title": "", "preview": "Otter plans",
                                       "updated_at": NOW}], "hints": ["telegram:42"]},
                "history": {"messages": [{"role": "user", "text": "hello"}]}, "copy": {"ok": True}}
+    # The agent's models, as its plugin lists them (backend/agent_models.py trims them to this shape).
+    catalog = {"provider": "openrouter", "model": "anthropic/claude-sonnet-5.5",
+               "providers": [{"slug": "openrouter", "name": "OpenRouter", "models": ["anthropic/claude-sonnet-5.5"],
+                              "total": 340, "login": False, "tasks": True}],
+               "tasks": [{"task": "vision", "name": "Vision", "about": "image/screenshot analysis",
+                          "provider": "auto", "model": "", "custom": False}]}
+    replies |= {"models": catalog, "set_model": {**catalog, "warning": "a paid model"}}
     real_sleep = chat.asyncio.sleep
 
     async def answer_then_sleep(seconds):
@@ -159,6 +166,14 @@ def answers(fleet, fake_ssh, monkeypatch):
         "chat-elsewhere.json": member.get("/api/chat/elsewhere"),
         "chat-history.json": member.get("/api/chat/agents/alpha/sessions/s1"),
         "chat-continued.json": member.post("/api/chat/agents/alpha/sessions/s1/continue", json={"title": "Otter plans"}),
+    }
+    chat.seen("alpha", "1.12.0", "1.0.8")
+    answers |= {
+        "agent-models.json": member.get("/api/chat/agents/alpha/models"),
+        "agent-models-gate.json": member.put("/api/chat/agents/alpha/models",
+                                             json={"task": "default", "provider": "openrouter", "model": "x/y"}),
+        "agent-models-set.json": member.put("/api/chat/agents/alpha/models", json={
+            "task": "default", "provider": "openrouter", "model": "anthropic/claude-sonnet-5.5", "confirm": True}),
     }
     client.post("/mesh/alpha/chat", headers=plugin, json={
         "type": "approval", "remote_id": "h1", "text": "rm -rf /tmp/build",
@@ -221,7 +236,7 @@ def test_the_notification_payloads_match_what_beacon_sends():
     "card-member.json",
     "availability-member.json", "status-member.json", "chat-agents.json", "chat-threads.json", "chat-thread.json",
     "chat-sent.json", "chat-sessions.json", "chat-elsewhere.json", "chat-history.json", "chat-continued.json", "badge.json", "chat-settings.json",
-    "profiles.json", "hermes-approvals.json",
+    "agent-models.json", "agent-models-gate.json", "agent-models-set.json", "profiles.json", "hermes-approvals.json",
     "hermes-questions.json", "inventory.json", "inventory-changes.json", "cron-jobs.json"])
 def test_the_apps_contract_files_match_the_api(answers, name):
     path = CONTRACT / name
