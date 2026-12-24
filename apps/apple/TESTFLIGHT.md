@@ -181,7 +181,7 @@ None of this can be checked in the simulator or in CI.
       chat was locked; answered in Telegram instead, it leaves Requests.
 - [ ] "@" offers your agents; the one named answers under its name and knows what was said; the first
       agent, asked next, knows what the other said.
-- [ ] Chats: opening the tab never asks for Face ID, the first time after login included; a message to a stopped agent shows "waiting for the
+- [ ] Chats: opening the tab never asks for Face ID and shows no unlock button, the first time after login included; after 15 minutes a chat reopens by itself ("Opening chat…" for a moment); a message to a stopped agent shows "waiting for the
       agent", arrives when it starts, and the answer notifies; the tap opens that conversation.
 - [ ] A streamed answer grows on screen; Stop ends a long task; a dangerous command shows Approve and
       Deny and each does what it says.

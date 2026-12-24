@@ -1,8 +1,8 @@
 import SwiftUI
 
-// Chat with an agent you own (backend/chat.py, docs/chat-plan.md): plain conversations. It opens
-// without asking (the device's quiet key; Face ID only once, to name that key); Beacon keeps it open
-// for 15 minutes from the last use. Nothing is kept on the phone, and
+// Chat with an agent you own (backend/chat.py, docs/chat-plan.md): plain conversations. It opens by
+// itself, never with Face ID (the device's quiet key); Beacon keeps it open for 15 minutes from the
+// last use. Nothing is kept on the phone, and
 // nothing said here is an approval of anything.
 
 nonisolated struct ChatAgent: Decodable, Identifiable, Sendable, Hashable {
@@ -173,42 +173,26 @@ nonisolated struct SessionTarget: Hashable, Identifiable, Sendable {
     var id: String { "\(agent)/\(session.id)" }
 }
 
-/// Opens chat for this device, without asking: the quiet key says it is this device, and its lock screen
-/// guards the rest. Beacon takes that key at login; a device logged in by an older app, or to an older
-/// Beacon, names it here once, with Face ID.
+/// Opens chat for this device, without asking and never with Face ID: the quiet key says it is this
+/// device, and its lock screen guards the rest. Beacon takes that key at login; a device logged in
+/// before that has none, and logs in again. Face ID is for confirmations (a held command, a request).
 func unlockChat(_ client: Client) async throws {
-    if let quiet = DeviceKey.load(quiet: true) {
-        do {
-            let _: Empty = try await client.send("POST", "/api/chat/unlock", body: nil, signedBy: quiet)
-            return
-        } catch APIError.refused(409, _) {}  // Beacon does not have it: name a new one
+    guard let quiet = DeviceKey.load(quiet: true) else {
+        throw APIError.unreadable("Chat needs this device to be set up again: log out and log in.")
     }
-    guard let key = DeviceKey.load() else {
-        throw APIError.unreadable("This device has no signing key any more. Log out and log in again.")
-    }
-    let quiet = try DeviceKey.create(quiet: true)
     do {
-        let _: Empty = try await client.send("PUT", "/api/app/devices/self/presence-key",
-                                             json: ["public_key": quiet.publicKeyX963.base64EncodedString()],
-                                             signedBy: key, reason: "From now on, open chat without asking")
-    } catch APIError.refused(404, _) {  // an older Beacon: Face ID each time, as before
-        DeviceKey.forgetQuiet()
-        let _: Empty = try await client.send("POST", "/api/chat/unlock", body: nil, signedBy: key, reason: "Open chat with your agents")
-        return
-    } catch {
-        DeviceKey.forgetQuiet()  // kept only once Beacon has it
-        throw error
+        let _: Empty = try await client.send("POST", "/api/chat/unlock", body: nil, signedBy: quiet)
+    } catch APIError.refused(409, _) {
+        throw APIError.unreadable("Beacon does not know this device's chat key: log out and log in again.")
     }
-    let _: Empty = try await client.send("POST", "/api/chat/unlock", body: nil, signedBy: quiet)
 }
 
-/// Runs a chat call; where Beacon says chat is closed, opens it and runs the call once more. `asking`:
-/// whether this may put Face ID on screen (the first time only); a silent opening is always tried.
-func inChat<T>(_ client: Client, asking: Bool, _ call: () async throws -> T) async throws -> T {
+/// Runs a chat call; where Beacon says chat is closed, opens it and runs the call once more.
+func inChat<T>(_ client: Client, _ call: () async throws -> T) async throws -> T {
     do {
         return try await call()
     } catch let closed as APIError {
-        guard case .refused(423, _) = closed, asking || DeviceKey.load(quiet: true) != nil else { throw closed }
+        guard case .refused(423, _) = closed else { throw closed }
         do { try await unlockChat(client) } catch { throw closed }
         return try await call()
     }
@@ -238,6 +222,7 @@ struct ChatsView: View {
     var body: some View {
         layout
             .task { await load(); await loadElsewhere() }
+            .task(id: locked) { await reopen() }
             .onChange(of: path.isEmpty) { if path.isEmpty { Task { await load(); await loadElsewhere() } } }
             .keepsFresh(every: 10) { await load() }
             .onChange(of: session.refreshes) { Task { await load() } }
@@ -306,9 +291,7 @@ struct ChatsView: View {
     private var rows: some View {
         Group {
             if let problem { Text(verbatim: problem).foregroundStyle(.red) }
-            if locked {
-                Button("Open chat", systemImage: "lock") { Task { await unlock() } }
-            }
+            if locked { Label("Opening chat…", systemImage: "lock").foregroundStyle(.secondary) }
             ForEach(searching ? found : threads) { thread in
                 let target = ChatTarget(agent: thread.agent, thread: thread.id)
                 #if os(macOS)
@@ -463,7 +446,7 @@ struct ChatsView: View {
         guard let client = session.client else { return }
         let asked = search
         do {
-            let answer: [ChatThread] = try await inChat(client, asking: !locked) { try await client.get(Chat.searchPath(asked)) }
+            let answer: [ChatThread] = try await inChat(client) { try await client.get(Chat.searchPath(asked)) }
             if asked == search { found = answer; answered = asked }
         } catch APIError.loggedOut {
             session.forget()
@@ -481,7 +464,7 @@ struct ChatsView: View {
             // Guest conversations too (docs/guest-help.md); an older Beacon ignores the question.
             agents = try await client.get("/api/chat/agents?guests=true")
             session.chatAgents = agents.filter { $0.guest != true }.map(\.id)  // what an @name and Discuss may use
-            threads = try await inChat(client, asking: !locked) { try await client.get("/api/chat/threads?guests=true") }
+            threads = try await inChat(client) { try await client.get("/api/chat/threads?guests=true") }
             locked = false
             problem = nil
             await session.refreshBadge()
@@ -497,13 +480,22 @@ struct ChatsView: View {
         }
     }
 
-    private func unlock() async {
-        guard let client = session.client else { return }
-        do {
-            try await unlockChat(client)
-            await load()
-        } catch {
-            problem = error.localizedDescription
+    /// A chat Beacon has closed opens again by itself: tried at once, then with growing pauses while this
+    /// is shown. What stops it (no chat key on this device) is shown as the problem.
+    private func reopen() async {
+        var wait = 2.0
+        while locked, !Task.isCancelled {
+            if let client = session.client {
+                do {
+                    try await unlockChat(client)
+                    await load()
+                    if !locked { return }
+                } catch {
+                    problem = error.localizedDescription
+                }
+            }
+            try? await Task.sleep(for: .seconds(wait))
+            wait = min(wait * 2, 30)
         }
     }
 
@@ -631,7 +623,7 @@ struct ChatThreadView: View {
                         .id(message.id)
                     }
                     if locked {
-                        Label("Locked: open chat to see this conversation.", systemImage: "lock")
+                        Label("Opening chat…", systemImage: "lock")
                             .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                     }
                     if messages.isEmpty && threadID != nil && problem == nil && !locked {
@@ -639,7 +631,6 @@ struct ChatThreadView: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     if let problem { Text(verbatim: problem).foregroundStyle(.red) }
-                    if locked { Button("Open chat", systemImage: "lock") { Task { await unlock() } } }
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding()
@@ -704,6 +695,7 @@ struct ChatThreadView: View {
         // Asks again and again while this conversation is in front; leaving it or the app ends that.
         .task(id: poll) { await follow() }
         .task(id: poll) { await followQuestions() }
+        .task(id: locked) { await reopen() }
         .onDisappear { ChatFiles.clear() }  // what was fetched to look at
         .privacyBlank(phase != .active)
     }
@@ -814,7 +806,7 @@ struct ChatThreadView: View {
         while !Task.isCancelled {
             do {
                 let path = "/api/chat/threads/\(thread)" + (revision.map { "?since=\($0)" } ?? "")
-                let answer: ChatAnswer = try await inChat(client, asking: true) {
+                let answer: ChatAnswer = try await inChat(client) {
                     try await client.send("GET", path, body: nil, timeout: Chat.pollTimeout)
                 }
                 messages = revision == nil ? answer.messages : Chat.merge(messages, answer.messages)
@@ -845,14 +837,22 @@ struct ChatThreadView: View {
         }
     }
 
-    private func unlock() async {
-        guard let client = session.client else { return }
-        do {
-            try await unlockChat(client)
-            locked = false
-            problem = nil
-        } catch {
-            problem = error.localizedDescription
+    /// As in the list: a closed chat opens again by itself, with growing pauses between tries.
+    private func reopen() async {
+        var wait = 2.0
+        while locked, !Task.isCancelled {
+            if let client = session.client {
+                do {
+                    try await unlockChat(client)
+                    locked = false
+                    problem = nil
+                    return
+                } catch {
+                    problem = error.localizedDescription
+                }
+            }
+            try? await Task.sleep(for: .seconds(wait))
+            wait = min(wait * 2, 30)
         }
     }
 
@@ -867,7 +867,7 @@ struct ChatThreadView: View {
         Task {
             defer { sending = false }
             do {
-                try await inChat(client, asking: true) {
+                try await inChat(client) {
                     if let file {
                         let into: ChatThread = try await client.send(
                             "POST", ChatFiles.uploadPath(agent: target.agent, thread: threadID ?? target.thread, name: file.name, text: words),
@@ -1237,7 +1237,7 @@ struct GuestBar: View {
         Task {
             defer { working = false }
             do {
-                let answer: HelpGranted = try await inChat(client, asking: true) {
+                let answer: HelpGranted = try await inChat(client) {
                     try await client.send("PUT", "/api/chat/agents/\(agent)/help", json: HelpHours(hours: hours), signedBy: key,
                                           reason: "Let the operator help with your agent for \(hours) h")
                 }

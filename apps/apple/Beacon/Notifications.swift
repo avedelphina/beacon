@@ -1,4 +1,5 @@
 import CryptoKit
+import Security
 import SwiftUI
 import UserNotifications
 
@@ -83,9 +84,17 @@ nonisolated enum Notices {
     static func tokenHex(_ token: Data) -> String { Signing.hex(token) }
 
     /// Which APNs Beacon must use for this build: Xcode's (debug) builds get sandbox tokens,
-    /// TestFlight and App Store builds production ones.
+    /// TestFlight and App Store builds production ones. On a Mac the build says itself: a copy signed
+    /// for development (also a Release one, installed by hand) holds a sandbox token whatever the
+    /// configuration, and a wrong answer makes Apple refuse every notice as a bad device token.
     static var environment: String {
-        #if DEBUG
+        #if os(macOS)
+        if let task = SecTaskCreateFromSelf(nil),
+           let value = SecTaskCopyValueForEntitlement(task, "com.apple.developer.aps-environment" as CFString, nil) as? String {
+            return value == "development" ? "sandbox" : "production"
+        }
+        return "production"
+        #elseif DEBUG
         "sandbox"
         #else
         "production"
