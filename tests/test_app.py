@@ -123,6 +123,15 @@ def test_version_endpoint(client):
     assert client.get("/api/version").json() == {"version": VERSION, "api": API}
 
 
+def test_restart_interrupt_is_its_own_cl3_gate(client, host_and_agent, fake_ssh):
+    r = client.post("/api/agents/a1/restart/interrupt")
+    assert r.json()["would_run"] is True and r.json()["clearance"] == "CL3"
+    assert fake_ssh.calls == []
+    fake_ssh.result = SSHResult(ok=True, stdout="", stderr="", returncode=0)
+    assert client.post("/api/agents/a1/restart/interrupt?confirm=true").json()["ok"] is True
+    assert "gateway restart --yes" in fake_ssh.last_command
+
+
 def test_restart_agent_gate_and_run(client, host_and_agent, fake_ssh):
     r = client.post("/api/agents/a1/restart-agent")
     assert r.json()["would_run"] is True and r.json()["clearance"] == "CL3"

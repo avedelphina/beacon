@@ -4,6 +4,16 @@
 
 ### Changed
 
+- **Restart shows Hermes's refusal and offers to override it.** Hermes 1.0 refuses `gateway restart`
+  while sessions are live when it has no terminal to ask on, which is how Beacon calls it. The
+  Restart button now shows what Hermes said, with the live work named, and a "Restart anyway (drops
+  live sessions)" button that asks again with `--yes`. That second step is its own capability,
+  `restart_interrupt` (CL3, `POST /api/agents/{id}/restart/interrupt`): members can't reach it, and
+  the MCP `restart` tool takes `interrupt=true` for it. The answer carries `refused: true` so a
+  client can tell this from a failure. The host sync is unchanged: it still waits for an idle moment.
+- **The Hermes config-key snapshot is regenerated for Hermes 1.0.8.** Keys Hermes dropped (`honcho`,
+  `browser.backend`, `security.tirith_*` and others) are no longer accepted in `desired.config`; new
+  ones (`worktrees`, `webapp`, `hosted_rooms` and more) are.
 - **App 0.9.0 (build 12)**, the app side of Beacon 0.71.0: the new look and icon, Schedules, Elsewhere in Chats, and the
   chat key named at login.
 

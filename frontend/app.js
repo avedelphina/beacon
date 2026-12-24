@@ -113,6 +113,7 @@ const api = {
   vaultPut: (name, value) => json(`/api/vault/${encodeURIComponent(name)}`, "PUT", { value, confirm: true }),
   vaultGrant: (name, agent, env) => json(`/api/vault/${encodeURIComponent(name)}/grants/${encodeURIComponent(agent)}`, "PUT", { env, confirm: true }),
   vaultRevoke: (name, agent) => json(`/api/vault/${encodeURIComponent(name)}/grants/${encodeURIComponent(agent)}?confirm=true`, "DELETE"),
+  restartInterrupting: (id) => json(`/api/agents/${id}/restart/interrupt?confirm=true`, "POST"),
   restartAgent: (id) => json(`/api/agents/${id}/restart-agent?confirm=true`, "POST"),
   listPlugins: (id) => json(`/api/agents/${id}/plugins`),
   updatePlugin: (id, plugin) => json(`/api/agents/${id}/plugins/${plugin}/update?confirm=true`, "POST"),
@@ -734,6 +735,29 @@ document.getElementById("inspect-deploy").addEventListener("click", async (e) =>
   refreshStatuses(await api.list("agents"));
 });
 
+// Hermes refuses a restart while sessions are live, and says which. The refusal is the
+// default; this is the deliberate second step that restarts anyway and drops them.
+function offerInterrupt(out, id) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "link-btn danger";
+  btn.textContent = "Restart anyway (drops live sessions)";
+  btn.addEventListener("click", async () => {
+    if (!await ask(`Restart ${id}'s gateway anyway? The live sessions listed above are interrupted.`)) return;
+    btn.disabled = true;
+    out.textContent = "restarting…";
+    try {
+      const result = await api.restartInterrupting(id);
+      out.textContent = result.output || (result.ok ? "done" : "failed");
+    } catch (err) {
+      out.textContent = `[error] ${err.message}`;
+    } finally {
+      refreshStatuses(await api.list("agents"));
+    }
+  });
+  out.append(document.createElement("br"), btn);
+}
+
 function wireRestart(btnId, question, call) {
   document.getElementById(btnId).addEventListener("click", async (e) => {
     if (!currentInspectId) return;
@@ -746,6 +770,7 @@ function wireRestart(btnId, question, call) {
     try {
       const result = await call(currentInspectId);
       out.textContent = result.output || (result.ok ? "done" : "failed");
+      if (result.refused) offerInterrupt(out, currentInspectId);
     } catch (err) {
       out.textContent = `[error] ${err.message}`;
     } finally {

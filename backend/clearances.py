@@ -48,6 +48,11 @@ CAPABILITY_CLEARANCES: dict[str, tuple[Clearance, str]] = {
         "Reversible, low-risk, everyday operate action — the service comes back up on its "
         "own, nothing is lost.",
     ),
+    "restart_interrupt": (
+        Clearance.CL3,
+        "Restarts the gateway although sessions are live, which drops them (Hermes refuses "
+        "this by default) — the same step above the plain restart as a hard restart.",
+    ),
     "restart_agent": (
         Clearance.CL3,
         "Hard restart of the whole agent (container, or the systemd unit without Hermes's "

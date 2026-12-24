@@ -828,16 +828,32 @@ def apply_fix(agent: Agent, host: Host, fix: str) -> dict:
     return _run_command(agent, host, command)
 
 
-def restart(agent: Agent, host: Host) -> dict:
+# What `hermes gateway restart` prints (exit 1) when sessions are live and it has
+# no terminal to ask on — Hermes 1.0 and later. Matched to tell "refused, you may
+# override" from a real failure; the output names the live work either way.
+LIVE_SESSIONS_REFUSAL = "Refusing to restart the gateway"
+
+
+def restart(agent: Agent, host: Host, interrupt: bool = False) -> dict:
     """Plain `gateway restart` — the everyday operate action, distinct from
     reconcile's problem-triggered fixes (works regardless of current state).
     Longer timeout than _run_command's default: a graceful restart drains
     the old process and waits for the new one to report runtime-ready,
     which took longer than 60s in practice.
+
+    Over SSH there is no terminal, so Hermes refuses while sessions are live
+    rather than cut them off. That refusal is the safe default: it comes back
+    as `refused: true` with the live work named, so the page can show it and
+    offer `interrupt=True` (`--yes`), which restarts anyway and drops those
+    sessions. Only a deliberate second call passes it.
     """
     _require_own_service(agent, "Restart gateway")
     _validate_agent(agent)
-    return _run_command(agent, host, f"{_cmd_prefix(agent)} gateway restart", timeout=120)
+    flag = " --yes" if interrupt else ""
+    result = _run_command(agent, host, f"{_cmd_prefix(agent)} gateway restart{flag}", timeout=120)
+    if not result["ok"] and LIVE_SESSIONS_REFUSAL in result["output"]:
+        result["refused"] = True
+    return result
 
 
 def restart_agent(agent: Agent, host: Host) -> dict:

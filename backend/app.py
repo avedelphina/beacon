@@ -1914,6 +1914,18 @@ def revoke_vault_secret(name: str, agent_id: str, request: Request, confirm: boo
                          lambda actor: vault.revoke(name, agent_id))
 
 
+@app.post("/api/agents/{id_}/restart/interrupt")
+def restart_agent_interrupting(id_: str, request: Request, confirm: bool = False) -> dict:
+    """The second step after `restart` answered `refused`: restart although sessions are
+    live. Its own route and capability, so a member (who may only restart) cannot reach
+    it and it sits at CL3."""
+    if (gate := _confirm_gate("restart_interrupt", confirm, f"restart the gateway for {id_!r} and drop its live sessions", target=id_)) is not None:
+        return gate
+    logger.warning("gateway restart (interrupting live sessions) of %s by %s", id_, _board_author(request))
+    agent, host, driver = for_agent(id_)
+    return driver.restart(agent, host, interrupt=True)
+
+
 @app.post("/api/agents/{id_}/restart-agent")
 def restart_whole_agent(id_: str, confirm: bool = False) -> dict:
     if (gate := _confirm_gate("restart_agent", confirm, f"hard-restart {id_!r} (container if desired.container is set, else its systemd unit)", target=id_)) is not None:

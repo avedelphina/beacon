@@ -69,6 +69,11 @@ def test_a_member_can_restart_their_agent_after_the_usual_confirm(people, fake_s
     assert "gateway restart" in fake_ssh.last_command
 
 
+def test_a_member_cannot_restart_over_live_sessions(people, fake_ssh):
+    assert people["ann"].post("/api/agents/a1/restart/interrupt?confirm=true").status_code in (403, 404)
+    assert fake_ssh.calls == []
+
+
 def test_logs_are_open_to_the_owner_only_where_an_operator_said_so(people, fake_ssh):
     fake_ssh.result = SSHResult(ok=True, stdout="log line", stderr="", returncode=0)
     assert people["ann"].get("/api/agents/a1/logs").status_code == 403
