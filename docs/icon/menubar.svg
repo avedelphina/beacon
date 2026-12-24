@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
+<!-- Beacon's icon as a menu bar glyph: one colour, which macOS tints (a template image). Rendered by docs/icon/render.sh. -->
+  <g fill="#000">
+    <!-- beams: narrow at the lantern, wide at the edge -->
+    <path d="M2 11 L11.5 14.6 L11.5 16.8 L2 18.6 Z"/>
+    <path d="M34 11 L24.5 14.6 L24.5 16.8 L34 18.6 Z"/>
+    <!-- roof and lantern, the window cut out -->
+    <path d="M13 11.5 L18 5.5 L23 11.5 Z"/>
+    <path fill-rule="evenodd" d="M14 12.5 H22 V19 H14 Z M15.6 14 V17.5 H20.4 V14 Z"/>
+    <!-- gallery -->
+    <rect x="12" y="19.5" width="12" height="1.8" rx=".6"/>
+    <!-- tower, in two bands with a gap between them -->
+    <path d="M14 22.3 H22 L22.7 26 H13.3 Z"/>
+    <path d="M13.1 27.5 H22.9 L24.4 32 H11.6 Z"/>
+    <!-- base -->
+    <rect x="9.5" y="32.6" width="17" height="1.8" rx=".6"/>
+  </g>
+</svg>

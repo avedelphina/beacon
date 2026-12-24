@@ -71,7 +71,8 @@ struct MenuIcon: View {
     var body: some View {
         let count = session.loggedIn ? session.waiting.requests + session.waiting.chats : 0
         HStack(spacing: 3) {
-            Image(systemName: count > 0 ? "light.beacon.max.fill" : "light.beacon.max")
+            // The lighthouse as a template image (Assets: MenuBarIcon): the menu bar tints it, light or dark.
+            Image("MenuBarIcon").renderingMode(.template)
             if count > 0 { Text(verbatim: "\(count)") }
         }
         .accessibilityLabel(count > 0 ? "Beacon, \(count) waiting" : "Beacon")
