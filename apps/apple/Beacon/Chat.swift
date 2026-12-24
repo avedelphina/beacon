@@ -1,7 +1,8 @@
 import SwiftUI
 
-// Chat with an agent you own (backend/chat.py, docs/chat-plan.md): plain conversations. Face ID opens
-// it; Beacon keeps that open for 15 minutes from the last use. Nothing is kept on the phone, and
+// Chat with an agent you own (backend/chat.py, docs/chat-plan.md): plain conversations. It opens
+// without asking (the device's quiet key; Face ID only once, to name that key); Beacon keeps it open
+// for 15 minutes from the last use. Nothing is kept on the phone, and
 // nothing said here is an approval of anything.
 
 nonisolated struct ChatAgent: Decodable, Identifiable, Sendable, Hashable {
@@ -306,7 +307,7 @@ struct ChatsView: View {
         Group {
             if let problem { Text(verbatim: problem).foregroundStyle(.red) }
             if locked {
-                Button("Unlock with \(Biometry.name)", systemImage: "lock") { Task { await unlock() } }
+                Button("Open chat", systemImage: "lock") { Task { await unlock() } }
             }
             ForEach(searching ? found : threads) { thread in
                 let target = ChatTarget(agent: thread.agent, thread: thread.id)
@@ -630,7 +631,7 @@ struct ChatThreadView: View {
                         .id(message.id)
                     }
                     if locked {
-                        Label("Locked: unlock to see this conversation.", systemImage: "lock")
+                        Label("Locked: open chat to see this conversation.", systemImage: "lock")
                             .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                     }
                     if messages.isEmpty && threadID != nil && problem == nil && !locked {
@@ -638,7 +639,7 @@ struct ChatThreadView: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     if let problem { Text(verbatim: problem).foregroundStyle(.red) }
-                    if locked { Button("Unlock with \(Biometry.name)", systemImage: "lock") { Task { await unlock() } } }
+                    if locked { Button("Open chat", systemImage: "lock") { Task { await unlock() } } }
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding()
@@ -798,7 +799,7 @@ struct ChatThreadView: View {
         .background(.bar)
     }
 
-    /// Face ID is asked again: what was loaded goes, and nothing more is shown until unlocked.
+    /// Chat was closed by Beacon: what was loaded goes, and nothing more is shown until chat is open again.
     private func lock() {
         locked = true
         messages = []
