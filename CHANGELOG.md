@@ -19,6 +19,9 @@
 - **An answer that needs Touch ID or Face ID is asked once.** Approve, reject, decline, send an answer and accept a handoff
   at CL4 and above go straight to the system's prompt, which is the confirmation, instead of a dialog first and the prompt
   after. Answers that need no Touch ID or Face ID keep their dialog. App 0.9.0 (build 15).
+- **The Mac has the lighthouse too.** The Dock and Finder icon is drawn in macOS's rounded shape, with a margin and a
+  shadow (it was a full-bleed square), and the menu bar shows a one-colour lighthouse that macOS tints for light and
+  dark, in place of a generic system symbol. The drawings and `docs/icon/render.sh` are in `docs/icon/`. App 0.9.0 (build 16).
 
 ### Fixed
 
