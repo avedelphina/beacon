@@ -86,13 +86,13 @@ def _require_own_service(agent: Agent, action: str, docker: bool = False) -> Non
 
 
 def profile_home(agent: Agent) -> str:
+    profile = named_profile(agent)
+    suffix = f"/profiles/{profile}" if profile else ""
     if container_of(agent):  # expanded inside the container (_in_container)
-        profile = named_profile(agent)
-        return "${HERMES_HOME:-/opt/data}" + (f"/profiles/{profile}" if profile else "")
+        return "${HERMES_HOME:-/opt/data}" + suffix
     # $HOME, not ~ — tilde only expands unquoted, and reconcile() uses this
     # inside a quoted `[ -d "..." ]` test where a literal ~ silently never matches.
-    profile = named_profile(agent)
-    return f"$HOME/.hermes/profiles/{profile}" if profile else "$HOME/.hermes"
+    return "$HOME/.hermes" + suffix
 
 
 def _cmd_prefix(agent: Agent) -> str:
@@ -710,6 +710,10 @@ FIXES = {
 _FINDING_SEVERITY = {"active": "ok", "starting": "info", "inactive": "warn", "stopping": "warn", "unknown": "warn"}
 
 
+def _finding(id_: str, severity: str, summary: str, fix: str | None = None) -> dict:
+    return {"id": id_, "severity": severity, "summary": summary, "fix": fix}
+
+
 def _status_finding(found: dict) -> list[dict]:
     """Reconcile where Beacon can look but has no fixes: what status() says, no more."""
     state, raw = found["state"], found.get("active_state")
@@ -717,7 +721,39 @@ def _status_finding(found: dict) -> list[dict]:
     if found.get("detail"):
         summary += f" ({found['detail']})"
     severity = "info" if found.get("runtime") == "served" else _FINDING_SEVERITY.get(state, "critical")
-    return [{"id": "healthy" if state == "active" else state, "severity": severity, "summary": summary, "fix": None}]
+    return [_finding("healthy" if state == "active" else state, severity, summary)]
+
+
+def _unit_finding(agent: Agent, fields: dict, home: str, stderr: str) -> dict:
+    """The one finding for the service unit's state, from the facts reconcile() collected."""
+    profile_exists = fields.get("PROFILE_DIR") == "yes"
+    unit_loaded = fields.get("LoadState") == "loaded"
+    active_state = fields.get("ActiveState", "inactive")
+    sub_state = fields.get("SubState", "dead")
+
+    if not fields.get("LoadState") or not fields.get("ActiveState"):
+        # No answer is not "no service": offering to install one could start a second gateway.
+        return _finding("unknown", "warn", f"systemd gave no answer: {stderr.strip() or 'no output'}")
+    if not profile_exists:
+        if unit_loaded:
+            return _finding("orphaned-unit", "critical",
+                            f"{service_name(agent)!r} is installed but its profile dir ({home}) is gone",
+                            "uninstall-orphan")
+        return _finding("not-deployed", "info", "not deployed on this host yet — use Deploy, not Reconcile")
+    if not unit_loaded:
+        return _finding("service-missing", "warn", "profile exists but the gateway service isn't installed",
+                        "install-and-start")
+    if active_state in ("active", "reloading"):
+        return _finding("healthy", "ok", "active and running")
+    if active_state == "failed":
+        return _finding("stuck-failed", "warn", "failed and systemd gave up retrying — safe to reset and restart",
+                        "restart-failed")
+    if active_state == "activating" and sub_state == "auto-restart":
+        return _finding("crashlooping", "critical",
+                        "crash-looping — check logs before restarting, this isn't a simple stopped/failed state")
+    if active_state == "inactive":
+        return _finding("not-started", "warn", "installed but not running", "start")
+    return _finding("unexpected-state", "warn", f"unexpected state active={active_state} sub={sub_state}")
 
 
 def reconcile(agent: Agent, host: Host) -> list[dict]:
@@ -744,58 +780,22 @@ def reconcile(agent: Agent, host: Host) -> list[dict]:
     result = ssh.run(host, _wrap_for_user(agent, host, script), timeout=20)
 
     if err := result.transport_error:
-        return [{"id": "unreachable", "severity": "critical", "summary": err, "fix": None}]
+        return [_finding("unreachable", "critical", err)]
 
     fields = _parse_kv(result.stdout)
     if fields.get("OS") == "Darwin":
         return _status_finding(status(agent, host))
-    findings = []
 
     if fields.get("HERMES_PRESENT") == "no":
-        return [{"id": "not-installed-on-host", "severity": "critical",
-                  "summary": f"hermes isn't on PATH for {target} — nothing to reconcile, run Deploy first",
-                  "fix": None}]
+        return [_finding("not-installed-on-host", "critical",
+                         f"hermes isn't on PATH for {target} — nothing to reconcile, run Deploy first")]
 
-    profile_exists = fields.get("PROFILE_DIR") == "yes"
-    unit_loaded = fields.get("LoadState") == "loaded"
-    active_state = fields.get("ActiveState", "inactive")
-    sub_state = fields.get("SubState", "dead")
-
-    if not fields.get("LoadState") or not fields.get("ActiveState"):
-        # No answer is not "no service": offering to install one could start a second gateway.
-        findings.append({"id": "unknown", "severity": "warn",
-                          "summary": f"systemd gave no answer: {result.stderr.strip() or 'no output'}", "fix": None})
-    elif not profile_exists:
-        if unit_loaded:
-            findings.append({"id": "orphaned-unit", "severity": "critical",
-                              "summary": f"{service_name(agent)!r} is installed but its profile dir ({home}) is gone",
-                              "fix": "uninstall-orphan"})
-        else:
-            findings.append({"id": "not-deployed", "severity": "info",
-                              "summary": "not deployed on this host yet — use Deploy, not Reconcile", "fix": None})
-    elif not unit_loaded:
-        findings.append({"id": "service-missing", "severity": "warn",
-                          "summary": "profile exists but the gateway service isn't installed", "fix": "install-and-start"})
-    elif active_state in ("active", "reloading"):
-        findings.append({"id": "healthy", "severity": "ok", "summary": "active and running", "fix": None})
-    elif active_state == "failed":
-        findings.append({"id": "stuck-failed", "severity": "warn",
-                          "summary": "failed and systemd gave up retrying — safe to reset and restart", "fix": "restart-failed"})
-    elif active_state == "activating" and sub_state == "auto-restart":
-        findings.append({"id": "crashlooping", "severity": "critical",
-                          "summary": "crash-looping — check logs before restarting, this isn't a simple stopped/failed state",
-                          "fix": None})
-    elif active_state == "inactive":
-        findings.append({"id": "not-started", "severity": "warn",
-                          "summary": "installed but not running", "fix": "start"})
-    else:
-        findings.append({"id": "unexpected-state", "severity": "warn",
-                          "summary": f"unexpected state active={active_state} sub={sub_state}", "fix": None})
+    findings = [_unit_finding(agent, fields, home, result.stderr)]
 
     if fields.get("LINGER") != "yes":
-        findings.append({"id": "linger-disabled", "severity": "warn",
-                          "summary": f"linger not enabled for {target} — service stops when the SSH session ends",
-                          "fix": "enable-linger"})
+        findings.append(_finding("linger-disabled", "warn",
+                                 f"linger not enabled for {target} — service stops when the SSH session ends",
+                                 "enable-linger"))
 
     return findings
 

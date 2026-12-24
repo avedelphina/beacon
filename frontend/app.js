@@ -735,8 +735,23 @@ document.getElementById("inspect-deploy").addEventListener("click", async (e) =>
   refreshStatuses(await api.list("agents"));
 });
 
-// Hermes refuses a restart while sessions are live, and says which. The refusal is the
-// default; this is the deliberate second step that restarts anyway and drops them.
+// Run one restart call and show its answer in `out`; the one place the restart panel is written to.
+// Hermes refuses a restart while sessions are live, and says which: the refusal is the default,
+// and the "Restart anyway" button it offers is the deliberate second step that drops them.
+async function runRestart(out, id, call) {
+  out.hidden = false;
+  out.textContent = "restarting…";
+  try {
+    const result = await call(id);
+    out.textContent = result.output || (result.ok ? "done" : "failed");
+    if (result.refused) offerInterrupt(out, id);
+  } catch (err) {
+    out.textContent = `[error] ${err.message}`;
+  } finally {
+    refreshStatuses(await api.list("agents"));
+  }
+}
+
 function offerInterrupt(out, id) {
   const btn = document.createElement("button");
   btn.type = "button";
@@ -745,15 +760,7 @@ function offerInterrupt(out, id) {
   btn.addEventListener("click", async () => {
     if (!await ask(`Restart ${id}'s gateway anyway? The live sessions listed above are interrupted.`)) return;
     btn.disabled = true;
-    out.textContent = "restarting…";
-    try {
-      const result = await api.restartInterrupting(id);
-      out.textContent = result.output || (result.ok ? "done" : "failed");
-    } catch (err) {
-      out.textContent = `[error] ${err.message}`;
-    } finally {
-      refreshStatuses(await api.list("agents"));
-    }
+    await runRestart(out, id, api.restartInterrupting);
   });
   out.append(document.createElement("br"), btn);
 }
@@ -763,19 +770,11 @@ function wireRestart(btnId, question, call) {
     if (!currentInspectId) return;
     if (!await ask(question(currentInspectId))) return;
     const btn = e.target;
-    const out = document.getElementById("inspect-restart-output");
-    out.hidden = false;
-    out.textContent = "restarting…";
     btn.disabled = true;
     try {
-      const result = await call(currentInspectId);
-      out.textContent = result.output || (result.ok ? "done" : "failed");
-      if (result.refused) offerInterrupt(out, currentInspectId);
-    } catch (err) {
-      out.textContent = `[error] ${err.message}`;
+      await runRestart(document.getElementById("inspect-restart-output"), currentInspectId, call);
     } finally {
       btn.disabled = false;
-      refreshStatuses(await api.list("agents"));
     }
   });
 }
