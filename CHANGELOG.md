@@ -7,6 +7,11 @@
 - **App 0.9.0 (build 12)**, the app side of Beacon 0.71.0: the new look and icon, Schedules, Elsewhere in Chats, and the
   chat key named at login.
 
+### Fixed
+
+- **Chat in the app shows no Face ID or Touch ID buttons**: a chat Beacon has closed reads "Open chat". It opens
+  without asking once the device has its quiet key; Face ID is asked only to name that key, once.
+
 ## [0.71.0] — 2026-12-23
 
 A new look on the web page and in the apps, Schedules, and the conversations an agent has elsewhere.
