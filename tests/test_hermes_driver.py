@@ -326,6 +326,28 @@ def test_restart_command_and_output(fake_ssh):
     assert "hermes -p demo-profile gateway restart" in fake_ssh.last_command
 
 
+REFUSAL = ("Refusing to restart the gateway: 2 live session(s) would be interrupted.\n"
+           "  Let them finish, or interrupt them deliberately:\n    hermes gateway restart --yes")
+
+
+def test_restart_refused_while_sessions_are_live_is_marked_and_not_forced(fake_ssh):
+    fake_ssh.result = SSHResult(ok=False, stdout=REFUSAL, stderr="", returncode=1)
+    result = hermes.restart(make_agent(), make_host())
+    assert result["refused"] is True and "2 live session(s)" in result["output"]
+    assert "--yes" not in fake_ssh.last_command
+
+
+def test_restart_other_failure_is_not_marked_refused(fake_ssh):
+    fake_ssh.result = SSHResult(ok=False, stdout="boom", stderr="", returncode=1)
+    assert "refused" not in hermes.restart(make_agent(), make_host())
+
+
+def test_restart_interrupting_passes_yes(fake_ssh):
+    fake_ssh.result = SSHResult(ok=True, stdout="restarted", stderr="", returncode=0)
+    hermes.restart(make_agent(profile="p"), make_host(), interrupt=True)
+    assert "hermes -p p gateway restart --yes" in fake_ssh.last_command
+
+
 def test_restart_unreachable(fake_ssh):
     fake_ssh.result = SSHResult(ok=False, stdout="", stderr="ssh timed out", returncode=None)
     result = hermes.restart(make_agent(), make_host())

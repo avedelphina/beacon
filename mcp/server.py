@@ -345,9 +345,12 @@ async def restart_agent(agent_id: str, confirm: bool = False) -> object:
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
-async def restart(agent_id: str, confirm: bool = False) -> object:
-    """Restart an agent's gateway service. Requires confirm=true."""
-    return await _post(f"/api/agents/{_agent_path_id(agent_id)}/restart?confirm={_flag(confirm)}")
+async def restart(agent_id: str, confirm: bool = False, interrupt: bool = False) -> object:
+    """Restart an agent's gateway service. Requires confirm=true. Hermes refuses while the
+    agent has live sessions and the answer says `refused` and names them: let them finish, or
+    ask the person; only then call again with interrupt=true, which drops those sessions."""
+    path = "restart/interrupt" if interrupt else "restart"
+    return await _post(f"/api/agents/{_agent_path_id(agent_id)}/{path}?confirm={_flag(confirm)}")
 
 
 @mcp.tool(annotations=DESTRUCTIVE)

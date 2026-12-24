@@ -15,9 +15,9 @@
 #     table in the generator script, not from DEFAULT_CONFIG
 source:
   checkout: hermes-agent
-  commit: 53403f150f7818971e17cdefa32b35524988b50f
-  describe: v2026.9.7-5166-g53403f150f
-  generated: '2026-09-25'
+  commit: a6a705983d77be85fa50121eb5f7768f4f6c321d
+  describe: v1.0.8
+  generated: '2026-12-24'
 overlaid_sections:
 - model
 open_roots:
@@ -27,10 +27,8 @@ open_roots:
 - command_allowlist
 - credential_pool_strategies
 - custom_providers
-- dingtalk
 - discord
 - email
-- feishu
 - goals
 - hooks
 - loops
@@ -41,7 +39,6 @@ open_roots:
 - personalities
 - plugins
 - providers
-- qqbot
 - quick_commands
 - secrets
 - server_actions
@@ -50,10 +47,7 @@ open_roots:
 - slack
 - sms
 - telegram
-- wecom
-- weixin
 - whatsapp
-- yuanbao
 extra_roots:
 - allow_all_users
 - always_log_local
@@ -92,13 +86,17 @@ tree:
       memory_high_mb: null
       protect_recent: null
     api_max_retries: null
+    audio_input_mode: null
+    auto_recovery_cycles: null
     bot_mode_protocol: null
     budget_warning_ratio: null
     build_wait_timeout: null
     clarify_timeout: null
+    codex_request_compression: null
     coding_context: null
     coding_instructions: null
     cron_drain_timeout: null
+    daybreak: null
     disabled_toolsets: null
     empty_response_guard:
       cost_threshold_usd: null
@@ -119,6 +117,7 @@ tree:
     local_stream_stale_timeout: null
     max_turns: null
     max_verify_nudges: null
+    offline_wait_minutes: null
     parallel_tool_call_guidance: null
     reasoning_echo: null
     reasoning_overrides: null
@@ -130,26 +129,36 @@ tree:
     service_tier: null
     session_stall_timeout: null
     stall_guards: null
+    stream_drain_timeout: null
+    stream_max_lifetime: null
     task_completion_guidance: null
+    text_verbosity: null
     tool_use_enforcement: null
     turn_liveness:
       poll_s: null
       timeout_s: null
     verify_guidance: null
     verify_on_stop: null
+    video_input_mode: null
   approvals:
+    approvers: null
+    approvers_only: null
     cron_mode: null
     denial_breaker_threshold: null
     deny: null
     destructive_slash_confirm: null
+    discord_prompt_timeout: null
     mcp_reload_confirm: null
     mode: null
     single_query_mode: null
     smart_policy: null
     timeout: null
     unattended_mode: null
+  attachments:
+    storage: null
   auth:
     adopt_external_logins: null
+    codex_login_flow: null
   auxiliary:
     approval:
       api_key: null
@@ -173,6 +182,7 @@ tree:
       base_url: null
       extra_body: null
       model: null
+      no_progress_timeout: null
       provider: null
       reasoning_effort: null
       timeout: null
@@ -186,6 +196,14 @@ tree:
       timeout: null
     free_only: null
     goal_judge:
+      api_key: null
+      base_url: null
+      extra_body: null
+      model: null
+      provider: null
+      reasoning_effort: null
+      timeout: null
+    group_router:
       api_key: null
       base_url: null
       extra_body: null
@@ -253,14 +271,6 @@ tree:
       base_url: null
       model: null
       provider: null
-    skills_hub:
-      api_key: null
-      base_url: null
-      extra_body: null
-      model: null
-      provider: null
-      reasoning_effort: null
-      timeout: null
     stream_only_base_urls: null
     title_generation:
       api_key: null
@@ -300,6 +310,14 @@ tree:
       provider: null
       reasoning_effort: null
       timeout: null
+    voice_chat:
+      api_key: null
+      base_url: null
+      extra_body: null
+      model: null
+      provider: null
+      reasoning_effort: null
+      timeout: null
   bedrock:
     discovery:
       enabled: null
@@ -311,37 +329,32 @@ tree:
       stream_processing_mode: null
       trace: null
     region: null
+  bot_desktop:
+    auto_start: null
+    geometry: null
+    idle_stop_minutes: null
+    min_free_memory_mb: null
+    placement: null
   bot_mode:
     envelope_ttl_seconds: null
     turn_wait_seconds: null
   browser:
     allow_private_urls: null
-    allow_unsafe_evaluate: null
     auto_local_for_private_urls: null
-    backend: null
-    camofox:
-      adopt_existing_tab: null
-      loopback_host_alias: null
-      managed_persistence: null
-      rewrite_loopback_urls: null
-      session_key: null
-      user_id: null
+    camofox: null
     cdp_url: null
+    chromium_args: null
     command_timeout: null
     dialog_policy: null
     dialog_timeout_s: null
     engine: null
-    extension_control:
-      developer_mode: null
-      enabled: null
+    executable_path: null
     headed: null
     inactivity_timeout: null
     real_profile_autoclose: null
     real_profile_pin: null
-    record_sessions: null
-    restrict_evaluate: null
-    snapshot_threshold: null
     use_real_profile: null
+    user_data_dir: null
   checkpoints:
     auto_prune: null
     enabled: null
@@ -363,6 +376,7 @@ tree:
     codex_gpt55_autoraise_notice: null
     codex_responses_compact_threshold: null
     codex_responses_native: null
+    context_hard_ceiling_seconds: null
     context_timeout_seconds: null
     context_total_ceiling_seconds: null
     enabled: null
@@ -379,6 +393,7 @@ tree:
     micro_compact_every_n_turns: null
     min_tail_user_messages: null
     model_thresholds: null
+    prepare_ahead: null
     proactive_prune_min_reclaim_tokens: null
     proactive_prune_min_result_chars: null
     proactive_prune_tokens: null
@@ -391,6 +406,8 @@ tree:
     threshold_tokens: null
   computer_use:
     allow_unsigned_driver: null
+    autostart: null
+    ax_max_elements: null
     capability_manifest: null
     capture_after_mode: null
     cua_telemetry: null
@@ -459,6 +476,8 @@ tree:
       client_id: null
       portal_url: null
     public_url: null
+    session_token_auth:
+      enabled: null
     show_token_analytics: null
     startup_orphan_sweep: null
     theme: null
@@ -475,21 +494,30 @@ tree:
   delegation:
     api_key: null
     api_mode: null
+    auto_resume: null
+    auto_resume_deadline_minutes: null
+    backend: null
+    backends: null
     base_url: null
     child_timeout_seconds: null
     compression_threshold_tokens: null
     fallback_providers: null
+    gateway_mode: null
     independent_completions: null
     inherit_mcp_toolsets: null
     max_concurrent_children: null
     max_iterations: null
+    max_resumable: null
     max_spawn_depth: null
     max_summary_chars: null
     model: null
+    oneshot_max_children: null
     orchestrator_enabled: null
+    prefix_stagger_seconds: null
     provider: null
     reasoning_effort: null
     request_overrides: null
+    resumable_ttl_hours: null
     subagent_auto_approve: null
     surface_child_process_notifications: null
   desktop:
@@ -504,9 +532,12 @@ tree:
     manage_launcher_entry: null
     ozone_platform_hint: null
     password_store: null
+    renderer_accessibility: null
+    renderer_max_old_space_mb: null
     repo_scan_enabled: null
     repo_scan_exclude_paths: null
     repo_scan_roots: null
+    ssh_path: null
   discord:
     allow_any_attachment: null
     allowed_channels: null
@@ -515,6 +546,7 @@ tree:
     bots_require_inline_mention: null
     channel_prompts: null
     dm_role_auth_guild: null
+    free_response_auto_thread: null
     free_response_channels: null
     history_backfill: null
     history_backfill_limit: null
@@ -547,17 +579,18 @@ tree:
     websocket_liveness_interval_seconds: null
     websocket_max_latency_seconds: null
   display:
+    answer_wrap: null
     background_process_notifications: null
     battery: null
     bell_on_complete: null
     bell_on_prompt: null
     busy_input_mode: null
     busy_steer_ack_enabled: null
+    cli_layout: null
     cli_multiline_shortcuts: null
     cli_rebuild_scrollback_on_redraw: null
     cli_refresh_interval: null
     compact: null
-    copy_shortcut: null
     credits_notices: null
     ephemeral_system_ttl: null
     file_mutation_verifier: null
@@ -566,6 +599,7 @@ tree:
     focus_view: null
     friendly_tool_labels: null
     inline_diffs: null
+    inline_images: null
     interface: null
     interim_assistant_messages: null
     language: null
@@ -587,8 +621,9 @@ tree:
         streaming: null
       telegram:
         streaming: null
-      wecom:
-        streaming: null
+    program_resume: null
+    program_status: null
+    prompt_suggestions: null
     reasoning_full: null
     reasoning_style: null
     resume_display: null
@@ -618,6 +653,7 @@ tree:
     tool_progress_grouping: null
     tui_agents_nudge: null
     tui_auto_resume_recent: null
+    tui_native: null
     tui_status_indicator: null
     turn_completion_explainer: null
     turn_summary: null
@@ -627,17 +663,23 @@ tree:
     vim_mode: null
   doctor:
     live_probe_timeout: null
+  fallback:
+    min_switch_reset_seconds: null
   fallback_providers: null
   file_read_max_chars: null
   gateway:
     allow_all_users: null
+    api_port: null
     api_server:
+      history_tool_output_max_chars: null
       max_concurrent_runs: null
     auto_multiplex_migration: null
     bot_loop_guard:
+      bot_replies_expect_reply: null
       cooldown_seconds: null
       enabled: null
       max_events: null
+      max_hops: null
       window_seconds: null
     delivery_ledger: null
     loop_watchdog: null
@@ -660,6 +702,8 @@ tree:
       window_seconds: null
     scale_to_zero:
       idle_timeout_minutes: null
+    service_install_choice: null
+    sessiondb_loop_guard: null
     signal_interrupt_grace_timeout: null
     startup_watchdog: null
     startup_watchdog_timeout_seconds: null
@@ -667,12 +711,16 @@ tree:
     trust_env: null
     trust_recent_files: null
     trust_recent_files_seconds: null
+    unmanaged_idle_exit_seconds: null
     write_sessions_json: null
   goals:
     max_turns: null
-  honcho: null
   hooks: null
   hooks_auto_accept: null
+  hosted_rooms:
+    discussion:
+      max_messages: null
+      max_rounds: null
   human_delay:
     max_ms: null
     min_ms: null
@@ -702,7 +750,6 @@ tree:
     enabled: null
     models_max: null
     port: null
-    tag: null
   logging:
     backup_count: null
     level: null
@@ -713,13 +760,17 @@ tree:
     self_paced_ceiling_seconds: null
     self_paced_floor_seconds: null
   lsp:
+    broken_retry_seconds: null
     enabled: null
+    exclude_roots: null
     idle_timeout: null
     install_strategy: null
     package_manager: null
     servers: null
+    trusted_workspaces: null
     wait_mode: null
     wait_timeout: null
+    warmup_timeout: null
   matrix:
     allowed_rooms: null
     free_response_rooms: null
@@ -733,12 +784,14 @@ tree:
   max_live_sessions: null
   mcp:
     auto_reload_on_config_change: null
+    discovery_concurrency: null
   mcp_discovery_timeout: null
   mcp_single_query_discovery_timeout: null
   memory:
     memory_char_limit: null
     memory_enabled: null
     nudge_interval: null
+    prefetch_spill_enabled: null
     provider: null
     user_char_limit: null
     user_profile_enabled: null
@@ -803,7 +856,9 @@ tree:
     keepalive_interval_seconds: null
   onboarding:
     profile_build: null
+    run: null
     seen: null
+    step: null
   openrouter:
     min_coding_score: null
     response_cache: null
@@ -814,13 +869,21 @@ tree:
   personalities: null
   platform_hints: null
   plugins:
-    allow_deprecated_imports: null
+    auto_apply: null
+    auto_update_check_hours: null
+    clone_timeout_seconds: null
     hook_callback_timeout: null
+    host:
+      launcher: null
+    isolation: null
+    load_timeout_seconds: null
+    mcp_tools: null
   prefill_messages_file: null
   privacy:
     redact_pii: null
   prompt_caching:
     cache_ttl: null
+    route_ttl_ceilings: null
   providers: null
   proxy:
     allow_env_fallback: null
@@ -833,6 +896,8 @@ tree:
     upstream_deny_cidrs: null
   quick_commands: null
   runtime:
+    disk_reserve_mb: null
+    malloc_arena_max: null
     nofile_soft_limit: null
   secrets:
     bitwarden:
@@ -865,11 +930,9 @@ tree:
     fake_ip_ranges: null
     protected_instruction_extra_patterns: null
     protected_instruction_files: null
+    redact_phone_numbers: null
     redact_secrets: null
-    tirith_enabled: null
-    tirith_fail_open: null
-    tirith_path: null
-    tirith_timeout: null
+    require_https_downloads: null
     website_blocklist:
       domains: null
       enabled: null
@@ -880,23 +943,26 @@ tree:
     auto_archive: null
     auto_archive_days: null
     auto_prune: null
-    cjk_fts: null
     fts_optimize_notice: null
     max_export_messages: null
     max_resume_messages: null
     min_interval_hours: null
     min_vacuum_interval_days: null
+    orphan_end_grace_s: null
     retention_days: null
     search_slow_ms: null
+    show_subagents: null
     vacuum_after_prune: null
   skills:
     auto_load: null
     create_dir: null
     external_dirs: null
     guard_agent_created: null
+    index_desc_limit: null
     inline_shell: null
     inline_shell_timeout: null
     ledger: null
+    ledger_max_bytes: null
     project_discovery: null
     template_vars: null
     tier1_advisory: null
@@ -930,6 +996,10 @@ tree:
       model_id: null
       tag_audio_events: null
     enabled: null
+    gemini:
+      language: null
+      mode: null
+      model: null
     groq:
       language: null
       model: null
@@ -948,14 +1018,21 @@ tree:
       model: null
     openai:
       language: null
+      max_retries: null
       model: null
+      streaming_model: null
+      timeout: null
+    streaming: null
     xai:
       language: null
+      model: null
   telegram:
     allowed_chats: null
     channel_prompts: null
     extra:
       allow_cjk_rich_messages: null
+      dm_topic_auto_transfer: null
+      plain_drafts: null
       rich_drafts: null
       rich_messages: null
     reactions: null
@@ -967,6 +1044,7 @@ tree:
   terminal:
     auto_source_bashrc: null
     backend: null
+    client_env_passthrough: null
     container_cpu: null
     container_disk: null
     container_memory: null
@@ -993,11 +1071,14 @@ tree:
     modal_mode: null
     oneshot_completion_wait_seconds: null
     persistent_shell: null
+    process_wait_auto_notify: null
     shell_init_files: null
-    singularity_image: null
+    ssh_passthrough_env: null
+    ssh_sync_files: null
     sync_back_max_bytes: null
     temp_dir: null
     timeout: null
+    vercel_image: null
     vercel_runtime: null
   timezone: null
   tool_loop_guardrails:
@@ -1023,6 +1104,7 @@ tree:
     connectors:
       enabled: null
     tool_search:
+      defer: null
       enabled: null
       listing: null
       listing_max_tokens: null
@@ -1044,6 +1126,7 @@ tree:
       model: null
       persona_prompt_file: null
       voice: null
+    keep_warm_seconds: null
     kittentts:
       model: null
       voice: null
@@ -1059,11 +1142,16 @@ tree:
       ref_audio: null
       ref_text: null
     openai:
+      consent_attestation: null
+      instructions: null
       model: null
+      pcm_sample_rate: null
       voice: null
     piper:
       voice: null
     provider: null
+    streaming:
+      min_len: null
     xai:
       auto_speech_tags: null
       bit_rate: null
@@ -1084,6 +1172,7 @@ tree:
     bitwarden:
       binary_path: null
       enabled: null
+    key_storage: null
     onepassword:
       account: null
       binary_path: null
@@ -1095,23 +1184,55 @@ tree:
   vision:
     embed_target_bytes: null
     max_calls_per_image: null
+    replay_recent_images: null
   voice:
     auto_tts: null
+    auto_tts_mode: null
     barge_in: null
     barge_in_grace_seconds: null
     barge_in_threshold_multiplier: null
     beep_enabled: null
     beep_volume: null
     client_direct: null
-    gpt_live:
+    concise_responses: null
+    elevenlabs_live:
       instructions: null
       model: null
       voice: null
+    endpoint_max_ms: null
+    endpoint_ms: null
+    gemini_live:
+      google_search: null
+      instructions: null
+      model: null
+      turn_detection: null
+      voice: null
+    gpt_live:
+      auth: null
+      instructions: null
+      model: null
+      voice: null
+    greeting: null
+    grok_live:
+      auth: null
+      discord: null
+      discord_text_mirror: null
+      full_duplex: null
+      idle_pause_seconds: null
+      instructions: null
+      model: null
+      require_wake_name: null
+      voice: null
+      wake_names: null
+    input_device: null
+    instructions: null
     max_recording_seconds: null
+    output_device: null
     record_key: null
     silence_duration: null
     silence_threshold: null
     stop_phrases: null
+    streaming_stt: null
     submit_mode: null
     thinking_sound: null
     voice_chat_mode: null
@@ -1121,7 +1242,6 @@ tree:
     enabled: null
     input_device: null
     openwakeword:
-      inference_framework: null
       model: null
     phrase: null
     porcupine:
@@ -1144,9 +1264,22 @@ tree:
     keyless_rescue: null
     provider_tier: null
     search_backend: null
+  webapp:
+    enabled: null
+    host: null
+    port: null
+    public_url: null
   whatsapp: null
+  worktree_min_free_gb: null
+  worktrees:
+    archive_dirty: null
+    archive_max_file_mb: null
+    archive_retention_days: null
+    install_state_retention_days: null
+    max_total_gb: null
   x_search:
     model: null
+    provider: null
     reasoning_effort: null
     retries: null
     timeout_seconds: null
