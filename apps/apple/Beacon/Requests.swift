@@ -369,7 +369,7 @@ struct RequestDetailView: View {
                 default:
                     AnswerRow {
                         answerButton(faceID(request.kind == "handoff" ? "Accept handoff" : "Approve"), .approved)
-                            .keyboardShortcut(.return, modifiers: .command)  // still asks to confirm
+                            .keyboardShortcut(.return, modifiers: .command)  // asks to confirm, or for Touch ID or Face ID
                             .primaryOnMac()
                         Button("Request changes") { note = ""; askingChanges = true }
                         answerButton(request.kind == "handoff" ? "Decline" : "Reject", .rejected, role: .destructive)
@@ -388,9 +388,21 @@ struct RequestDetailView: View {
         }
     }
 
-    /// A button with its own confirmation: iOS points the confirmation at the view that carries it,
-    /// so on the whole form it appears in the middle of the plan, away from the button.
+    /// A button with its own confirmation (none where Touch ID or Face ID is the confirmation): iOS points
+    /// the confirmation at the view that carries it, so on the whole form it appears in the middle of the
+    /// plan, away from the button.
+    @ViewBuilder
     private func answerButton(_ label: String, _ action: Action, role: ButtonRole? = nil) -> some View {
+        if request.needsFaceID {
+            // Touch ID or Face ID is the confirmation: the system's prompt names the request and needs the
+            // person's finger or face, so a dialog before it would ask the same thing twice.
+            Button(label, role: role) { send(action) }
+        } else {
+            answerButtonAsking(label, action, role: role)
+        }
+    }
+
+    private func answerButtonAsking(_ label: String, _ action: Action, role: ButtonRole? = nil) -> some View {
         Button(label, role: role) { asking = action }
             .confirmationDialog(confirmTitle, isPresented: Binding(get: { asking == action }, set: { if !$0 && asking == action { asking = nil } }),
                                 titleVisibility: .visible) {
