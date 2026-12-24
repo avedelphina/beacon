@@ -281,7 +281,7 @@
 
 </main>
 
-<!-- What needs a look, a few words each, and nothing when nothing does (app.js refreshStatusBar). -->
+<!-- What needs a look, a few words each, and nothing when nothing does (main.js refreshStatusBar). -->
 <footer class="statusbar">
   <button class="status-chip" type="button" id="sb-requests" data-go="workflows" hidden></button>
   <button class="status-chip" type="button" id="sb-agents" data-go="agents" hidden></button>
@@ -790,7 +790,7 @@
   </form>
 </dialog>
 <div class="toasts" id="toasts" aria-live="polite"></div>
-<!-- Go to (⌘K, app.js openPalette): every view, agent, project and open card by name, #12 or !12. -->
+<!-- Go to (⌘K, main.js openPalette): every view, agent, project and open card by name, #12 or !12. -->
 <dialog id="palette" class="palette" aria-label="Go to">
   <input id="palette-input" type="search" autocomplete="off" spellcheck="false" role="combobox" aria-controls="palette-list"
     aria-expanded="true" placeholder="Go to a view, an agent, a project, #card or !request">
@@ -798,6 +798,18 @@
 </dialog>
 
 <script src="app.js"></script>
+<script src="hosts.js"></script>
+<script src="agents.js"></script>
+<script src="fleet.js"></script>
+<script src="schedules.js"></script>
+<script src="enroll.js"></script>
+<script src="board.js"></script>
+<script src="projects.js"></script>
+<script src="workflows.js"></script>
+<script src="clients.js"></script>
+<script src="policy.js"></script>
+<script src="push.js"></script>
+<script src="main.js"></script>
 <script src="chat.js"></script>
 </body>
 </html>

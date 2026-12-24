@@ -231,7 +231,7 @@ also raises `app_devices.API`.
   that same convention — keep them when editing nearby code.
 - **No linter/formatter is configured** in the repo (no ruff/flake8/black
   config, none in CI); match the surrounding style.
-- Frontend has no build step — edit `frontend/app.js`/`index.html`/`styles.css`
+- Frontend has no build step — edit the scripts in `frontend/` (`app.js` and the files `index.html` loads after it), `index.html` and `styles.css`
   directly.
 
 ## Security considerations
