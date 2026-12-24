@@ -6,6 +6,7 @@
 
 - **App 0.9.0 (build 12)**, the app side of Beacon 0.71.0: the new look and icon, Schedules, Elsewhere in Chats, and the
   chat key named at login.
+- **App 0.9.0 (build 13)**: the same, with no Face ID or Touch ID buttons in chat (see Fixed).
 
 ### Fixed
 
