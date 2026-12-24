@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [0.72.0] — 2026-12-24
+
+Restart works with Hermes 1.0, and the code is split into smaller modules.
+
+### Upgrading
+
+1. No database change: no backup step and no schema version. An older Beacon reads this database.
+2. `git fetch --tags && git checkout v0.72.0 && docker compose up -d --build`. The beacon and mcp images change.
+
+No host change, no gateway restart, no agent skill change. The host sync is as before. If your agents moved to Hermes 1.0,
+read the first two entries under Changed. The app 0.9.0 entries (builds 12, 14 and 15) are the app's own and come with its
+builds.
+
 ### Changed
 
 - **Restart shows Hermes's refusal and offers to override it.** Hermes 1.0 refuses `gateway restart`
@@ -14,6 +27,11 @@
 - **The Hermes config-key snapshot is regenerated for Hermes 1.0.8.** Keys Hermes dropped (`honcho`,
   `browser.backend`, `security.tirith_*` and others) are no longer accepted in `desired.config`; new
   ones (`worktrees`, `webapp`, `hosted_rooms` and more) are.
+- **The code is split into smaller modules, with no change in what it does.** `backend/app.py` is now `backend/routes/`
+  (one router per area; the app, its middleware and the static files stay in `app.py`), and the page's `app.js` is `app.js`
+  plus one script per area, loaded in order by `index.html`. A few long functions (`reconcile`, `workflow.create`,
+  `board.update_card`, `projects.update`, the board's MCP tool list) are cut into steps; their inputs and answers are the
+  same. If you keep your own copy of the page or patch `backend/app.py`, expect the code to have moved.
 - **App 0.9.0 (build 12)**, the app side of Beacon 0.71.0: the new look and icon, Schedules, Elsewhere in Chats, and the
   chat key named at login.
 - **An answer that needs Touch ID or Face ID is asked once.** Approve, reject, decline, send an answer and accept a handoff
