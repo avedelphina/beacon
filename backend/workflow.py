@@ -469,6 +469,41 @@ def _route_clearance(requester: str, eligible_responder: str, clearance: int) ->
                         + (f" ({owner})" if owner else "") + " or to an operator, not to an agent or to someone else")
 
 
+def _non_empty(name: str, value: Any) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise WorkflowError(f"{name} must not be empty")
+    return value.strip()
+
+
+def _checked_options(kind: str, options: list[str] | None) -> list[str]:
+    options = options or []
+    if not isinstance(options, list) or any(not isinstance(option, str) or not option.strip() for option in options):
+        raise WorkflowError("options must be a list of non-empty strings")
+    if len(set(options)) != len(options):
+        raise WorkflowError("options must not contain duplicates")
+    if kind == "decision" and not options:
+        raise WorkflowError("decision requests require at least one option")
+    if kind in ("question", "handoff") and options:
+        raise WorkflowError(f"{kind} requests take no options")
+    return options
+
+
+def _checked_people(kind: str, requester: str, eligible_responder: str, clearance: Any) -> tuple[str, str]:
+    """Who asks and who may answer, validated together, with the answer routed by clearance."""
+    requester = _validate_actor(requester)
+    eligible_responder = _validate_actor(eligible_responder)
+    if "@" in eligible_responder:
+        eligible_responder = eligible_responder.casefold()
+    if not isinstance(clearance, int) or clearance < 0 or clearance > 5:
+        raise WorkflowError("clearance must be an integer from 0 to 5")
+    validate_kind_for_clearance(kind, clearance)
+    if _role(eligible_responder) is not None and kind == "handoff":
+        raise WorkflowError("a handoff names one agent; to let any agent of a class take a card, ask for help with it")
+    _validate_requester_responder(requester, eligible_responder, clearance)
+    validate_participants(requester, eligible_responder)
+    return requester, _route_clearance(requester, eligible_responder, clearance)
+
+
 def create(*, card_id: int, kind: str, requester: str, eligible_responder: str,
            capability: str, clearance: int, title: str, summary: str,
            options: list[str] | None, target: dict[str, Any] | None,
@@ -479,37 +514,13 @@ def create(*, card_id: int, kind: str, requester: str, eligible_responder: str,
     """Create one pending request and its initial history event, on the card as well."""
     if kind not in REQUEST_KINDS:
         raise WorkflowError(f"kind must be one of {', '.join(REQUEST_KINDS)}")
-    requester = _validate_actor(requester)
-    eligible_responder = _validate_actor(eligible_responder)
-    if "@" in eligible_responder:
-        eligible_responder = eligible_responder.casefold()
-    if not isinstance(capability, str) or not capability.strip():
-        raise WorkflowError("capability must not be empty")
-    if not isinstance(clearance, int) or clearance < 0 or clearance > 5:
-        raise WorkflowError("clearance must be an integer from 0 to 5")
-    validate_kind_for_clearance(kind, clearance)
-    if _role(eligible_responder) is not None and kind == "handoff":
-        raise WorkflowError("a handoff names one agent; to let any agent of a class take a card, ask for help with it")
-    _validate_requester_responder(requester, eligible_responder, clearance)
-    validate_participants(requester, eligible_responder)
-    eligible_responder = _route_clearance(requester, eligible_responder, clearance)
-    if not isinstance(title, str) or not title.strip():
-        raise WorkflowError("title must not be empty")
-    if not isinstance(summary, str) or not summary.strip():
-        raise WorkflowError("summary must not be empty")
-    if not isinstance(plan_revision, str) or not plan_revision.strip():
-        raise WorkflowError("plan_revision must not be empty")
-    if not isinstance(plan_hash, str) or not plan_hash.strip():
-        raise WorkflowError("plan_hash must not be empty")
-    options = options or []
-    if not isinstance(options, list) or any(not isinstance(option, str) or not option.strip() for option in options):
-        raise WorkflowError("options must be a list of non-empty strings")
-    if len(set(options)) != len(options):
-        raise WorkflowError("options must not contain duplicates")
-    if kind == "decision" and not options:
-        raise WorkflowError("decision requests require at least one option")
-    if kind in ("question", "handoff") and options:
-        raise WorkflowError(f"{kind} requests take no options")
+    capability = _non_empty("capability", capability)
+    requester, eligible_responder = _checked_people(kind, requester, eligible_responder, clearance)
+    title = _non_empty("title", title)
+    summary = _non_empty("summary", summary)
+    plan_revision = _non_empty("plan_revision", plan_revision)
+    plan_hash = _non_empty("plan_hash", plan_hash)
+    options = _checked_options(kind, options)
     target = target or {}
     if not isinstance(target, dict):
         raise WorkflowError("target must be an object")
@@ -537,12 +548,12 @@ def create(*, card_id: int, kind: str, requester: str, eligible_responder: str,
             "title, summary, options_json, target_json, plan_revision, plan_hash, expires_at, created_at, updated_at,"
             " consulted_json, consult_skipped, consult_flag, urgent_reason, replaces_id) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (card_id, kind, "pending", requester, eligible_responder, capability.strip(), clearance, title.strip(), summary.strip(),
-             json_text(options), json_text(target), plan_revision.strip(), plan_hash.strip(), expires_at, now, now,
+            (card_id, kind, "pending", requester, eligible_responder, capability, clearance, title, summary,
+             json_text(options), json_text(target), plan_revision, plan_hash, expires_at, now, now,
              json_text(consulted), consult_skipped, flag, urgent_reason, replaces),
         ).lastrowid
         _event(db, request_id, requester, "created", None, "pending", {
-            "kind": kind, "capability": capability.strip(), "clearance": clearance,
+            "kind": kind, "capability": capability, "clearance": clearance,
             "consulted": [c["agent"] for c in consulted], "consult_skipped": consult_skipped, "consult_flag": flag,
             "urgent_reason": urgent_reason, "replaces": replaces,
         }, context_id)
