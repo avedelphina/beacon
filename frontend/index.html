@@ -205,6 +205,7 @@
         <form id="chat-new">
           <select id="chat-agent" aria-label="Agent"></select>
           <button type="submit" class="btn">New conversation</button>
+          <button type="button" class="link-btn" id="chat-models" hidden>Models</button>
         </form>
         <input type="search" id="chat-search" placeholder="Search conversations" aria-label="Search conversations">
         <ul id="chat-threads"></ul>
@@ -216,6 +217,7 @@
           <button type="button" class="link-btn" id="chat-back">Back</button>
           <span id="chat-title" class="chat-title"></span>
           <button type="button" class="link-btn" id="chat-stop">Stop the agent</button>
+          <button type="button" class="link-btn" id="chat-model" hidden>Model</button>
           <button type="button" class="link-btn" id="chat-pin">Pin</button>
           <button type="button" class="link-btn" id="chat-rename">Rename</button>
           <button type="button" class="link-btn" id="chat-delete">Delete</button>
@@ -789,6 +791,13 @@
     </div>
   </form>
 </dialog>
+<!-- An agent's models (models.js): asked of the agent when it opens. -->
+<dialog id="models" class="ask models" aria-labelledby="models-title">
+  <h2 id="models-title"></h2>
+  <div id="models-body"></div>
+  <p id="models-problem" role="alert"></p>
+  <div class="ask-actions"><button type="button" class="btn" id="models-close">Close</button></div>
+</dialog>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <!-- Go to (⌘K, main.js openPalette): every view, agent, project and open card by name, #12 or !12. -->
 <dialog id="palette" class="palette" aria-label="Go to">
@@ -810,6 +819,7 @@
 <script src="policy.js"></script>
 <script src="push.js"></script>
 <script src="main.js"></script>
+<script src="models.js"></script>
 <script src="chat.js"></script>
 </body>
 </html>

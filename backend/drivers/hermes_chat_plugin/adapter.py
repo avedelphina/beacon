@@ -8,6 +8,7 @@ whose conversations get no tools unless the owner lets them help (guests.py).
 
 import asyncio
 import logging
+import re
 import time
 import uuid
 from datetime import datetime, timezone
@@ -17,7 +18,7 @@ import httpx
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.base import BasePlatformAdapter, MessageEvent, MessageType, SendResult
 
-from . import activity, approvals, files, guests, profile, sessions, titles
+from . import activity, approvals, files, guests, models, profile, sessions, titles
 
 try:  # how a profile's secrets are read where one gateway serves several
     from agent.secret_scope import get_secret as _secret
@@ -27,7 +28,7 @@ except ImportError:
     def _secret(name, default=""):
         return _environ.get(name, default)
 
-PLUGIN_VERSION = "1.11.0"
+PLUGIN_VERSION = "1.12.0"
 OWNER = "owner"              # the only user there is; also the home channel's name
 HOME = "home"                # Beacon's name for the conversation scheduled results go to
 MAX_LENGTH = 32000           # Beacon keeps 32 KB
@@ -36,6 +37,9 @@ RETRY = (2, 5, 15, 30, 60)
 STALE_SECONDS = 10 * 60      # older than this, the agent is told when it was written
 # Beacon refuses other commands; the plugin does too, so that no Beacon can send one such as /yolo.
 COMMANDS = frozenset({"/stop", "/new", "/approve", "/deny"})
+# A model for this conversation only, picked from the list (models.py): never --global, never more flags.
+MODEL_COMMAND = re.compile(r"^/model (?:reset|[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,199} --provider "
+                           r"[A-Za-z0-9][A-Za-z0-9._:@/-]{0,99} --session)$")
 logger = logging.getLogger("beacon-chat")
 
 
@@ -45,6 +49,10 @@ def _setting(name: str) -> str:
 
 def _configured() -> bool:
     return bool(_setting("BEACON_CHAT_URL") and _setting("BEACON_CHAT_TOKEN"))
+
+
+def is_command(text: str) -> bool:
+    return text in COMMANDS or bool(MODEL_COMMAND.fullmatch(text))
 
 
 def owner_ids() -> frozenset:
@@ -222,7 +230,7 @@ class BeaconChatAdapter(BasePlatformAdapter):
         guest = message.get("guest")
         if guest is not None and not guests.is_guest(message["chat"]):
             logger.warning("beacon-chat: refused a guest's message without a guest's conversation")
-        elif text.startswith("/") and (text not in COMMANDS or (guest is not None and text != "/stop")):
+        elif text.startswith("/") and (not is_command(text) or (guest is not None and text != "/stop")):
             logger.warning("beacon-chat: refused a command Beacon should not have sent")
         elif message["id"] not in self._handled:
             chat = message["chat"]
@@ -266,7 +274,7 @@ class BeaconChatAdapter(BasePlatformAdapter):
         reply = {"type": "answer", "request": request["id"]}
         try:
             # A file needs no session store, which is the part a Hermes update may break.
-            store = None if request["kind"] in ("file", "title") else sessions.backend(self, "agent:main:beacon:dm:owner")
+            store = None if request["kind"] in ("file", "title", "models", "set_model") else sessions.backend(self, "agent:main:beacon:dm:owner")
             ids = owner_ids()
             if request["kind"] == "list":
                 reply["data"] = await sessions.listing(store, ids, home_chats())
@@ -279,14 +287,18 @@ class BeaconChatAdapter(BasePlatformAdapter):
                 async with _client(60) as client:
                     (await client.post(f"{_setting('BEACON_CHAT_URL')}/file/{request['id']}", content=data)).raise_for_status()
                 return
+            elif request["kind"] == "models":
+                reply["data"] = await asyncio.to_thread(models.catalog)
+            elif request["kind"] == "set_model":
+                reply["data"] = await asyncio.to_thread(models.choose, request.get("data") or {})
             elif request["kind"] == "copy":
                 reply["data"] = await sessions.copy(store, ids, request["session"], self._owner_source(request["chat"]))
             else:
                 reply["error"] = "this plugin does not know that request: update it"
-        except (sessions.Unavailable, files.Refused) as exc:
+        except (sessions.Unavailable, files.Refused, models.Refused) as exc:
             reply["error"] = str(exc)
         except Exception as exc:
-            logger.warning("beacon-chat: %s of another conversation failed: %s", request.get("kind"), exc)
+            logger.warning("beacon-chat: request %s failed: %s", request.get("kind"), exc)
             reply["error"] = "this Hermes could not do that (chat still works)"
         await _post(reply)
 

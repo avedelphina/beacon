@@ -599,6 +599,7 @@ struct ChatThreadView: View {
     @State private var problem: String?
     @State private var questions: [HermesQuestion] = []
     @State private var guest: ChatThread?   // this conversation, when it is a guest's
+    @State private var choosingModel = false
     @FocusState private var typing: Bool
 
     /// The owner reads a guest's conversation and does not write in it (docs/guest-help.md).
@@ -669,6 +670,7 @@ struct ChatThreadView: View {
                 }
             }
             ToolbarItem { stopButton }
+            if ownAgent { ToolbarItem { modelButton } }
         }
         #endif
         .onAppear {
@@ -687,8 +689,12 @@ struct ChatThreadView: View {
         .macHeader {
             PaneHeader(agent: target.agent, title: Profiles.name(target.agent, session.profiles),
                        subtitle: session.profiles[target.agent]?.name != nil ? target.agent : nil) {
+                if ownAgent { modelButton }
                 stopButton
             }
+        }
+        .sheet(isPresented: $choosingModel) {
+            ModelsSheet(agent: target.agent, send: (threadID ?? target.thread) == nil ? nil : { words in send(words) })
         }
         .numberLinks(others: .discarded)  // only the links made here are followed
         .sheet(item: $carding) { message in MakeCardSheet(agent: target.agent, message: message.text).sheetSize() }
@@ -708,6 +714,13 @@ struct ChatThreadView: View {
             attachment = found
             problem = nil
         }
+    }
+
+    /// Their own agent, not one they talk with as a guest: its models are its owner's.
+    private var ownAgent: Bool { guest == nil && session.chatAgents.contains(target.agent) }
+
+    private var modelButton: some View {
+        Button("Model", systemImage: "cpu") { choosingModel = true }
     }
 
     private var stopButton: some View {

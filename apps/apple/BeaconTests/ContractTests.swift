@@ -465,6 +465,24 @@ struct ChatTests {
         #expect(try decode(ChatThread.self, "chat-continued.json").origin == "continued")
     }
 
+    @Test func anAgentsModelsDecodeAndAChoiceIsSentAsBeaconReadsIt() throws {
+        let list = try decode(AgentModels.self, "agent-models.json")
+        #expect(list.provider == "openrouter" && list.providers.first?.models.isEmpty == false)
+        #expect(list.tasks.first?.task == "vision" && list.tasks.first?.provider == "auto")
+        #expect(try decode(AgentModels.self, "agent-models-set.json").warning.isEmpty == false)
+        #expect(try decode(WouldRun.self, "agent-models-gate.json").clearance == "CL2")
+        let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            ModelChoice(task: "default", provider: "openrouter", model: "a/b"))) as? [String: AnyHashable]
+        #expect(body == ["task": "default", "provider": "openrouter", "model": "a/b", "confirm": true])
+    }
+
+    @Test func aModelForAConversationIsTheOneCommandBeaconLetsThrough() {
+        #expect(Models.command(model: "anthropic/claude-sonnet-5.5", provider: "openrouter")
+                == "/model anthropic/claude-sonnet-5.5 --provider openrouter --session")
+        #expect(Models.isModel("anthropic/claude-sonnet-5.5:free"))
+        for bad in ["", "--global", "a b", "-x", String(repeating: "a", count: 201)] { #expect(!Models.isModel(bad)) }
+    }
+
     @Test func changedMessagesReplaceAndKeepTheOrder() throws {
         let answer = try decode(ChatAnswer.self, "chat-thread.json")
         let merged = Chat.merge(answer.messages, [answer.messages[1], answer.messages[0]])

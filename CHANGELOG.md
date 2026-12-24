@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- **An agent's owner picks its models.** The provider and default model, and each auxiliary task's
+  (vision, compression, title generation, … and delegation), from a Models button in a conversation and in
+  the chat list, and in the app (iPhone, iPad and Mac) on the agent's screen and in the conversation's
+  toolbar. Beacon asks the agent's chat plugin, which answers from Hermes's own pickers (only the providers
+  the profile has a key or a login for) and saves a choice the way `/model --global` and `hermes model` do,
+  so a provider's old endpoint and key go with it. Nothing is stored in Beacon. New capability `set_model`
+  (CL2), owner only, never an AI client; `GET`/`PUT /api/chat/agents/{agent}/models`. Needs chat plugin
+  1.12.0 (the host sync updates it); `GET /api/chat/agents` says so per agent (`models`).
+- **A model for one conversation.** In a Beacon conversation the owner can pick a model for that
+  conversation only, or go back to the default: `/model <model> --provider <provider> --session` and
+  `/model reset` are now let through, in exactly that form (never `--global`), by Beacon and the plugin.
+
 ## [0.72.0] — 2026-12-24
 
 Restart works with Hermes 1.0, and the code is split into smaller modules.

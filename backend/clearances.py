@@ -136,6 +136,13 @@ CAPABILITY_CLEARANCES: dict[str, tuple[Clearance, str]] = {
         "AI client or agent, and the app only after Face ID. Turning chat on is `set_agent_access` (CL4). "
         "Nothing said in a chat is an approval.",
     ),
+    "set_model": (
+        Clearance.CL2,
+        "An agent's owner picks its provider and default model, or an auxiliary task's, through its chat "
+        "plugin (backend/agent_models.py). Reversible (pick again) but it changes what the agent costs and how "
+        "it answers, so it is confirmed. Only the owner: never an AI client. A model for one conversation is "
+        "a chat message (`chat`).",
+    ),
     "grant_operator_help": (
         Clearance.CL4,
         "An owner lets the operator, as a guest in a conversation with their agent, have it use its tools "

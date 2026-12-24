@@ -1,0 +1,28 @@
+{
+  "model": "anthropic/claude-sonnet-5.5",
+  "provider": "openrouter",
+  "providers": [
+    {
+      "chat": true,
+      "login": false,
+      "models": [
+        "anthropic/claude-sonnet-5.5"
+      ],
+      "name": "OpenRouter",
+      "slug": "openrouter",
+      "tasks": true,
+      "total": 340
+    }
+  ],
+  "tasks": [
+    {
+      "about": "image/screenshot analysis",
+      "custom": false,
+      "model": "",
+      "name": "Vision",
+      "provider": "auto",
+      "task": "vision"
+    }
+  ],
+  "warning": ""
+}
