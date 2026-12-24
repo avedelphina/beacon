@@ -2511,7 +2511,7 @@ backend/
 fleet/            the YAML form of the fleet, for import and export (real files gitignored)
   hosts.yaml.example
 frontend/
-  index.html, app.js, styles.css   no build step
+  index.html, *.js (app.js first), styles.css   no build step
   manifest.json, sw.js, icons      what installs the page as an app and shows notifications
 tbot/
   Dockerfile      the tbot sidecar image
