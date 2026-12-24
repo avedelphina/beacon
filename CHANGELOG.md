@@ -16,6 +16,9 @@
   ones (`worktrees`, `webapp`, `hosted_rooms` and more) are.
 - **App 0.9.0 (build 12)**, the app side of Beacon 0.71.0: the new look and icon, Schedules, Elsewhere in Chats, and the
   chat key named at login.
+- **An answer that needs Touch ID or Face ID is asked once.** Approve, reject, decline, send an answer and accept a handoff
+  at CL4 and above go straight to the system's prompt, which is the confirmation, instead of a dialog first and the prompt
+  after. Answers that need no Touch ID or Face ID keep their dialog. App 0.9.0 (build 15).
 
 ### Fixed
 

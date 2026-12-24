@@ -143,7 +143,7 @@ None of this can be checked in the simulator or in CI.
 - [ ] A CL3 review notification: **Approve** from the locked phone asks to
       unlock, then reports "Approved: …"; the audit shows you, `via` `app`.
 - [ ] A CL4 request notification offers only **Review with Face ID…**; answering
-      it asks for Face ID and succeeds.
+      it asks for Face ID and succeeds, with no dialog before it (a request below CL4 still asks to confirm).
 - [ ] The same CL4 answer after cancelling Face ID changes nothing.
 - [ ] A request its agent replaced after the notification: **Approve** on the old
       notification reports it is already withdrawn.
