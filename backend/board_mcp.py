@@ -160,9 +160,10 @@ def owner_lookup(caller: str, agent_id: str | None = None) -> dict:
     return {"agent": target, "owner": owner, "ask_with": owner or "human"}
 
 
-def build() -> MCPServer:
-    server = MCPServer("beacon-board", instructions=INSTRUCTIONS)
+# The tools, one function per area. Each registers its tools on the server it is given, in the
+# order build() calls them, which is the order clients list them in.
 
+def _register_reading_tools(server: MCPServer) -> None:
     @server.tool()
     def board_list(ctx: Context, project: str | None = None, assignee: str | None = None,
                    state: str | None = None, include_done: bool = False) -> list[dict]:
@@ -190,6 +191,8 @@ def build() -> MCPServer:
         `can`, what you may change. url, where given, is the link that opens it from outside Beacon."""
         return _linked(_for_agent(ctx, projects.get(_author(ctx), project)), "project")
 
+
+def _register_project_tools(server: MCPServer) -> None:
     @server.tool()
     def project_create(ctx: Context, name: str, goal: str, done_when: str | None = None, owner: str | None = None,
                        links: list[dict] | None = None, confirm_new: bool = False, kind: str = "project") -> dict:
@@ -275,6 +278,8 @@ def build() -> MCPServer:
         "role:<name>" when you need that kind of agent rather than one in particular."""
         return board.role_directory(_author(ctx))
 
+
+def _register_card_tools(server: MCPServer) -> None:
     @server.tool()
     def card_claim(ctx: Context, card_id: int) -> dict:
         """Take a card that asks for help (help_by set, nobody assigned). Only claim what you can
@@ -434,6 +439,8 @@ def build() -> MCPServer:
         _discussion_only(ctx, card)
         return board.remove_reference(_author(ctx), card_id, reference_id, context_id)
 
+
+def _register_workflow_tools(server: MCPServer) -> None:
     @server.tool()
     def agent_owner(ctx: Context, agent_id: str | None = None) -> dict:
         """Who owns an agent: its owner's email, or null. Leave agent_id out for your own. For a
@@ -608,6 +615,8 @@ def build() -> MCPServer:
             urgent_reason=urgent_reason, replaces=replaces,
         )
 
+
+def _register_enrollment_tools(server: MCPServer) -> None:
     @server.tool()
     def enroll_request(ctx: Context, card_id: int, agent_id: str, docker: str | None = None,
                        docker_user: str = "hermes", schedule: bool = True) -> dict:
@@ -624,6 +633,12 @@ def build() -> MCPServer:
         (as root for a Docker agent). It works for 15 minutes and only once; do not store or repeat it."""
         return onboarding.claim(request_id, _author(ctx))
 
+
+def build() -> MCPServer:
+    server = MCPServer("beacon-board", instructions=INSTRUCTIONS)
+    for register in (_register_reading_tools, _register_project_tools, _register_card_tools,
+                     _register_workflow_tools, _register_enrollment_tools):
+        register(server)
     return server
 
 
