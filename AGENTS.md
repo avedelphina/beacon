@@ -41,7 +41,11 @@ follows Keep a Changelog; update it when changing behavior.
 
 ```
 backend/
-  app.py          FastAPI routes; confirm-gate and clearance enforcement
+  app.py          the FastAPI app: lifespan, middleware, the routers wired on, the static mount
+  routes/         the API, one APIRouter per area: records (hosts, agents, templates, cron, audit),
+                  agent_ops (status, logs, restart, deploy, config, secrets, decommission), work (board,
+                  projects, workflows), comms (A2A, mesh, mailbox, intake), access (policy, clients,
+                  vault, push); support.py holds the confirm gate and what several routers share
   auth.py         Zitadel OIDC login (authorization code + PKCE) + auth/CSRF middleware
   members.py      what a member (anyone named as an agent's owner) may reach: one default-deny
                   route list, ownership checks, and the trimmed views they get
