@@ -980,8 +980,9 @@ plugin, quoting the message.
 - The only slash commands accepted are `/stop`, `/new`, `/approve` and `/deny`.
 - The app asks for no Face ID or Touch ID to read or write chat: the device's own lock screen guards it,
   and a key in its Secure Enclave opens chat silently, so a copied login token alone cannot. The device
-  names that key in its login (an older app: once, after Face ID). Confirmations (CL4 and CL5, held commands, secrets, yolo,
-  chat settings) ask each time.
+  names that key in its login. A device logged in before that logs in again (an older app still names it
+  once, after Face ID). A chat Beacon has closed opens again by itself, with no button. Confirmations (CL4 and
+  CL5, held commands, secrets, yolo, chat settings) ask each time.
 - A notification says that an agent wrote, never what.
 - Nothing said in a chat answers a workflow request or satisfies a clearance.
 - A conversation's title is written by the agent's own model, after its first answer and then every ten
@@ -1043,7 +1044,7 @@ Questions:
 - With the switch on, questions from the agent's other gateway conversations are
   listed under **Requests**: pick an option (or several), write another answer, or
   skip. The notification names the agent, never the question.
-- Answering takes the same Face ID unlock as writing in a chat. Options are
+- Answering asks for no Face ID, like writing in a chat. Options are
   answered by number, so Hermes gets its own wording back.
 - Hermes stops waiting after `agent.clarify_timeout` (1 hour by default on 0.21,
   90 seconds on 0.23: raise it there if answers from a phone arrive too late).
