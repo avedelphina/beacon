@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.73.0] — 2026-12-24
+
+An agent's owner picks its models, and a model for one conversation.
+
+### Upgrading
+
+1. No database change: no backup step and no schema version. An older Beacon reads this database.
+2. `git fetch --tags && git checkout v0.73.0 && docker compose up -d --build`. The beacon image changes.
+
+Chat plugin 1.12.0 reaches hosts through their sync, as any plugin change, and restarts each chat agent's gateway
+once. A gateway busy with a turn can refuse that restart; the sync retries it, and its Beacon chat and A2A may be off
+until it succeeds. Until an agent runs 1.12.0, its Models button stays hidden and the API answers 409. The app side
+comes with the app's next build. **To go back to 0.72.0**, check out `v0.72.0` and rebuild; agents keep the newer
+plugin until their next sync, and it works with the older Beacon.
+
 ### Added
 
 - **An agent's owner picks its models.** The provider and default model, and each auxiliary task's

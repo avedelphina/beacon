@@ -10,7 +10,7 @@ from ..clearances import CLEARANCE_LABELS, requires_confirm, clearance_for
 logger = logging.getLogger("beacon")
 
 
-VERSION = "0.72.0"
+VERSION = "0.73.0"
 
 
 def _app_unverified(request: Request) -> bool:
