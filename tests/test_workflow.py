@@ -322,7 +322,7 @@ def test_concurrent_push_posts_run_driver_once(client, human_client, fake_ssh):
 
 def test_workflow_stream_closes_nested_iterators(monkeypatch):
     import asyncio
-    from backend import app
+    from backend.routes import agent_ops as routes
 
     class Closable:
         def __init__(self):
@@ -338,7 +338,7 @@ def test_workflow_stream_closes_nested_iterators(monkeypatch):
 
     source = Closable()
     monkeypatch.setattr(workflow, "mark_execution_outcome", lambda *args: None)
-    response = app._workflow_stream(source, 999999, "actor")
+    response = routes._workflow_stream(source, 999999, "actor")
     body = response.body_iterator
     async def first_and_close():
         await body.__anext__()
