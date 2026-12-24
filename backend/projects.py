@@ -352,25 +352,21 @@ def create(actor: str, name: str, goal: str, done_when: str | None = None, owner
     return get(actor, project_id)
 
 
-def update(actor: str, ref, *, name: str | None = None, goal: str | None = None, done_when: str | None = None,
-           owner=DEFAULT, state: str | None = None, status: str | None = None, links: list | None = None,
-           note: str | None = None, evidence_links: list | None = None,
-           no_evidence_because: str | None = None, kind: str | None = None) -> dict:
-    """Change what is given. Every check happens before the first write."""
-    from . import board
-    project = find(ref)
-    if not _may_see(actor, project["name"], _seen_by(actor)):
-        raise store.NotFound(f"project {ref} not found")
-    changes: list[tuple[str, object, str, str]] = []  # column, value, event kind, event text
+def _kind_change(project: dict, kind: str | None, done_when: str | None) -> str | None:
+    """The kind this update moves the project to (None: unchanged), after the rules that go with it."""
     new_kind = _kind(kind) if kind is not None and kind != project["kind"] else None
     if new_kind and project["state"] in CLOSED:
         raise ValueError(f"the project is {project['state']}: reopen it before changing its kind")
-    now_kind = new_kind or project["kind"]
-    if now_kind == "activity" and (done_when or "").strip():
+    if (new_kind or project["kind"]) == "activity" and (done_when or "").strip():
         raise ValueError("an activity has no done-when: it does not end. Say what good looks like in the purpose, "
                          "and add objectives")
     if new_kind == "project" and not (done_when or "").strip():
         raise ValueError("a project needs a done-when: say what has to be true to call it finished")
+    return new_kind
+
+
+def _goal_changes(actor: str, project: dict, goal: str | None, done_when: str | None) -> list:
+    changes = []
     for column, value in (("goal", goal), ("done_when", done_when)):
         if value is None or value.strip() == (project[column] or ""):
             continue
@@ -382,6 +378,65 @@ def update(actor: str, ref, *, name: str | None = None, goal: str | None = None,
                 "saying what you would change and why. They edit the goal if they agree.")
         value = _text(value, column)
         changes.append((column, value, "goal", f"{column.replace('_', ' ')}: {value}"))
+    return changes
+
+
+def _state_changes(actor: str, project: dict, state: str | None, now_kind: str) -> tuple[str | None, list]:
+    """The state this update moves the project to (None: unchanged) and the columns that move with it."""
+    new_state = state if state is not None and state != project["state"] else None
+    if not new_state:
+        return None, []
+    if new_state not in STATES:
+        raise ValueError(f"state must be one of {', '.join(STATES)}")
+    if new_state == "done" and now_kind == "activity":
+        raise ValueError("an activity does not end, so it is never done: pause it, or retire it "
+                         "(state abandoned) when it is no longer needed, with why")
+    if project["state"] == "paused" and _is_person(project["paused_by"]) and not _is_person(actor):
+        raise NotAllowed(f"{project['paused_by']} paused this project: only a person can restart or close it")
+    moves = [("state", new_state, "state", f"{project['state']} -> {new_state}"),
+             ("paused_by", actor if new_state == "paused" else None, "", "")]
+    if new_state == "active" and project["merged_into"]:
+        moves.append(("merged_into", None, "", ""))  # reopened: a project of its own again
+    if project["state"] == "done":
+        moves.append(("evidence", None, "", ""))
+    return new_state, moves
+
+
+def _check_can_finish(db, project: dict) -> None:
+    if db.execute("SELECT 1 FROM cards WHERE project = ? COLLATE NOCASE AND state != 'done'", (project["name"],)).fetchone():
+        raise ValueError("it still has cards that are not done: finish them, or move them out of the project")
+    if db.execute("SELECT 1 FROM project_milestones WHERE project_id = ? AND state = 'open'", (project["id"],)).fetchone():
+        raise ValueError("it still has open milestones: close them with their evidence first")
+
+
+def _notify_update(changed: dict, actor: str, note: str | None, *, new_state: str | None, new_kind: str | None,
+                   owner_changed: bool, goal_changed: bool) -> None:
+    """One notice for an update, the most important thing it did first."""
+    if new_state:
+        _announce(changed, actor, note)
+    elif owner_changed and changed["owner"]:
+        _tell_agent(changed, changed["owner"], actor, "You are now the owner of this project.")
+    elif new_kind and changed["owner"]:
+        _tell_agent(changed, changed["owner"], actor, f"It is now {'an activity' if new_kind == 'activity' else 'a project'}: "
+                    + ("it does not end and is reviewed weekly, not twice a day." if new_kind == "activity"
+                       else "it has a done-when and a status twice a day."))
+    elif goal_changed and changed["owner"]:
+        _tell_agent(changed, changed["owner"], actor, "Its goal or done-when changed.")
+
+
+def update(actor: str, ref, *, name: str | None = None, goal: str | None = None, done_when: str | None = None,
+           owner=DEFAULT, state: str | None = None, status: str | None = None, links: list | None = None,
+           note: str | None = None, evidence_links: list | None = None,
+           no_evidence_because: str | None = None, kind: str | None = None) -> dict:
+    """Change what is given. Every check happens before the first write."""
+    from . import board
+    project = find(ref)
+    if not _may_see(actor, project["name"], _seen_by(actor)):
+        raise store.NotFound(f"project {ref} not found")
+    changes: list[tuple[str, object, str, str]] = []  # column, value, event kind, event text
+    new_kind = _kind_change(project, kind, done_when)
+    now_kind = new_kind or project["kind"]
+    changes += _goal_changes(actor, project, goal, done_when)
     goal_changed = bool(changes)
     steered = []
     if new_kind:
@@ -402,21 +457,8 @@ def update(actor: str, ref, *, name: str | None = None, goal: str | None = None,
         steered.append(("status_at", None, "", ""))  # only to have the steering check below apply to it
     if links is not None and (links := board._links(links)) != project["links"]:
         steered.append(("links", json.dumps(links), "edit", "links changed"))
-    new_state = state if state is not None and state != project["state"] else None
-    if new_state:
-        if new_state not in STATES:
-            raise ValueError(f"state must be one of {', '.join(STATES)}")
-        if new_state == "done" and now_kind == "activity":
-            raise ValueError("an activity does not end, so it is never done: pause it, or retire it "
-                             "(state abandoned) when it is no longer needed, with why")
-        if project["state"] == "paused" and _is_person(project["paused_by"]) and not _is_person(actor):
-            raise NotAllowed(f"{project['paused_by']} paused this project: only a person can restart or close it")
-        steered.append(("state", new_state, "state", f"{project['state']} -> {new_state}"))
-        steered.append(("paused_by", actor if new_state == "paused" else None, "", ""))
-        if new_state == "active" and project["merged_into"]:
-            steered.append(("merged_into", None, "", ""))  # reopened: a project of its own again
-        if project["state"] == "done":
-            steered.append(("evidence", None, "", ""))
+    new_state, state_moves = _state_changes(actor, project, state, now_kind)
+    steered += state_moves
     if steered and not owner_side(actor, project):
         raise NotAllowed(f"only the owner of {project['name']!r}, the person behind it or an operator can do that")
     changes += steered
@@ -426,13 +468,9 @@ def update(actor: str, ref, *, name: str | None = None, goal: str | None = None,
     changes = [c for c in changes if c[0] != "status_at"]
     with opstore.connect() as db:
         db.execute("BEGIN IMMEDIATE")
-        if new_state == "done" and db.execute(
-                "SELECT 1 FROM cards WHERE project = ? COLLATE NOCASE AND state != 'done'", (project["name"],)).fetchone():
-            raise ValueError("it still has cards that are not done: finish them, or move them out of the project")
-        if new_state == "done" and db.execute(
-                "SELECT 1 FROM project_milestones WHERE project_id = ? AND state = 'open'", (project["id"],)).fetchone():
-            raise ValueError("it still has open milestones: close them with their evidence first")
-        if new_state == "done":  # asked for last: first say what else stands in the way
+        if new_state == "done":
+            _check_can_finish(db, project)
+            # asked for last: first say what else stands in the way
             evidence = _evidence(evidence_links, no_evidence_because)
             changes.append(("evidence", evidence, "state", f"evidence: {_describe_evidence(evidence)}"))
         renamed = next((v for c, v, *_ in changes if c == "name"), None)
@@ -458,16 +496,8 @@ def update(actor: str, ref, *, name: str | None = None, goal: str | None = None,
         if note and not changes:
             _event(db, project["id"], actor, "comment", note)
     changed = find(project["id"])
-    if new_state:
-        _announce(changed, actor, note)
-    elif any(c == "owner" for c, *_ in changes) and changed["owner"]:
-        _tell_agent(changed, changed["owner"], actor, "You are now the owner of this project.")
-    elif new_kind and changed["owner"]:
-        _tell_agent(changed, changed["owner"], actor, f"It is now {'an activity' if new_kind == 'activity' else 'a project'}: "
-                    + ("it does not end and is reviewed weekly, not twice a day." if new_kind == "activity"
-                       else "it has a done-when and a status twice a day."))
-    elif goal_changed and changed["owner"]:
-        _tell_agent(changed, changed["owner"], actor, "Its goal or done-when changed.")
+    _notify_update(changed, actor, note, new_state=new_state, new_kind=new_kind,
+                   owner_changed=any(c == "owner" for c, *_ in changes), goal_changed=goal_changed)
     return get(actor, project["id"])
 
 
