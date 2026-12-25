@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **App 0.9.0 (build 18): Edit on an agent, and a Hosts list**, for an operator, on iPhone, iPad and Mac. Edit… changes an
+  agent's host, profile, endpoint, network, listening address, owner, tags, templates, notes, log access
+  and desired config: what the web page's form does, so a moved agent no longer needs a browser. What
+  the form does not show is sent back as read. Beacon asks for Face ID or Touch ID only when who may
+  reach the agent changes. Hosts (beside Agents, Fleet and Schedules) lists the hosts with their agents,
+  and adds, edits and deletes one, with its SSH login.
+
 ### Changed
 
 - **App 0.9.0 (build 17)**, the app side of Beacon 0.73.0: Models… on an agent's screen and Model in a
