@@ -4,7 +4,7 @@
 
 ### Added
 
-- **App: Edit on an agent, and a Hosts list**, for an operator, on iPhone, iPad and Mac. Edit… changes an
+- **App 0.9.0 (build 18): Edit on an agent, and a Hosts list**, for an operator, on iPhone, iPad and Mac. Edit… changes an
   agent's host, profile, endpoint, network, listening address, owner, tags, templates, notes, log access
   and desired config: what the web page's form does, so a moved agent no longer needs a browser. What
   the form does not show is sent back as read. Beacon asks for Face ID or Touch ID only when who may
