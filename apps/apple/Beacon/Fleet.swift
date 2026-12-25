@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// The Agents tab, with the fleet and the schedules beside it for an operator: the same agents, as
+/// The Agents tab, with the fleet, the hosts and the schedules beside it for an operator: the same agents, as
 /// their hosts last reported them, and the jobs that act on them. A phone's tab bar is full, so this is
 /// a switch inside the tab, not a tab.
 struct AgentsTab: View {
-    enum Mode: String, CaseIterable { case agents = "Agents", fleet = "Fleet", schedules = "Schedules" }
+    enum Mode: String, CaseIterable { case agents = "Agents", fleet = "Fleet", hosts = "Hosts", schedules = "Schedules" }
     @Environment(Session.self) private var session
     @State private var mode = Mode.agents
 
@@ -22,6 +22,7 @@ struct AgentsTab: View {
             switch mode {
             case .agents: AgentsView()
             case .fleet: FleetView()
+            case .hosts: HostsView()
             case .schedules: SchedulesView()
             }
         }

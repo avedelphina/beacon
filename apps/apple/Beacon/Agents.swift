@@ -55,6 +55,7 @@ struct AgentsView: View {
             .readableWidth()
         }
         .task { await load() }
+        .onChange(of: session.refreshes) { Task { await load() } }  // an edit, from its sheet
         .onChange(of: session.openSecrets, initial: true) { if let id = session.openSecrets { selected = id } }
         // A link. Cleared only after the load: a Mac replaces the view it has just made.
         .task(id: session.openAgent) {
@@ -139,6 +140,7 @@ struct AgentDetailView: View {
     @State private var problem: String?
     @State private var showSecrets = false
     @State private var terminal: URL?
+    @State private var editing = false
 
     private var isOperator: Bool { session.role == "operator" }
     /// Logs are an operator's, or the owner's where an operator turned them on.
@@ -163,6 +165,11 @@ struct AgentDetailView: View {
                 if let owner = agent.owner { LabeledContent("Owner", value: owner) }
                 if !agent.tags.isEmpty { LabeledContent("Tags", value: agent.tags.joined(separator: ", ")) }
                 if let notes = agent.notes, !notes.isEmpty { Text(notes) }
+                // A client agent is one person's own AI client: Beacon refuses to change it here.
+                if isOperator, agent.type != "client" {
+                    Button("Edit…") { editing = true }
+                        .sheet(isPresented: $editing) { AgentEditSheet(id: agent.id) }
+                }
             }
             ProfileSection(id: agent.id, owner: agent.owner)
             if agent.type != "client" { YoloSection(id: agent.id, owner: agent.owner) }

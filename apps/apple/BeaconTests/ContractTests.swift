@@ -850,3 +850,56 @@ struct ElsewhereTests {
         #expect(ChatSession(id: "x", source: "irc", title: "", preview: "", updatedAt: nil).platform == "Irc")
     }
 }
+
+struct EditTests {
+    private let agent: [String: Any] = [
+        "id": "a", "type": "hermes", "host": "old", "profile": "p", "owner": NSNull(), "tags": ["x"], "templates": [],
+        "desired": ["model": ["default": "m"]], "future": 1,
+        "reach": ["endpoint": "http://old:1/", "network": "n", "chat": true],
+    ]
+
+    @Test func anAgentEditChangesWhatWasEditedAndKeepsTheRest() throws {
+        var edits = AgentEdits(agent)
+        edits.host = " new "
+        edits.endpoint = "http://new:2/"
+        edits.tags = "x, y,, "
+        edits.bind = ""
+        let out = try edits.record(applying: agent)
+        #expect(out["host"] as? String == "new")
+        #expect(out["tags"] as? [String] == ["x", "y"])
+        #expect(out["future"] as? Int == 1)
+        let reach = try #require(out["reach"] as? [String: Any])
+        #expect(reach["endpoint"] as? String == "http://new:2/")
+        #expect(reach["chat"] as? Bool == true)  // not on this form, so as it was
+        #expect(reach["bind"] is NSNull)
+        #expect(out["member_logs"] == nil)  // not touched
+    }
+
+    @Test func anEmptyEndpointTakesTheAgentOutOfTheMesh() throws {
+        var edits = AgentEdits(agent)
+        edits.endpoint = ""
+        #expect(edits.leavesMesh)
+        #expect(try edits.record(applying: agent)["reach"] is NSNull)
+    }
+
+    @Test func badInputIsRefusedBeforeItIsSent() {
+        var edits = AgentEdits(agent)
+        edits.desired = "[1]"
+        #expect(throws: EditError.self) { try edits.record(applying: agent) }
+        edits.desired = "{}"
+        edits.host = " "
+        #expect(throws: EditError.self) { try edits.record(applying: agent) }
+    }
+
+    @Test func aHostKeepsOneLoginOnly() throws {
+        var edits = HostEdits(["id": "h", "address": "1.2.3.4", "ssh": ["user": "u", "key": "/k", "port": 22]])
+        #expect(!edits.usesConfigFile)
+        edits.usesConfigFile = true
+        edits.configFile = "/c"
+        let ssh = try #require(try edits.record(applying: [:])["ssh"] as? [String: Any])
+        #expect(ssh["config_file"] as? String == "/c")
+        #expect(ssh["key"] is NSNull)
+        edits.ssh = false
+        #expect(try edits.record(applying: [:])["ssh"] is NSNull)
+    }
+}
