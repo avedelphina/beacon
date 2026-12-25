@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **App 0.9.0 (build 17)**, the app side of Beacon 0.73.0: Models… on an agent's screen and Model in a
+  conversation, on iPhone, iPad and Mac.
+
 ## [0.73.0] — 2026-12-24
 
 An agent's owner picks its models, and a model for one conversation.
